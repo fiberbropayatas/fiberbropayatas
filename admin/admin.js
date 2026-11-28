@@ -598,7 +598,7 @@
     setChrome("guest");
     if (who) who.innerHTML = "";
     if (pageTitle) pageTitle.textContent = "Sign in";
-    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128c\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128c\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
+    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128d\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128d\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
     document.getElementById("sign-in").onclick = function () {
       db.auth.signInWithOAuth({
         provider: "google",
@@ -1073,6 +1073,17 @@
   }
 
   function renderCustomer(customer, isNew) {
+    var idBits = "<div class=\"field\"><label for=\"f-valid_id_type\">Valid ID type</label>" +
+      "<input id=\"f-valid_id_type\" data-key=\"valid_id_type\" data-type=\"text\" type=\"text\" value=\"" +
+      esc(customer.valid_id_type || "") + "\"></div>";
+    if (!isNew && customer.valid_id_drive_url) {
+      var driveId = (String(customer.valid_id_drive_url).match(/(?:\/d\/|[?&]id=)([A-Za-z0-9_-]{10,})/) || [])[1];
+      idBits += driveId
+        ? "<p><a href=\"" + esc(customer.valid_id_drive_url) + "\" target=\"_blank\" rel=\"noopener\"><img class=\"id-thumb\" src=\"https://drive.google.com/thumbnail?id=" + encodeURIComponent(driveId) + "&sz=w1000\" alt=\"Valid ID photo\" referrerpolicy=\"no-referrer\" style=\"max-width:100%;max-height:420px;border-radius:8px\"></a></p>"
+        : "<p><a href=\"" + esc(customer.valid_id_drive_url) + "\" target=\"_blank\" rel=\"noopener\">Open in Google Drive</a></p>";
+    }
+    if (!isNew && customer.valid_id_path) idBits += "<div id=\"valid-id-photo\"><p class=\"muted\">Loading photo…</p></div>";
+    if (isNew || (!customer.valid_id_path && !customer.valid_id_drive_url)) idBits += "<p>No ID uploaded</p>";
     var sections = SECTIONS.map(function (section) {
       var body = section.title === "Plan"
         ? planSectionHtml(customer)
@@ -1082,21 +1093,13 @@
         body += "<div class=\"grid two\"><div class=\"field\"><label for=\"f-lp_id\">LP record</label><select id=\"f-lp_id\" data-key=\"lp_id\" data-type=\"text\"><option value=\"\">Not linked</option></select><span class=\"muted\">Text LP above is kept.</span></div>" +
           "<div class=\"field\"><label for=\"f-nap_id\">NAP record</label><select id=\"f-nap_id\" data-key=\"nap_id\" data-type=\"text\"><option value=\"\">Not linked</option></select><span class=\"muted\">Text NAP and port above are kept.</span></div></div>";
       }
+      if (section.title === "Account") body += "<h3>Valid ID</h3>" + idBits;
       return formCard(section.title, body);
     }).join("");
     var history = state.events.map(function (event) {
       return "<li>" + esc(stageLabel(event.stage)) + " · " + esc(event.changed_by) + " · " + esc(new Date(event.changed_at).toLocaleString()) + "</li>";
     }).join("");
     var actions = "";
-    var idBits = "<div class=\"field\"><label for=\"f-valid_id_type\">Valid ID type</label>" +
-      "<input id=\"f-valid_id_type\" data-key=\"valid_id_type\" data-type=\"text\" type=\"text\" value=\"" +
-      esc(customer.valid_id_type || "") + "\"></div>";
-    if (!isNew && customer.valid_id_drive_url) {
-      idBits += "<p><a href=\"" + esc(customer.valid_id_drive_url) + "\" target=\"_blank\" rel=\"noopener\">Open in Google Drive</a></p>";
-    }
-    if (!isNew && customer.valid_id_path) idBits += "<div id=\"valid-id-photo\"><p class=\"muted\">Loading photo…</p></div>";
-    if (isNew || (!customer.valid_id_path && !customer.valid_id_drive_url)) idBits += "<p>No ID uploaded</p>";
-    var idBlock = formCard("Valid ID", idBits);
     var heading = isNew ? "New customer" : (customer.name || ((customer.first_name || "") + " " + (customer.last_name || "")).trim() || "Customer");
     var accountNo = customer.account_number || (isNew ? "Auto" : "—");
     shell(
@@ -1111,7 +1114,6 @@
       (isNew ? "" : "<details class=\"panel\"><summary>Show all details</summary>") +
       (history ? formCard("Stage history", "<ul class=\"history\">" + history + "</ul>") : "") +
       sections +
-      idBlock +
       (isNew ? "" : portalCard(customer)) +
       (isNew ? "" : billsCard(customer)) +
       (isNew ? "" : historyCard(customer)) +
