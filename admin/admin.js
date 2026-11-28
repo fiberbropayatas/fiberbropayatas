@@ -689,27 +689,32 @@
       var key = flowKey(row);
       if (counts[key] != null) counts[key] += 1;
     });
-    var tabs = "<div class=\"chip-row\">" + FLOW_CHIPS.map(function (chip) {
+    var tabs = "<div class=\"chip-row\" role=\"tablist\">" + FLOW_CHIPS.map(function (chip) {
       var on = ui.stage === chip.id ? " chip-on" : "";
-      return "<button type=\"button\" class=\"chip" + on + "\" data-stage=\"" + esc(chip.id) + "\"><strong>" + esc(counts[chip.id] || 0) + "</strong> " + esc(chip.label) + "</button>";
+      return "<button type=\"button\" class=\"chip" + on + "\" role=\"tab\" data-stage=\"" + esc(chip.id) + "\">" + esc(chip.label) + " <span class=\"chip-count\">" + esc(counts[chip.id] || 0) + "</span></button>";
     }).join("") + "</div>";
     var areaOptions = "<option value=\"\">All areas</option>" + areas.map(function (area) {
       return "<option value=\"" + esc(area) + "\"" + (ui.area === area ? " selected" : "") + ">" + esc(area) + "</option>";
     }).join("");
     var rows = state.customers.filter(customerMatches).map(function (row) {
       var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
-      var chip = FLOW_CHIPS.filter(function (item) { return item.id === flowKey(row); })[0] || { label: "" };
-      return "<article class=\"row-card customer-row\"><div><a href=\"#customer/" + esc(row.id) + "\"><strong>" + esc(title) + "</strong></a><span class=\"meta\">" +
-        esc(row.account_number || "No account") + " · " + esc(row.mobile || row.contact_number || "No mobile") +
-        "</span><div><span class=\"tag\">" + esc(chip.label) + "</span></div></div>" +
-        "<a class=\"btn\" href=\"#customer/" + esc(row.id) + "\">Next step</a></article>";
+      var key = flowKey(row);
+      var chip = FLOW_CHIPS.filter(function (item) { return item.id === key; })[0] || { label: "" };
+      return "<tr class=\"cust-row\" data-go=\"customer/" + esc(row.id) + "\">" +
+        "<td data-label=\"Name\" data-col=\"name\">" + esc(title) + "</td>" +
+        "<td data-label=\"Account\" data-col=\"account\">" + esc(row.account_number || "—") + "</td>" +
+        "<td data-label=\"Mobile\" data-col=\"mobile\">" + esc(row.mobile || row.contact_number || "—") + "</td>" +
+        "<td data-label=\"Area\" data-col=\"area\">" + esc(row.area || "—") + "</td>" +
+        "<td data-label=\"Stage\" data-col=\"stage\"><span class=\"stage-badge stage-" + esc(key) + "\">" + esc(chip.label) + "</span></td>" +
+        "<td data-label=\"\" data-col=\"next\"><a class=\"btn secondary next-step\" href=\"#customer/" + esc(row.id) + "\">Next step →</a></td></tr>";
     }).join("");
     shell(
-      "<div class=\"toolbar\"><button type=\"button\" class=\"btn\" id=\"add-customer\">Add customer</button></div>" +
+      "<div class=\"cust-head\"><h1>Customers</h1><button type=\"button\" class=\"btn\" id=\"add-customer\">Add customer</button></div>" +
       tabs +
-      "<div class=\"filters\"><input id=\"q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.q) + "\">" +
+      "<div class=\"filters cust-filters\"><input id=\"q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.q) + "\">" +
       "<select id=\"area\">" + areaOptions + "</select></div>" +
-      "<div class=\"list\">" + (rows || "<p class=\"muted\">No customers in this view.</p>") + "</div>"
+      "<div class=\"table-card cust-table\"><table><thead><tr><th>Name</th><th>Account</th><th>Mobile</th><th>Area</th><th>Stage</th><th></th></tr></thead><tbody>" +
+      (rows || "<tr><td colspan=\"6\">No customers in this view.</td></tr>") + "</tbody></table></div>"
     );
     document.getElementById("q").addEventListener("input", function (event) {
       ui.q = event.target.value.trim().toLowerCase();
@@ -725,6 +730,12 @@
       button.onclick = function () { ui.stage = button.getAttribute("data-stage"); renderCustomers(); };
     });
     document.getElementById("add-customer").onclick = function () { go("customer/new"); };
+    app.querySelectorAll(".cust-row").forEach(function (row) {
+      row.onclick = function (event) {
+        if (event.target.closest && event.target.closest("a, button")) return;
+        go(row.getAttribute("data-go"));
+      };
+    });
   }
 
   function inputHtml(field, customer) {
