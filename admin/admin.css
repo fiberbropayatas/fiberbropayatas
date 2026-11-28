@@ -1100,6 +1100,39 @@ body.is-entering .wrap > * {
 .stage-active { background: rgba(255, 60, 60, 0.32); color: #ffd6d6; }
 .cust-row:hover { background: rgba(255, 255, 255, 0.06); }
 .cust-head h1 { color: #fff; }
+.dash-section h2 { margin-bottom: 0.15rem; }
+.dash-section > .muted { margin-top: 0; }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem; margin-top: 0.8rem; }
+.dash-section .stat-card:first-child { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.16); }
+.dash-card.is-hero { background: linear-gradient(145deg, rgba(255, 0, 0, 0.45), rgba(184, 115, 51, 0.35)); }
+.dash-card { text-decoration: none; color: inherit; }
+.dash-card:hover { color: #fff; }
+.dash-card.is-hero { display: flex; margin-top: 0.8rem; }
+.dash-card.is-hero .stat-value { font-size: 2.1rem; }
+.dash-card.is-zero { opacity: 0.45; }
+.dash-card.is-alert { box-shadow: inset 3px 0 0 #e0a050; border-color: rgba(224, 160, 80, 0.7); }
+.dash-attention ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.dash-attention a { color: #ffe4c4; }
+.dash-funnel { display: flex; align-items: center; gap: 0.45rem; margin-top: 0.8rem; overflow-x: auto; }
+.funnel-step, .funnel-total {
+  flex: 1 1 0;
+  min-width: 108px;
+  text-align: center;
+  text-decoration: none;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 0.7rem 0.4rem;
+}
+.funnel-step.is-zero { opacity: 0.45; }
+.funnel-arrow { color: rgba(255, 255, 255, 0.45); }
+.funnel-total { flex: 0 0 auto; }
+@media (max-width: 700px) {
+  .dash-card.is-hero .stat-value { font-size: 1.7rem; }
+  .dash-funnel { flex-direction: column; align-items: stretch; }
+  .funnel-arrow { transform: rotate(90deg); align-self: center; }
+}
 .step-done, .step-future, .step-now, .panel.step-now {
   background: rgba(255, 255, 255, 0.04);
   color: #fff;

@@ -133,7 +133,7 @@
   var db = null;
   var sessionEmail = "";
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "all", area: "" };
+  var ui = { q: "", stage: "all", area: "", dbStage: "" };
   var billingTab = "bills";
 
   function esc(value) {
@@ -654,6 +654,7 @@
     return "inquiry";
   }
   function customerMatches(row) {
+    if (ui.dbStage && row.stage !== ui.dbStage) return false;
     if (ui.stage !== "all" && flowKey(row) !== ui.stage) return false;
     if (ui.area && (row.area || "") !== ui.area) return false;
     if (!ui.q) return true;
@@ -728,7 +729,7 @@
       renderCustomers();
     });
     app.querySelectorAll("[data-stage]").forEach(function (button) {
-      button.onclick = function () { ui.stage = button.getAttribute("data-stage"); renderCustomers(); };
+      button.onclick = function () { ui.dbStage = ""; ui.stage = button.getAttribute("data-stage"); renderCustomers(); };
     });
     document.getElementById("add-customer").onclick = function () { go("customer/new"); };
     app.querySelectorAll(".cust-row").forEach(function (row) {
@@ -1651,7 +1652,8 @@
       db.from("payments").select("status, amount, submitted_at, confirmed_at"),
       db.from("repair_tickets").select("status"),
       db.from("virtual_logbook").select("status").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
-      db.from("gcash_refs").select("status, duplicate_flag").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; })
+      db.from("gcash_refs").select("status, duplicate_flag").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
+      db.from("ops_tickets").select("status").eq("ticket_type", "INSTALLATION").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; })
     ]);
     }).then(function (parts) {
       parts.forEach(function (part) { if (part.error) throw part.error; });
@@ -1688,38 +1690,72 @@
         end.setDate(end.getDate() + 10);
         return due >= start && due <= end;
       });
+      var openInstalls = (parts[6].data || []).filter(function (row) { return row.status !== "Closed - Resolved"; }).length;
       var soaList = dueSoon.map(function (row) {
         var person = row.customers || {};
         var message = "Hi " + (person.name || "customer") + ", ito ang SOA mo para sa " + (row.period_label || row.period || "") + ". Bill " + (row.bill_number || "—") + ". Amount " + money(row.amount) + ". Due " + (row.due_date || "—") + ". Pakibayad sa GCash. Salamat, FiberBro.";
         return "<p><strong>" + esc(person.name || "Customer") + "</strong> · " + esc(row.period_label || row.period || "") + " · " + esc(money(row.amount)) +
           " <button type=\"button\" class=\"btn secondary\" data-copy=\"" + esc(message) + "\">Copy message</button></p>";
       }).join("") || "<p class=\"muted\">Walang SOA na due sa susunod na 10 araw.</p>";
-      var cards = [
-        ["Today's collection", money(todayTotal), "payments", "red"],
-        ["Unmatched proofs", unmatchedProofs, "tickets", "copper"],
-        ["Unprocessed GCash refs", openRefs, "billing", "copper"],
-        ["Bills due in 10 days", dueSoon.length, "customers", "red"],
-        ["Customers", customers.length, "customers", "red"],
-        ["Inquiry", stageCounts.inquiry || 0, "tickets", "gray"],
-        ["In Progress", stageCounts.in_progress || 0, "repairs", "copper"],
-        ["Encoded", stageCounts.encoded || 0, "settings", "gray"],
-        ["Active", stageCounts.active || 0, "customers", "red"],
-        ["Unpaid bills", unpaid.length + " · " + money(unpaidTotal), "billing", "red"],
-        ["Pending payments", pendingPays, "payments", "copper"],
-        ["Collected this month", money(collected), "payments", "copper"],
-        ["Open repairs", openRepairs, "repairs", "red"]
-      ].map(function (card) {
-        return "<article class=\"stat-card\"><span class=\"stat-icon tone-" + card[3] + "\">" + iconSvg(card[2], "stat-svg") + "</span><div><p class=\"stat-label\">" + esc(card[0]) + "</p><p class=\"stat-value\">" + esc(card[1]) + "</p></div></article>";
+      function dashCard(label, value, href, icon, raw, extra) {
+        var cls = "stat-card dash-card";
+        if (extra === "hero") cls += " is-hero";
+        if (extra === "alert" && raw > 0) cls += " is-alert";
+        if (raw === 0) cls += " is-zero";
+        return "<a class=\"" + cls + "\" href=\"" + href + "\"><span class=\"stat-icon\">" + iconSvg(icon, "stat-svg") + "</span><div><p class=\"stat-label\">" + esc(label) + "</p><p class=\"stat-value\">" + esc(value) + "</p></div></a>";
+      }
+      var attention = [];
+      if (unmatchedProofs) attention.push([unmatchedProofs + " unmatched proof" + (unmatchedProofs === 1 ? "" : "s"), "#logbook", "Review"]);
+      if (openRefs) attention.push([openRefs + " unprocessed GCash ref" + (openRefs === 1 ? "" : "s"), "#gcash", "Review"]);
+      if (pendingPays) attention.push([pendingPays + " pending payment" + (pendingPays === 1 ? "" : "s"), "#payments", "Review"]);
+      if (dueSoon.length) attention.push([dueSoon.length + " bill" + (dueSoon.length === 1 ? "" : "s") + " due in 10 days", "#billing", "Open"]);
+      if (openRepairs) attention.push([openRepairs + " open repair" + (openRepairs === 1 ? "" : "s"), "#repairs", "Open"]);
+      if (openInstalls) attention.push([openInstalls + " open install ticket" + (openInstalls === 1 ? "" : "s"), "#tickets", "Open"]);
+      var attentionHtml = attention.length ? "<section class=\"panel dash-attention\"><h2>Needs attention</h2><ul>" + attention.map(function (item) {
+        return "<li><a href=\"" + item[1] + "\">" + esc(item[0]) + " — " + esc(item[2]) + "</a></li>";
+      }).join("") + "</ul></section>" : "";
+      var moneyCards = dashCard("Today's collection", money(todayTotal), "#payments", "payments", todayTotal, "hero") +
+        "<div class=\"dash-grid\">" +
+        dashCard("Collected this month", money(collected), "#payments", "payments", collected) +
+        dashCard("Pending payments", String(pendingPays), "#payments", "payments", pendingPays) +
+        dashCard("Unmatched proofs", String(unmatchedProofs), "#logbook", "tickets", unmatchedProofs, "alert") +
+        dashCard("Unprocessed GCash refs", String(openRefs), "#gcash", "billing", openRefs, "alert") +
+        "</div>";
+      var billCards = "<div class=\"dash-grid\">" +
+        dashCard("Bills due in 10 days", String(dueSoon.length), "#billing", "customers", dueSoon.length) +
+        dashCard("Unpaid bills", unpaid.length + " · " + money(unpaidTotal), "#billing", "billing", unpaid.length) +
+        "</div>";
+      var funnel = [["inquiry", "Inquiry"], ["in_progress", "In Progress"], ["encoded", "Encoded"], ["active", "Active"]].map(function (item, index) {
+        var n = stageCounts[item[0]] || 0;
+        return (index ? "<span class=\"funnel-arrow\" aria-hidden=\"true\">→</span>" : "") +
+          "<a class=\"funnel-step" + (n === 0 ? " is-zero" : "") + "\" href=\"#customers\" data-db-stage=\"" + item[0] + "\"><span class=\"stat-value\">" + esc(n) + "</span><span class=\"stat-label\">" + esc(item[1]) + "</span></a>";
       }).join("");
+      var opsCards = "<div class=\"dash-grid\">" +
+        dashCard("Open repairs", String(openRepairs), "#repairs", "repairs", openRepairs) +
+        dashCard("Open install tickets", String(openInstalls), "#tickets", "tickets", openInstalls) +
+        "</div>";
       var bars = barChart(STAGES.map(function (stage) { return [stage.label, stageCounts[stage.id] || 0]; }));
       var statuses = ["unpaid", "pending", "paid", "void"];
       var pie = pieChart(statuses.map(function (status) {
         return [status, invoices.filter(function (row) { return row.status === status; }).length];
       }));
-      shell("<section class=\"panel\"><h1>Dashboard</h1><div class=\"stat-grid\">" + cards + "</div></section>" +
+      shell("<section class=\"panel\"><h1>Dashboard</h1></section>" + attentionHtml +
+        "<section class=\"panel dash-section\"><h2>Collections</h2><p class=\"muted\">Money in today, this month, and items waiting on you.</p>" + moneyCards + "</section>" +
+        "<section class=\"panel dash-section\"><h2>Billing</h2><p class=\"muted\">Bills coming due and what is still unpaid.</p>" + billCards + "</section>" +
+        "<section class=\"panel dash-section\"><h2>Customers pipeline</h2><p class=\"muted\">Tap a stage to open that list.</p><div class=\"dash-funnel\">" + funnel +
+        "<span class=\"funnel-total\"><span class=\"stat-label\">Total customers</span><span class=\"stat-value\">" + esc(customers.length) + "</span></span></div></section>" +
+        "<section class=\"panel dash-section\"><h2>Operations</h2><p class=\"muted\">Repairs and installation tickets still open.</p>" + opsCards + "</section>" +
         "<div class=\"chart-grid\"><section class=\"panel\"><h2>Customers by stage</h2>" + bars + "</section>" +
         "<section class=\"panel\"><h2>Invoice status</h2>" + pie + "</section></div>" +
         "<section class=\"panel\"><h2>SOA ready to send</h2><p class=\"muted\">Bills due within 10 days. Copy the message, then send it on the Facebook page. Hindi ito auto-send.</p>" + soaList + "</section>");
+      app.querySelectorAll("[data-db-stage]").forEach(function (link) {
+        link.onclick = function (event) {
+          event.preventDefault();
+          ui.dbStage = link.getAttribute("data-db-stage");
+          ui.stage = "all";
+          go("customers");
+        };
+      });
       app.querySelectorAll("[data-copy]").forEach(function (button) {
         button.onclick = function () {
           var text = button.getAttribute("data-copy");
