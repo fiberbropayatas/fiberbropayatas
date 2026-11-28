@@ -238,10 +238,10 @@
       if (!cfg || typeof cfg.isConfigured !== "function" || !cfg.isConfigured()) {
         return Promise.resolve(null);
       }
-      return import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm")
+      return import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm")
         .then(function (mod) {
           return mod.createClient(cfg.url, cfg.anonKey, {
-            auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+            auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, lock: function (name, acquireTimeout, fn) { return fn(); } }
           });
         });
     }

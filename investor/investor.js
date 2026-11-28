@@ -72,8 +72,8 @@
     app.innerHTML = "<section class=\"panel\"><h1>Not configured</h1></section>";
     return;
   }
-  import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm").then(function (mod) {
-    db = mod.createClient(cfg.url, cfg.anonKey, { auth: { detectSessionInUrl: true, persistSession: true } });
+  import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm").then(function (mod) {
+    db = mod.createClient(cfg.url, cfg.anonKey, { auth: { detectSessionInUrl: true, persistSession: true, lock: function (name, acquireTimeout, fn) { return fn(); } } });
     db.auth.onAuthStateChange(function (event, session) {
       if (event === "SIGNED_OUT") {
         app.innerHTML = "<section class=\"panel\"><h1>FiberBro investor</h1><p>Sign in with the Gmail linked to your party.</p><button type=\"button\" class=\"btn\" id=\"in\">Sign in with Google</button></section>";

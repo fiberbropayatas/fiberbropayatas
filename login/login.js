@@ -28,9 +28,9 @@
       clientPromise = Promise.resolve(null);
       return clientPromise;
     }
-    clientPromise = import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm").then(function (mod) {
+    clientPromise = import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm").then(function (mod) {
       return mod.createClient(cfg.url, cfg.anonKey, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, lock: function (name, acquireTimeout, fn) { return fn(); } }
       });
     });
     return clientPromise;

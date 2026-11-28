@@ -231,8 +231,8 @@
     return;
   }
 
-  import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm").then(function (mod) {
-    db = mod.createClient(cfg.url, cfg.anonKey, { auth: { detectSessionInUrl: true, persistSession: true } });
+  import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm").then(function (mod) {
+    db = mod.createClient(cfg.url, cfg.anonKey, { auth: { detectSessionInUrl: true, persistSession: true, lock: function (name, acquireTimeout, fn) { return fn(); } } });
     db.auth.onAuthStateChange(function (event, session) {
       if (event === "SIGNED_OUT") {
         email = "";

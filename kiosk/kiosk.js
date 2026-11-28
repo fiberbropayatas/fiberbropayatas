@@ -345,8 +345,8 @@
     app.innerHTML = "<section class=\"panel\"><h1>Not configured</h1></section>";
     return;
   }
-  import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm").then(function (mod) {
-    db = mod.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: false, detectSessionInUrl: false } });
+  import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm").then(function (mod) {
+    db = mod.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: false, detectSessionInUrl: false, lock: function (name, acquireTimeout, fn) { return fn(); } } });
     openCamera();
   }).catch(function (error) {
     app.innerHTML = "<section class=\"panel\"><h1>Could not load</h1><p>" + esc(text(error)) + "</p></section>";
