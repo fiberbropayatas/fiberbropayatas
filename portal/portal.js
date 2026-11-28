@@ -160,7 +160,8 @@
       return due >= start && due <= end;
     }).map(function (bill) {
       return "<li>" + esc(bill.period_label || bill.period) + " · " + esc(bill.bill_number || "") +
-        " <button type=\"button\" class=\"btn btn-secondary\" data-soa=\"" + esc(bill.id) + "\">Download SOA</button></li>";
+        " <button type=\"button\" class=\"btn btn-secondary\" data-soa=\"" + esc(bill.id) + "\">Download SOA</button>" +
+        " <button type=\"button\" class=\"btn btn-secondary\" data-soa-rcpt=\"" + esc(bill.id) + "\">Receipt</button></li>";
     }).join("");
     var ticketRows = tickets.map(function (ticket) {
       return "<li><strong>" + esc(ticket.title) + "</strong> · " + esc(ticket.status) + "<br>" + esc(ticket.description || "") + "</li>";
@@ -193,7 +194,10 @@
       button.onclick = function () { downloadPortalReceipt(button.getAttribute("data-receipt")); };
     });
     bodyEl.querySelectorAll("[data-soa]").forEach(function (button) {
-      button.onclick = function () { downloadPortalSoa(button.getAttribute("data-soa"), data); };
+      button.onclick = function () { downloadPortalSoa(button.getAttribute("data-soa"), data, "soa"); };
+    });
+    bodyEl.querySelectorAll("[data-soa-rcpt]").forEach(function (button) {
+      button.onclick = function () { downloadPortalSoa(button.getAttribute("data-soa-rcpt"), data, "receipt"); };
     });
   }
 
@@ -359,10 +363,19 @@
     }).catch(function (err) { showStatus("error", err.message || "Hindi mabuksan ang resibo."); });
   }
 
-  function downloadPortalSoa(invoiceId, data) {
+  function downloadPortalSoa(invoiceId, data, kind) {
     var account = data.account || {};
     var bill = (data.invoices || []).filter(function (row) { return row.id === invoiceId; })[0] || {};
-    loadPortalScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js").then(function () {
+    var docKind = kind === "receipt" ? "receipt" : "soa";
+    getClient().then(function (client) {
+      if (!client) throw new Error("Hindi makakonekta ngayon.");
+      return Promise.all([
+        client.rpc("portal_receipt_doc", { token: token, p_invoice: invoiceId, p_kind: docKind }),
+        loadPortalScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js")
+      ]);
+    }).then(function (parts) {
+      var meta = parts[0].data || {};
+      if (parts[0].error) throw new Error(parts[0].error.message || "Hindi mabuksan ang numero.");
       var JsPDF = window.jspdf && window.jspdf.jsPDF;
       if (!JsPDF) throw new Error("Hindi mabuksan ang PDF.");
       var doc = new JsPDF();
@@ -371,20 +384,29 @@
       doc.text("FiberBro", 14, 18);
       doc.setTextColor(30);
       doc.setFontSize(11);
-      doc.text("Internet Communication Services Corp.", 14, 26);
-      doc.text("Payatas, Quezon City", 14, 32);
-      doc.setFontSize(14);
-      doc.text("Statement of Account", 14, 46);
-      doc.setFontSize(11);
-      doc.text(String(account.name || ""), 14, 56);
-      doc.text("Account " + (account.account_number || ""), 14, 62);
-      doc.text("Plan: " + (account.plan || ""), 14, 68);
-      doc.text("Bill " + (bill.bill_number || ""), 14, 78);
-      doc.text("Period " + (bill.period_label || bill.period || ""), 14, 84);
-      doc.text("Previous balance " + peso(bill.previous_balance || 0), 14, 90);
-      doc.text("This month " + peso(bill.amount), 14, 96);
-      doc.text("Due " + (bill.due_date || ""), 14, 102);
-      doc.save("FiberBro-SOA.pdf");
+      var title = docKind === "receipt" ? "Official receipt" : "Statement of Account";
+      var lines = [
+        "Internet Communication Services Corp.",
+        "Payatas, Quezon City",
+        title,
+        "No. " + (meta.receipt_no || ""),
+        String(account.name || ""),
+        "Account " + (account.account_number || ""),
+        "Plan: " + (account.plan || ""),
+        "Bill " + (bill.bill_number || ""),
+        "Period " + (bill.period_label || bill.period || ""),
+        "Previous balance " + peso(bill.previous_balance || 0),
+        "This month " + peso(bill.amount),
+        "Due " + (bill.due_date || ""),
+        "GCash " + (meta.gcash_number || "tanong sa opisina") + (meta.gcash_name ? " · " + meta.gcash_name : ""),
+        "Ilagay ang numerong ito sa GCash message.",
+        meta.voided ? "VOID" : ""
+      ];
+      lines.forEach(function (line, index) {
+        if (!line) return;
+        doc.text(String(line), 14, 26 + index * 7);
+      });
+      doc.save("FiberBro-" + (meta.receipt_no || docKind) + ".pdf");
     }).catch(function (err) { showStatus("error", err.message || "Hindi mabuksan ang SOA."); });
   }
 
