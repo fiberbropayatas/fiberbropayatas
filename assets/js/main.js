@@ -110,7 +110,6 @@
   var INQUIRY_ENDPOINT = "https://script.google.com/macros/s/AKfycbwY9a5oRCCG_ztClnLn6Ku4N1fawzALZQV2_Q4sDhUvzRsw-Ha6EFGnObvB1Zu9SpQLBA/exec";
   var form = document.getElementById("inquiry-form");
   if (form) {
-    var statusEl = document.getElementById("form-status");
     var installField = document.getElementById("installation_fee");
     if (installField) installField.value = INSTALLATION_FEE + " one-time";
 
@@ -222,7 +221,7 @@
           return;
         }
         showIdPreview(file);
-        if (statusEl) statusEl.hidden = true;
+        clearOneMark(idInput);
       });
     }
     if (idChange && idInput) {
@@ -328,28 +327,217 @@
       });
     }
 
+    var modal = document.getElementById("inquiry-modal");
+    var modalTitle = document.getElementById("inquiry-modal-title");
+    var modalBody = document.getElementById("inquiry-modal-body");
+    var modalOk = document.getElementById("inquiry-modal-ok");
+    var modalLink = document.getElementById("inquiry-modal-link");
+    var modalMark = document.getElementById("inquiry-modal-mark");
+    var pendingFocus = null;
+    var pendingIssues = null;
+
+    function clearFieldMarks() {
+      form.querySelectorAll(".is-invalid").forEach(function (el) { el.classList.remove("is-invalid"); });
+      form.querySelectorAll(".field-error").forEach(function (el) { el.remove(); });
+    }
+
+    function clearOneMark(target) {
+      if (!target || !target.closest) return;
+      var box = target.closest(".field") || target.closest(".plan-options") || target.closest(".consent") || target;
+      box.classList.remove("is-invalid");
+      var note = box.nextElementSibling;
+      if (note && note.classList && note.classList.contains("field-error")) note.remove();
+    }
+
+    function markIssues(issues) {
+      clearFieldMarks();
+      issues.forEach(function (issue) {
+        var el = issue.el;
+        if (!el) return;
+        var box = el.closest ? (el.closest(".field") || el.closest(".plan-options") || el.closest(".consent") || el) : el;
+        box.classList.add("is-invalid");
+        var note = document.createElement("p");
+        note.className = "field-error";
+        note.textContent = issue.message;
+        if (box.nextSibling) box.parentNode.insertBefore(note, box.nextSibling);
+        else box.parentNode.appendChild(note);
+      });
+    }
+
+    function collectIssues() {
+      var issues = [];
+      function need(id, message) {
+        var el = document.getElementById(id);
+        if (el && !fieldValue(id)) issues.push({ el: el, message: message });
+      }
+      need("firstName", "First name is required.");
+      need("lastName", "Last name is required.");
+      need("birthDate", "Date of birth is required.");
+      var phoneEl = document.getElementById("phone");
+      var phone = fieldValue("phone");
+      if (!phone) issues.push({ el: phoneEl, message: "Mobile number is required." });
+      else if (!/^09\d{9}$/.test(phone)) issues.push({ el: phoneEl, message: "Mobile number must be 11 digits starting with 09." });
+      var emailEl = document.getElementById("email");
+      if (emailEl && fieldValue("email") && emailEl.validity && emailEl.validity.typeMismatch) {
+        issues.push({ el: emailEl, message: "Email address is not valid." });
+      }
+      need("address", "Address is required.");
+      need("validId", "Valid ID type is required.");
+      var file = idInput && idInput.files ? idInput.files[0] : null;
+      var fileError = validateIdFile(file);
+      if (fileError) issues.push({ el: idInput || document.getElementById("id-drop"), message: fileError });
+      if (!selectedPlan()) {
+        issues.push({ el: form.querySelector(".plan-options") || form.querySelector('input[name="plan"]'), message: "Please choose a plan." });
+      }
+      var installEl = document.getElementById("installDate");
+      if (!fieldValue("installDate")) issues.push({ el: installEl, message: "Preferred installation date is required." });
+      else if (installEl && installEl.min && fieldValue("installDate") < installEl.min) {
+        issues.push({ el: installEl, message: "Preferred installation date cannot be in the past." });
+      }
+      var consent = document.getElementById("consent");
+      if (consent && !consent.checked) issues.push({ el: consent, message: "Please agree to the privacy notice." });
+      return issues;
+    }
+
+    function focusables() {
+      if (!modal) return [];
+      return Array.prototype.filter.call(modal.querySelectorAll("a[href], button"), function (el) {
+        return !el.hidden && el.offsetParent !== null;
+      });
+    }
+
+    function onModalKey(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeModal();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      var items = focusables();
+      if (!items.length) return;
+      var first = items[0];
+      var last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    function closeModal() {
+      if (!modal) return;
+      modal.hidden = true;
+      document.removeEventListener("keydown", onModalKey);
+      var issues = pendingIssues;
+      var el = pendingFocus;
+      pendingIssues = null;
+      pendingFocus = null;
+      if (issues && issues.length) markIssues(issues);
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (el && el.focus) el.focus();
+    }
+
+    function openModal(opts) {
+      if (!modal) return;
+      modalTitle.textContent = opts.title;
+      modalBody.textContent = "";
+      (opts.nodes || []).forEach(function (node) { modalBody.appendChild(node); });
+      if (modalMark) modalMark.hidden = !opts.success;
+      if (modalLink) modalLink.hidden = !opts.facebook;
+      if (modalOk) modalOk.textContent = opts.okLabel || "OK";
+      pendingFocus = opts.focus || null;
+      modal.hidden = false;
+      document.addEventListener("keydown", onModalKey);
+      if (modalOk) modalOk.focus();
+    }
+
+    function showProblems(issues) {
+      var list = document.createElement("ul");
+      issues.forEach(function (issue) {
+        var item = document.createElement("li");
+        item.textContent = issue.message;
+        list.appendChild(item);
+      });
+      pendingIssues = issues;
+      openModal({
+        title: "Please complete the form",
+        nodes: [list],
+        focus: (function () {
+          var el = issues[0] && issues[0].el;
+          if (el && el.classList && el.classList.contains("plan-options")) return el.querySelector("input") || el;
+          return el;
+        })(),
+        okLabel: "OK"
+      });
+    }
+
+    function showStatus(type, message) {
+      if (type === "success") {
+        finishSuccess();
+        return;
+      }
+      var p = document.createElement("p");
+      p.textContent = message;
+      openModal({ title: "Please complete the form", nodes: [p], okLabel: "OK" });
+    }
+
     function finishSuccess() {
       form.reset();
       clearIdPreview();
+      clearFieldMarks();
       if (installField) installField.value = INSTALLATION_FEE + " one-time";
-      showStatus("success", "Salamat! We received your inquiry. FiberBro will reply soon via SMS or email.");
+      function para(text) {
+        var p = document.createElement("p");
+        p.textContent = text;
+        return p;
+      }
+      var fb = document.createElement("a");
+      fb.className = "btn btn-primary";
+      fb.href = "https://www.facebook.com/profile.php?id=61577582228001";
+      fb.target = "_blank";
+      fb.rel = "noopener";
+      fb.textContent = "Open our Facebook Page";
+      fb.style.display = "inline-block";
+      fb.style.margin = "0 0 0.7rem";
+      openModal({
+        title: "Your FiberBro registration form has been successfully submitted.",
+        nodes: [
+          para("Thank you for choosing Fiberbro Payatas! We have received your registration form and are now processing your application."),
+          para("Next step: To complete your application, please take a screenshot of this message and send it to our official Facebook Page:"),
+          fb,
+          para("A representative will then be in touch with you within 2-3 business days."),
+          para("We look forward to connecting you!")
+        ],
+        success: true,
+        okLabel: "Close"
+      });
     }
+
+    if (modal) {
+      modal.addEventListener("click", function (event) {
+        if (event.target === modalOk || event.target.getAttribute("data-inquiry-close") === "1") closeModal();
+      });
+    }
+    form.addEventListener("input", function (event) { clearOneMark(event.target); });
+    form.addEventListener("change", function (event) { clearOneMark(event.target); });
 
     form.addEventListener("submit", function (e) {
       if (!window.fetch) return; // native POST to the form action
 
       e.preventDefault();
+      clearFieldMarks();
       if (Date.now() - formLoadedAt < 2000) {
         showStatus("error", "Please wait a moment and try again.");
         return;
       }
-      var file = idInput && idInput.files ? idInput.files[0] : null;
-      var fileError = validateIdFile(file);
-      if (fileError) {
-        showStatus("error", fileError);
-        if (idInput) idInput.focus();
+      var issues = collectIssues();
+      if (issues.length) {
+        showProblems(issues);
         return;
       }
+      var file = idInput && idInput.files ? idInput.files[0] : null;
 
       var submitBtn = form.querySelector('[type="submit"]');
       if (submitBtn) {
@@ -449,14 +637,6 @@
           }
         });
     });
-
-    function showStatus(type, message) {
-      if (!statusEl) return;
-      statusEl.className = "form-status " + (type === "success" ? "is-success" : "is-error");
-      statusEl.textContent = message;
-      statusEl.hidden = false;
-      statusEl.focus();
-    }
   }
 
   // Year in footer if needed
