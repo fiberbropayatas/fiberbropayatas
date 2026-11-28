@@ -4714,6 +4714,7 @@
   var status = document.getElementById("config-status");
   if (!cfg || typeof cfg.isConfigured !== "function" || !cfg.isConfigured()) {
     if (status) status.textContent = "The page script loaded and confirmed the database settings are still placeholders.";
+    var h = document.querySelector("#unconfigured h1"); if (h) h.textContent = "Admin portal not configured yet";
     return;
   }
 
