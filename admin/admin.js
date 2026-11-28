@@ -227,12 +227,27 @@
     }).join("") + "</ul>";
   }
 
+  var flashTimer = null;
   function flash(message, ok) {
     var el = document.getElementById("flash");
     if (!el) return;
-    el.className = "flash" + (ok ? " ok" : "");
+    el.className = "flash" + (ok ? " ok" : " bad");
     el.textContent = message;
     el.hidden = false;
+    if (flashTimer) clearTimeout(flashTimer);
+    flashTimer = setTimeout(function () { el.hidden = true; }, 3200);
+  }
+  function withBusy(button, work) {
+    if (!button || button.disabled) return;
+    var old = button.textContent;
+    button.disabled = true;
+    button.textContent = "Saving…";
+    work(function () {
+      if (button.isConnected) {
+        button.disabled = false;
+        button.textContent = old;
+      }
+    });
   }
 
   function errText(error) {
@@ -388,40 +403,35 @@
   var PERM_MODULES = ["customers", "billing", "payments", "tickets", "installations", "payroll_dtr", "investors", "network", "inventory", "reports", "settings", "users"];
   var PERM_ACTIONS = ["view", "create", "edit", "approve", "delete", "export", "print"];
   var NAV_GROUPS = [
-    ["Overview", [["dashboard", "Dashboard", "dashboard"], ["exec", "Executive", "dashboard"]]],
-    ["Customers", [
+    ["Today", [
+      ["dashboard", "Dashboard", "dashboard"],
       ["customers", "Customers", "customers"],
       ["tickets", "Install tickets", "tickets"],
       ["repairs", "Repairs", "repairs"]
     ]],
-    ["Billing", [
+    ["Money", [
       ["billing", "Billing", "billing"],
       ["payments", "Payments", "payments"],
-      ["finance", "Finance", "billing"],
       ["gcash", "GCash refs", "payments"],
+      ["finance", "Finance", "billing"],
       ["logbook", "Logbook", "tickets"]
     ]],
-    ["Operations", [
+    ["More", [
+      ["exec", "Executive", "dashboard"],
       ["ops", "Tickets", "tickets"],
       ["dispatch", "Dispatch", "technicians"],
       ["inventory", "Inventory", "repairs"],
       ["staff", "Staff", "technicians"],
-      ["modems", "Modems", "repairs"]
-    ]],
-    ["Network", [
+      ["modems", "Modems", "repairs"],
       ["map", "Map", "map"],
       ["investors", "Investors", "investors"],
       ["accounts", "Account splits", "investors"],
       ["commission", "Commission", "billing"],
-      ["technicians", "Technicians", "technicians"]
-    ]],
-    ["Payroll", [
+      ["technicians", "Technicians", "technicians"],
       ["employees", "Employees", "technicians"],
       ["dtr", "DTR", "tickets"],
       ["adjustments", "Adjustments", "billing"],
-      ["payroll", "Payroll", "payments"]
-    ]],
-    ["System", [
+      ["payroll", "Payroll", "payments"],
       ["settings", "Settings", "settings"],
       ["admins", "Admins", "admins"],
       ["roles", "Roles", "admins"],
@@ -619,56 +629,85 @@
     db.auth.signOut().then(function () { sessionEmail = ""; renderSignedOut(); });
   }
 
+  var FLOW_CHIPS = [
+    { id: "all", label: "All" },
+    { id: "inquiry", label: "Inquiry" },
+    { id: "validated", label: "Validated" },
+    { id: "assigned", label: "Assigned" },
+    { id: "encoded", label: "Encoded" },
+    { id: "ticketed", label: "Ticketed" },
+    { id: "installing", label: "Installing" },
+    { id: "active", label: "Active" }
+  ];
+  function flowKey(row) {
+    var ticket = state.installByCustomer && state.installByCustomer[row.id];
+    if (row.stage === "active") return "active";
+    var step = customerWorkflowStep(row, ticket || null);
+    if (step === 1) return "inquiry";
+    if (step === 2) return "validated";
+    if (step === 3) return "assigned";
+    if (step === 4) return "encoded";
+    if (step === 6) return "installing";
+    if (step === 5 && ticket && (ticket.assigned_to || ticket.status === "Assigned" || ticket.status === "In Progress")) return "installing";
+    if (step === 5) return "ticketed";
+    return "inquiry";
+  }
   function customerMatches(row) {
-    if (ui.stage !== "all" && row.stage !== ui.stage) return false;
+    if (ui.stage !== "all" && flowKey(row) !== ui.stage) return false;
     if (ui.area && (row.area || "") !== ui.area) return false;
     if (!ui.q) return true;
-    var blob = [row.name, row.first_name, row.last_name, row.account_number, row.mobile, row.contact_number, row.address, row.area, row.plan].join(" ").toLowerCase();
+    var blob = [row.name, row.first_name, row.last_name, row.account_number, row.mobile, row.contact_number].join(" ").toLowerCase();
     return blob.indexOf(ui.q) !== -1;
   }
 
   function renderCustomers() {
+    var gen = viewGen;
+    if (state.installStamp !== gen) {
+      state.installStamp = gen;
+      db.from("ops_tickets").select("id, customer_id, status, assigned_to").eq("ticket_type", "INSTALLATION").order("created_at", { ascending: false }).then(function (res) {
+        if (gen !== viewGen) return;
+        var map = {};
+        (res.error ? [] : (res.data || [])).forEach(function (row) {
+          if (row.customer_id && !map[row.customer_id]) map[row.customer_id] = row;
+        });
+        state.installByCustomer = map;
+        paintCustomerList();
+      });
+      return;
+    }
+    paintCustomerList();
+  }
+  function paintCustomerList() {
     var areas = [];
     state.customers.forEach(function (row) {
       if (row.area && areas.indexOf(row.area) === -1) areas.push(row.area);
     });
     areas.sort();
     var counts = { all: state.customers.length };
-    STAGES.forEach(function (stage) { counts[stage.id] = 0; });
-    state.customers.forEach(function (row) { if (counts[row.stage] != null) counts[row.stage] += 1; });
-    var stageBoxes = [{ id: "all", label: "All" }].concat(STAGES);
-    var tabs = "<div style=\"display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:12px 0\">" +
-      stageBoxes.map(function (stage) {
-        var on = ui.stage === stage.id;
-        var people = state.customers.filter(function (row) { return stage.id === "all" || row.stage === stage.id; });
-        var preview = people.slice(0, 5).map(function (row) {
-          var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
-          return "<li style=\"padding:6px 0;border-top:1px solid #f3e8e8\"><a href=\"#customer/" + esc(row.id) + "\" style=\"color:#1a1a1a;font-weight:600;text-decoration:none\">" + esc(title) + " <span style=\"color:#9d1020;font-weight:700\">(" + esc(String(investorName(row.investor_id) || "No investor").split(" \u2014 ")[0]) + ")</span></a></li>";
-        }).join("");
-        var extra = people.length - 5;
-        return "<article style=\"background:" + (on ? "#fff6f6" : "#fff") + ";border:1px solid " + (on ? "#FF0000" : "#eadfdf") + ";border-top:3px solid #9d1020;border-radius:12px;padding:12px 12px 8px\">" +
-          "<button type=\"button\" data-stage=\"" + esc(stage.id) + "\" style=\"background:none;border:0;padding:0;text-align:left;cursor:pointer;width:100%\">" +
-          "<strong style=\"display:block;font-size:1.7rem;line-height:1;color:#9d1020\">" + esc(counts[stage.id] || 0) + "</strong>" +
-          "<span style=\"display:block;margin-top:4px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#666\">" + esc(stage.label) + "</span></button>" +
-          "<ul style=\"list-style:none;margin:8px 0 0;padding:0\">" + preview + "</ul>" +
-          (extra > 0 ? "<button type=\"button\" data-stage=\"" + esc(stage.id) + "\" style=\"background:none;border:0;padding:6px 0 0;color:#9d1020;cursor:pointer;font-weight:600\">+" + esc(extra) + " more</button>" : "") +
-          "</article>";
-      }).join("") + "</div>";
+    FLOW_CHIPS.forEach(function (chip) { if (chip.id !== "all") counts[chip.id] = 0; });
+    state.customers.forEach(function (row) {
+      var key = flowKey(row);
+      if (counts[key] != null) counts[key] += 1;
+    });
+    var tabs = "<div class=\"chip-row\">" + FLOW_CHIPS.map(function (chip) {
+      var on = ui.stage === chip.id ? " chip-on" : "";
+      return "<button type=\"button\" class=\"chip" + on + "\" data-stage=\"" + esc(chip.id) + "\"><strong>" + esc(counts[chip.id] || 0) + "</strong> " + esc(chip.label) + "</button>";
+    }).join("") + "</div>";
     var areaOptions = "<option value=\"\">All areas</option>" + areas.map(function (area) {
       return "<option value=\"" + esc(area) + "\"" + (ui.area === area ? " selected" : "") + ">" + esc(area) + "</option>";
     }).join("");
     var rows = state.customers.filter(customerMatches).map(function (row) {
       var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
-      return "<a class=\"row-card\" href=\"#customer/" + row.id + "\"><strong>" + esc(title) + "</strong><span class=\"meta\">" +
-        esc(row.area || "No area") + " · " + esc(row.mobile || row.contact_number || "No mobile") + " · " + esc(investorName(row.investor_id) || "No investor") +
-        "</span><div><span class=\"tag tag-" + esc(row.stage) + "\">" + esc(stageLabel(row.stage)) + "</span>" +
-        ((row.valid_id_path || row.valid_id_drive_url) ? " <span class=\"tag\">ID</span>" : "") +
-        "</div></a>";
+      var chip = FLOW_CHIPS.filter(function (item) { return item.id === flowKey(row); })[0] || { label: "" };
+      return "<article class=\"row-card customer-row\"><div><a href=\"#customer/" + esc(row.id) + "\"><strong>" + esc(title) + "</strong></a><span class=\"meta\">" +
+        esc(row.account_number || "No account") + " · " + esc(row.mobile || row.contact_number || "No mobile") +
+        "</span><div><span class=\"tag\">" + esc(chip.label) + "</span></div></div>" +
+        "<a class=\"btn\" href=\"#customer/" + esc(row.id) + "\">Next step</a></article>";
     }).join("");
     shell(
       "<div class=\"toolbar\"><button type=\"button\" class=\"btn\" id=\"add-customer\">Add customer</button></div>" +
       tabs +
-      "<div class=\"filters\"><input id=\"q\" placeholder=\"Search name, account, mobile, address\" value=\"" + esc(ui.q) + "\">" +
+      "<div class=\"filters\"><input id=\"q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.q) + "\">" +
       "<select id=\"area\">" + areaOptions + "</select></div>" +
       "<div class=\"list\">" + (rows || "<p class=\"muted\">No customers in this view.</p>") + "</div>"
     );
@@ -944,56 +983,63 @@
     flash("Could not copy.");
   }
 
+  function stepWhen(at, who) {
+    var when = at ? new Date(at).toLocaleString() : "";
+    return [who || "", when].filter(Boolean).join(" · ");
+  }
   function customerStepCard(customer) {
-    var labels = ["Validate", "Assign investor", "Encode sa Mikrotik", "Installation ticket", "Tech installs", "Push to masterlist"];
+    var ticket = state.installTicket || {};
     var step = customerWorkflowStep(customer, state.installTicket);
-    var bar = "<ol style=\"display:flex;gap:8px;list-style:none;padding:0;margin:0 0 12px;flex-wrap:wrap\">" + labels.map(function (label, index) {
-      var n = index + 1;
-      var done = step > n;
-      var current = step === n;
-      var bg = current ? "#FF0000" : (done ? "#B87333" : "#eee");
-      var color = current || done ? "#fff" : "#666";
-      return "<li style=\"background:" + bg + ";color:" + color + ";border-radius:999px;padding:6px 10px;font-size:13px\">" + n + " " + esc(label) + "</li>";
-    }).join("") + "</ol>";
-    var card = "";
-    if (step === 1) {
-      var canDelete = customer.stage === "inquiry" && !(state.invoices || []).length && !(state.pays || []).length;
-      card = "<h2>1. Validate</h2><p class=\"muted\">Confirm this inquiry is a real applicant.</p>" +
-        "<button type=\"button\" class=\"btn\" id=\"step-legit\">Legit</button> " +
-        (canDelete ? "<button type=\"button\" class=\"btn secondary\" id=\"step-drop\">Delete (not legit)</button>" : "");
-    } else if (step === 2) {
-      var options = "<option value=\"\">Select investor</option>" + (state.investors || []).filter(function (row) { return row.active; }).map(function (row) {
-        return "<option value=\"" + esc(row.id) + "\">" + esc((row.code ? row.code + " · " : "") + row.name) + "</option>";
-      }).join("");
-      card = "<h2>2. Assign investor</h2><div class=\"field\"><label for=\"step-investor\">Investor</label><select id=\"step-investor\">" + options + "</select></div>" +
-        "<button type=\"button\" class=\"btn\" id=\"step-investor-save\">Save</button>";
-    } else if (step === 3) {
-      var user = customer.pppoe || buildPppoe() || "";
-      card = "<h2>3. Encode sa Mikrotik</h2>" +
-        "<p>Username <code id=\"pppoe-user\">" + esc(user) + "</code> <button type=\"button\" class=\"btn secondary\" id=\"copy-user\">Copy</button></p>" +
-        "<p>Password <code id=\"pppoe-pass\">" + esc(customer.pppoe_password || "") + "</code> <button type=\"button\" class=\"btn secondary\" id=\"copy-pass\">Copy</button></p>" +
-        "<button type=\"button\" class=\"btn\" id=\"step-encoded\">Encoded na</button>";
-    } else if (step === 4) {
-      card = "<h2>4. Create installation ticket</h2><p class=\"muted\">The ticket opens with no technician. Any tech can claim it.</p>" +
-        "<button type=\"button\" class=\"btn\" id=\"step-ticket\">Create installation ticket</button>";
-    } else if (step === 5) {
-      var ticket = state.installTicket || {};
-      var tech = (state.techStaff || []).filter(function (row) { return row.id === ticket.assigned_to; })[0] || {};
-      card = "<h2>5. Tech completes installation</h2><p class=\"muted\">Waiting until a technician claims this ticket and saves the install info.</p>" +
-        "<p>Ticket " + (ticket.id ? "<a href=\"#tickets/" + esc(ticket.id) + "\">" + esc(ticket.ticket_no || "Ticket") + "</a>" : esc(ticket.ticket_no || "—")) + " · " + esc(ticket.status || "—") + " · " + esc(tech.name || "Unassigned") + "</p>" +
-        "<p>LP " + esc(customer.lp || "—") + " · NAP " + esc(customer.nap || "—") + " · Port " + esc(customer.port || "—") + "</p>" +
-        "<p>Modem " + esc(customer.modem_serial || "—") + " · Install " + esc(customer.installation_status || "Not yet") + "</p>";
-    } else if (step === 6) {
-      var doneTicket = state.installTicket || {};
-      card = "<h2>6. Admin completes</h2><p>Review the install info, then put this customer on the masterlist.</p>" +
-        "<p>Ticket " + esc(doneTicket.ticket_no || "—") + " · " + esc(doneTicket.status || "") + "</p>" +
-        "<p>LP " + esc(customer.lp || "—") + " · NAP " + esc(customer.nap || "—") + " · Port " + esc(customer.port || "—") + "</p>" +
-        "<p>Modem " + esc(customer.modem_serial || "—") + " · By " + esc(customer.installed_by || "—") + "</p>" +
-        "<button type=\"button\" class=\"btn\" id=\"step-master\">Complete &amp; push to masterlist</button>";
-    } else {
-      card = "<h2>On the masterlist</h2><p class=\"muted\">This customer is active.</p>";
+    var tech = (state.techStaff || []).filter(function (row) { return row.id === ticket.assigned_to; })[0] || {};
+    var activeEvent = (state.events || []).filter(function (event) { return event.stage === "active"; })[0] || {};
+    var steps = [
+      { title: "Validate", line: "Check if this inquiry is a real applicant, then tap Legit.", meta: stepWhen(customer.intake_validated_at, customer.intake_validated_by), block: "Mark the inquiry as legit first." },
+      { title: "Assign investor", line: "Pick the investor who owns this account, then Save.", meta: investorName(customer.investor_id) || "", block: "Assign an investor first." },
+      { title: "Encode sa Mikrotik", line: "Copy the username and password into MikroTik, then tap Encoded na.", meta: stepWhen(customer.mikrotik_encoded_at, customer.mikrotik_encoded_by), block: "Encode in MikroTik first." },
+      { title: "Installation ticket", line: "Open an installation ticket. A technician will claim it.", meta: ticket.ticket_no ? (ticket.ticket_no + (ticket.created_at ? " · " + new Date(ticket.created_at).toLocaleString() : "")) : "", block: "Create the installation ticket first." },
+      { title: "Tech installs", line: "Wait until a technician claims the ticket and saves the install info.", meta: stepWhen(customer.installation_date, customer.installed_by || tech.name), block: "Wait until the technician finishes the install." },
+      { title: "Push to masterlist", line: "Review the install info, then put this customer on the masterlist.", meta: stepWhen(activeEvent.changed_at, activeEvent.changed_by), block: "Complete the steps above first." }
+    ];
+    if (step > 6) {
+      return "<section class=\"panel step-now\"><h2>On the masterlist</h2><p class=\"muted\">This customer is active. Wala nang next step.</p></section>";
     }
-    return bar + "<section class=\"panel\">" + card + "</section>";
+    return "<ol class=\"step-list\">" + steps.map(function (item, index) {
+      var n = index + 1;
+      if (n < step) {
+        return "<li class=\"step-done\"><span class=\"step-check\" aria-hidden=\"true\">✓</span><div><strong>" + esc(item.title) + "</strong>" +
+          (item.meta ? "<span class=\"muted\">" + esc(item.meta) + "</span>" : "") + "</div></li>";
+      }
+      if (n > step) {
+        return "<li class=\"step-future\"><span class=\"step-num\">" + n + "</span><div><strong>" + esc(item.title) + "</strong><span class=\"muted\">" + esc(steps[step - 1].block) + "</span></div></li>";
+      }
+      var body = "<h2>" + n + ". " + esc(item.title) + "</h2><p>" + esc(item.line) + "</p>";
+      if (n === 1) {
+        var canDelete = customer.stage === "inquiry" && !(state.invoices || []).length && !(state.pays || []).length;
+        body += "<button type=\"button\" class=\"btn\" id=\"step-legit\">Legit</button> " +
+          (canDelete ? "<button type=\"button\" class=\"btn secondary\" id=\"step-drop\">Delete (not legit)</button>" : "");
+      } else if (n === 2) {
+        var options = "<option value=\"\">Select investor</option>" + (state.investors || []).filter(function (row) { return row.active; }).map(function (row) {
+          return "<option value=\"" + esc(row.id) + "\">" + esc((row.code ? row.code + " · " : "") + row.name) + "</option>";
+        }).join("");
+        body += "<div class=\"field\"><label for=\"step-investor\">Investor</label><select id=\"step-investor\">" + options + "</select></div>" +
+          "<button type=\"button\" class=\"btn\" id=\"step-investor-save\">Save investor</button>";
+      } else if (n === 3) {
+        var user = customer.pppoe || "";
+        body += "<p>Username <code id=\"pppoe-user\">" + esc(user) + "</code> <button type=\"button\" class=\"btn secondary\" id=\"copy-user\">Copy</button></p>" +
+          "<p>Password <code id=\"pppoe-pass\">" + esc(customer.pppoe_password || "") + "</code> <button type=\"button\" class=\"btn secondary\" id=\"copy-pass\">Copy</button></p>" +
+          "<button type=\"button\" class=\"btn\" id=\"step-encoded\">Encoded na</button>";
+      } else if (n === 4) {
+        body += "<button type=\"button\" class=\"btn\" id=\"step-ticket\">Create installation ticket</button>";
+      } else if (n === 5) {
+        body += "<p>Ticket " + (ticket.id ? "<a href=\"#tickets/" + esc(ticket.id) + "\">" + esc(ticket.ticket_no || "Ticket") + "</a>" : "—") +
+          " · " + esc(ticket.status || "—") + " · " + esc(tech.name || "Unassigned") + "</p>" +
+          "<p class=\"muted\">LP " + esc(customer.lp || "—") + " · NAP " + esc(customer.nap || "—") + " · Port " + esc(customer.port || "—") + " · Install " + esc(customer.installation_status || "Not yet") + "</p>";
+      } else if (n === 6) {
+        body += "<p class=\"muted\">Modem " + esc(customer.modem_serial || "—") + " · By " + esc(customer.installed_by || "—") + "</p>" +
+          "<button type=\"button\" class=\"btn\" id=\"step-master\">Complete &amp; push to masterlist</button>";
+      }
+      return "<li class=\"step-now\"><div>" + body + "</div></li>";
+    }).join("") + "</ol>";
   }
 
   function wireCustomerSteps(customer) {
@@ -1004,10 +1050,13 @@
     }
     var legit = document.getElementById("step-legit");
     if (legit) legit.onclick = function () {
-      db.rpc("customer_mark_legit", { p_id: customer.id }).then(function (result) {
-        if (result.error) return flash(errText(result.error));
-        flash("Marked legit.", true);
-        loadCustomer(customer.id);
+      withBusy(legit, function (done) {
+        db.rpc("customer_mark_legit", { p_id: customer.id }).then(function (result) {
+          done();
+          if (result.error) return flash(errText(result.error));
+          flash("Marked legit.", true);
+          loadCustomer(customer.id);
+        });
       });
     };
     var drop = document.getElementById("step-drop");
@@ -1026,10 +1075,13 @@
     if (saveInv) saveInv.onclick = function () {
       var investorId = document.getElementById("step-investor").value;
       if (!investorId) return flash("Choose an investor.");
-      db.from("customers").update({ investor_id: investorId }).eq("id", customer.id).then(function (result) {
-        if (result.error) return flash(errText(result.error));
-        flash("Investor saved.", true);
-        loadCustomer(customer.id);
+      withBusy(saveInv, function (done) {
+        db.from("customers").update({ investor_id: investorId }).eq("id", customer.id).then(function (result) {
+          done();
+          if (result.error) return flash(errText(result.error));
+          flash("Investor saved.", true);
+          loadCustomer(customer.id);
+        });
       });
     };
     var copyUser = document.getElementById("copy-user");
@@ -1038,38 +1090,48 @@
     if (copyPass) copyPass.onclick = function () { copyPlain("pppoe-pass"); };
     var encoded = document.getElementById("step-encoded");
     if (encoded) encoded.onclick = function () {
-      var userEl = document.getElementById("pppoe-user");
-      var user = userEl ? userEl.textContent.trim() : "";
-      var write = user ? db.from("customers").update({ pppoe: user }).eq("id", customer.id) : Promise.resolve({ error: null });
-      write.then(function (result) {
-        if (result.error) return flash(errText(result.error));
-        db.rpc("customer_mark_encoded", { p_id: customer.id }).then(function (saved) {
-          if (saved.error) return flash(errText(saved.error));
-          flash("Marked encoded.", true);
-          loadCustomer(customer.id);
+      withBusy(encoded, function (done) {
+        var userEl = document.getElementById("pppoe-user");
+        var user = userEl ? userEl.textContent.trim() : "";
+        var write = user ? db.from("customers").update({ pppoe: user }).eq("id", customer.id) : Promise.resolve({ error: null });
+        write.then(function (result) {
+          if (result.error) { done(); return flash(errText(result.error)); }
+          db.rpc("customer_mark_encoded", { p_id: customer.id }).then(function (saved) {
+            done();
+            if (saved.error) return flash(errText(saved.error));
+            flash("Marked encoded.", true);
+            loadCustomer(customer.id);
+          });
         });
       });
     };
     var ticketBtn = document.getElementById("step-ticket");
     if (ticketBtn) ticketBtn.onclick = function () {
-      db.from("ops_tickets").insert({
-        ticket_type: "INSTALLATION",
-        customer_id: customer.id,
-        issue: "New installation",
-        assigned_to: null,
-        status: "Open"
-      }).then(function (result) {
-        if (result.error) return flash(errText(result.error));
-        flash("Installation ticket created.", true);
-        loadCustomer(customer.id);
+      withBusy(ticketBtn, function (done) {
+        db.from("ops_tickets").insert({
+          ticket_type: "INSTALLATION",
+          customer_id: customer.id,
+          issue: "New installation",
+          assigned_to: null,
+          status: "Open"
+        }).then(function (result) {
+          done();
+          if (result.error) return flash(errText(result.error));
+          flash("Installation ticket created.", true);
+          loadCustomer(customer.id);
+        });
       });
     };
     var master = document.getElementById("step-master");
     if (master) master.onclick = function () {
-      db.rpc("customer_push_masterlist", { p_id: customer.id }).then(function (result) {
-        if (result.error) return flash(errText(result.error));
-        flash("On the masterlist.", true);
-        loadCustomer(customer.id);
+      if (!window.confirm("Put this customer on the masterlist? They become active.")) return;
+      withBusy(master, function (done) {
+        db.rpc("customer_push_masterlist", { p_id: customer.id }).then(function (result) {
+          done();
+          if (result.error) return flash(errText(result.error));
+          flash("On the masterlist.", true);
+          loadCustomer(customer.id);
+        });
       });
     };
     if (customerWorkflowStep(customer, state.installTicket) === 3 && !customer.pppoe_password && pppoePrepFor !== customer.id) {
@@ -1441,7 +1503,7 @@
       db.from("customer_change_log").select("*").eq("customer_id", id).order("changed_at", { ascending: true }),
       db.from("invoices").select("*").eq("customer_id", id).order("period", { ascending: false }),
       db.from("payments").select("*").eq("customer_id", id).order("submitted_at", { ascending: false }),
-      db.from("ops_tickets").select("id, ticket_no, status, assigned_to, issue, resolution").eq("customer_id", id).eq("ticket_type", "INSTALLATION").order("created_at", { ascending: false }).limit(1),
+      db.from("ops_tickets").select("id, ticket_no, status, assigned_to, issue, resolution, created_at").eq("customer_id", id).eq("ticket_type", "INSTALLATION").order("created_at", { ascending: false }).limit(1),
       db.from("staff").select("id, name").eq("role", "tech").eq("active", true).order("name")
     ]).then(function (results) {
       if (results[0].error) throw results[0].error;
