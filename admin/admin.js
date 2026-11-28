@@ -375,8 +375,20 @@
     });
   }
 
+  var NAV_PERM = {
+    dashboard: "reports", exec: "reports", customers: "customers", customer: "customers",
+    tickets: "installations", repairs: "tickets", billing: "billing", payments: "payments",
+    finance: "billing", gcash: "payments", logbook: "payments", ops: "tickets",
+    staff: "users", modems: "inventory", map: "network", investors: "investors",
+    accounts: "investors", commission: "investors", technicians: "users",
+    employees: "payroll_dtr", dtr: "payroll_dtr", adjustments: "payroll_dtr",
+    payroll: "payroll_dtr", settings: "settings", admins: "users", roles: "users",
+    audit: "reports", inventory: "inventory", dispatch: "tickets"
+  };
+  var PERM_MODULES = ["customers", "billing", "payments", "tickets", "installations", "payroll_dtr", "investors", "network", "inventory", "reports", "settings", "users"];
+  var PERM_ACTIONS = ["view", "create", "edit", "approve", "delete", "export", "print"];
   var NAV_GROUPS = [
-    ["Overview", [["dashboard", "Dashboard", "dashboard"]]],
+    ["Overview", [["dashboard", "Dashboard", "dashboard"], ["exec", "Executive", "dashboard"]]],
     ["Customers", [
       ["customers", "Customers", "customers"],
       ["tickets", "Install tickets", "tickets"],
@@ -391,6 +403,8 @@
     ]],
     ["Operations", [
       ["ops", "Tickets", "tickets"],
+      ["dispatch", "Dispatch", "technicians"],
+      ["inventory", "Inventory", "repairs"],
       ["staff", "Staff", "technicians"],
       ["modems", "Modems", "repairs"]
     ]],
@@ -409,7 +423,9 @@
     ]],
     ["System", [
       ["settings", "Settings", "settings"],
-      ["admins", "Admins", "admins"]
+      ["admins", "Admins", "admins"],
+      ["roles", "Roles", "admins"],
+      ["audit", "Audit log", "tickets"]
     ]]
   ];
   var PAGE_TITLES = {
@@ -436,7 +452,12 @@
     adjustments: "Adjustments",
     payroll: "Payroll",
     settings: "Settings",
-    admins: "Admins"
+    admins: "Admins",
+    roles: "Roles",
+    audit: "Audit log",
+    inventory: "Inventory",
+    dispatch: "Dispatch",
+    exec: "Executive"
   };
   var ICON_SHAPES = {
     dashboard: "<path d=\"M4 11.5 12 4l8 7.5\"/><path d=\"M6 10.5V20h12v-9.5\"/>",
@@ -548,14 +569,20 @@
     if (!sideNav) return;
     var current = route().name;
     var active = current === "customer" ? "customers" : current;
-    if (navPainted === active && sideNav.childElementCount) return;
-    navPainted = active;
+    var sig = active + "|" + (viewPerms ? viewPerms.join(",") : "*");
+    if (navPainted === sig && sideNav.childElementCount) return;
+    navPainted = sig;
     sideNav.innerHTML = NAV_GROUPS.map(function (group) {
-      var links = group[1].map(function (item) {
+      var links = group[1].filter(function (item) {
+        if (!viewPerms) return true;
+        var mod = NAV_PERM[item[0]];
+        return !mod || viewPerms.indexOf(mod) !== -1;
+      }).map(function (item) {
         var on = item[0] === active;
         return "<a href=\"#" + item[0] + "\"" + (on ? " class=\"active\" aria-current=\"page\"" : "") + ">" +
           iconSvg(item[2], "nav-icon") + "<span>" + item[1] + "</span></a>";
       }).join("");
+      if (!links) return "";
       return "<p class=\"nav-label\">" + group[0] + "</p>" + links;
     }).join("");
   }
@@ -571,7 +598,7 @@
     setChrome("guest");
     if (who) who.innerHTML = "";
     if (pageTitle) pageTitle.textContent = "Sign in";
-    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261124b\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261124b\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
+    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128a\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128a\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
     document.getElementById("sign-in").onclick = function () {
       db.auth.signInWithOAuth({
         provider: "google",
@@ -1241,6 +1268,8 @@
   }
 
   var viewGen = 0;
+  var viewPerms = null;
+  var dispatchTimer = null;
 
   function customerChoices() {
     return state.customers.map(function (row) {
@@ -1571,6 +1600,7 @@
           "<td data-label=\"Due\">" + esc(row.due_date || "—") + "</td><td data-label=\"Status\">" + statusPill(row._bucket === "grace" || row._bucket === "overdue" ? row._bucket : row.status) + "</td>" +
           "<td data-label=\"\">" +
           "<button type=\"button\" class=\"btn secondary\" data-soa=\"" + esc(person.id || row.customer_id) + "\" data-invoice=\"" + row.id + "\">Download SOA</button> " +
+          "<button type=\"button\" class=\"btn secondary\" data-rcpt=\"" + esc(person.id || row.customer_id) + "\" data-invoice=\"" + row.id + "\">Receipt</button> " +
           (row.status === "void" ? "" : "<button type=\"button\" class=\"btn secondary\" data-void=\"" + row.id + "\">Void</button>") +
           "</td></tr>";
       }
@@ -1692,6 +1722,10 @@
       app.querySelectorAll("[data-soa]").forEach(function (button) {
         button.onclick = function () { downloadSoa(button.getAttribute("data-soa"), button.getAttribute("data-invoice")); };
       });
+      app.querySelectorAll("[data-rcpt]").forEach(function (button) {
+        button.onclick = function () { downloadReceipt(button.getAttribute("data-rcpt"), button.getAttribute("data-invoice")); };
+      });
+      loadReceiptPanel(gen);
       app.querySelectorAll("[data-view-proof]").forEach(function (button) {
         button.onclick = function () { showStoredProof(button.getAttribute("data-view-proof")); };
       });
@@ -1742,7 +1776,8 @@
       db.from("customers").select("name, account_number, plan, plan_speed, address, area").eq("id", customerId).single(),
       db.from("invoices").select("*").eq("customer_id", customerId).order("period"),
       db.from("payments").select("*").eq("customer_id", customerId).order("submitted_at"),
-      loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js")
+      loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"),
+      db.rpc("issue_receipt", { p_customer: customerId, p_invoice: invoiceId || null, p_kind: "soa" })
     ]).then(function (parts) {
       if (parts[0].error) return flash(errText(parts[0].error));
       if (parts[1].error) return flash(errText(parts[1].error));
@@ -1766,6 +1801,13 @@
       y += 8;
       line("Internet Communication Services Corp.", 12, 40);
       line("Payatas, Quezon City", 11, 80);
+      var meta = parts[4] && parts[4].data ? parts[4].data : null;
+      if (meta && meta.receipt_no) {
+        line("No. " + meta.receipt_no, 12, 20);
+        line("GCash " + (meta.gcash_number || "ask the office") + (meta.gcash_name ? " · " + meta.gcash_name : ""), 11, 40);
+        line("Put this number in the GCash message.", 11, 40);
+        if (meta.voided) line("VOID", 14, 180);
+      }
       y += 4;
       line("Statement of Account", 14, 20);
       line(person.name || "Customer", 12, 20);
@@ -1792,6 +1834,410 @@
       if (paid > billed) line("Wallet credit " + money(paid - billed), 12, 40);
       doc.save("FiberBro-SOA-" + (person.account_number || "account") + ".pdf");
     }).catch(function (error) { flash(errText(error)); });
+  }
+
+  function downloadReceipt(customerId, invoiceId) {
+    Promise.all([
+      db.from("customers").select("name, account_number").eq("id", customerId).single(),
+      db.from("invoices").select("period, amount, due_date, status").eq("id", invoiceId).maybeSingle(),
+      db.rpc("issue_receipt", { p_customer: customerId, p_invoice: invoiceId || null, p_kind: "receipt" }),
+      loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js")
+    ]).then(function (parts) {
+      if (parts[2].error) return flash(errText(parts[2].error));
+      var person = parts[0].data || {};
+      var bill = parts[1].data || {};
+      var meta = parts[2].data || {};
+      var JsPDF = window.jspdf && window.jspdf.jsPDF;
+      if (!JsPDF) return flash("Could not load the PDF library.");
+      var doc = new JsPDF();
+      doc.setTextColor(255, 0, 0);
+      doc.setFontSize(18);
+      doc.text("FiberBro", 14, 18);
+      doc.setTextColor(30);
+      doc.setFontSize(11);
+      var lines = [
+        "Internet Communication Services Corp.",
+        "Payatas, Quezon City",
+        "Official receipt",
+        "No. " + (meta.receipt_no || ""),
+        person.name || "",
+        "Account " + (person.account_number || ""),
+        "Period " + (bill.period || ""),
+        "Amount " + money(meta.amount || bill.amount || 0),
+        "Due " + (bill.due_date || ""),
+        "GCash " + (meta.gcash_number || "ask the office") + (meta.gcash_name ? " · " + meta.gcash_name : ""),
+        "Put this receipt number in the GCash message.",
+        meta.voided ? "VOID" : "Payment received — thank you."
+      ];
+      lines.forEach(function (text, index) { doc.text(String(text), 14, 28 + index * 7); });
+      doc.save("FiberBro-" + (meta.receipt_no || "receipt") + ".pdf");
+    }).catch(function (error) { flash(errText(error)); });
+  }
+
+  function loadReceiptPanel(gen) {
+    db.from("receipt_docs").select("id, receipt_no, kind, amount, voided, void_reason, created_at, customers(name)").order("created_at", { ascending: false }).limit(15).then(function (res) {
+      if (gen !== viewGen || res.error || !app) return;
+      var rows = res.data || [];
+      var html = "<section class=\"panel\"><h2>Receipt numbers</h2>" + (rows.length ? "<table><thead><tr><th>Number</th><th>Customer</th><th>Kind</th><th>Amount</th><th></th></tr></thead><tbody>" + rows.map(function (row) {
+        var person = row.customers || {};
+        return "<tr><td>" + esc(row.receipt_no) + (row.voided ? " · VOID" : "") + "</td><td>" + esc(person.name || "") + "</td><td>" + esc(row.kind) + "</td><td>" + esc(money(row.amount)) + "</td><td>" +
+          (row.voided ? esc(row.void_reason || "") : "<button type=\"button\" class=\"btn secondary\" data-void-rcpt=\"" + esc(row.id) + "\">Void</button>") + "</td></tr>";
+      }).join("") + "</tbody></table>" : "<p class=\"muted\">No numbered receipts yet.</p>") + "</section>";
+      app.insertAdjacentHTML("beforeend", html);
+      app.querySelectorAll("[data-void-rcpt]").forEach(function (button) {
+        button.onclick = function () {
+          var reason = window.prompt("Reason for voiding this receipt number");
+          if (reason === null) return;
+          db.rpc("void_receipt", { p_id: button.getAttribute("data-void-rcpt"), p_reason: reason }).then(function (saved) {
+            if (saved.error) return flash(errText(saved.error));
+            flash("Receipt voided.", true);
+            renderBilling();
+          });
+        };
+      });
+    });
+  }
+
+  function renderRoles() {
+    var gen = viewGen;
+    shell("<section class=\"panel\"><h1>Roles and permissions</h1><p class=\"muted\">Loading…</p></section>");
+    Promise.all([
+      db.from("perm_roles").select("id, name").order("name"),
+      db.from("role_permissions").select("role_id, module, action"),
+      db.from("staff").select("id, name, email, perm_role_id").order("name"),
+      db.from("user_permissions").select("staff_id, module, action, allow")
+    ]).then(function (parts) {
+      if (gen !== viewGen) return;
+      if (parts[0].error) return shell("<section class=\"panel\"><h1>Roles</h1><p>" + esc(errText(parts[0].error)) + "</p></section>");
+      var roles = parts[0].data || [];
+      var grants = {};
+      (parts[1].data || []).forEach(function (row) { grants[row.role_id + "|" + row.module + "|" + row.action] = true; });
+      var staff = parts[2].error ? [] : (parts[2].data || []);
+      var roleOptions = "<option value=\"\">No role</option>" + roles.map(function (role) {
+        return "<option value=\"" + esc(role.id) + "\">" + esc(role.name) + "</option>";
+      }).join("");
+      var matrix = "<table><thead><tr><th>Module</th>" + PERM_ACTIONS.map(function (action) {
+        return "<th>" + esc(action) + "</th>";
+      }).join("") + "</tr></thead><tbody>" + PERM_MODULES.map(function (mod) {
+        return "<tr><td>" + esc(mod) + "</td>" + PERM_ACTIONS.map(function (action) {
+          return "<td><input type=\"checkbox\" data-grant=\"" + esc(mod) + "|" + esc(action) + "\"></td>";
+        }).join("") + "</tr>";
+      }).join("") + "</tbody></table>";
+      shell(
+        "<section class=\"panel\"><h1>Roles and permissions</h1>" +
+        "<form id=\"role-form\" class=\"form-grid\"><label>Role name<input id=\"role-name\" required></label>" +
+        "<label>Existing role<select id=\"role-id\"><option value=\"\">New role</option>" + roles.map(function (role) {
+          return "<option value=\"" + esc(role.id) + "\">" + esc(role.name) + "</option>";
+        }).join("") + "</select></label>" + matrix +
+        "<button class=\"btn\" type=\"submit\">Save role</button></form></section>" +
+        "<section class=\"panel\"><h2>Employee override</h2><form id=\"override-form\" class=\"form-grid\">" +
+        "<label>Employee<select id=\"ov-staff\" required>" + staff.map(function (row) {
+          return "<option value=\"" + esc(row.id) + "\">" + esc(row.name || row.email || "") + "</option>";
+        }).join("") + "</select></label>" +
+        "<label>Role<select id=\"ov-role\">" + roleOptions + "</select></label>" +
+        "<label>Module<select id=\"ov-mod\">" + PERM_MODULES.map(function (mod) { return "<option>" + esc(mod) + "</option>"; }).join("") + "</select></label>" +
+        "<label>Action<select id=\"ov-act\">" + PERM_ACTIONS.map(function (action) { return "<option>" + esc(action) + "</option>"; }).join("") + "</select></label>" +
+        "<label>Override<select id=\"ov-allow\"><option value=\"grant\">Grant</option><option value=\"deny\">Deny</option><option value=\"clear\">Use role</option></select></label>" +
+        "<button class=\"btn\" type=\"submit\">Save override</button></form>" +
+        "<ul>" + (parts[3].data || []).map(function (row) {
+          var person = staff.filter(function (item) { return item.id === row.staff_id; })[0] || {};
+          return "<li>" + esc(person.name || row.staff_id) + " · " + esc(row.module) + " · " + esc(row.action) + " · " + (row.allow ? "grant" : "deny") + "</li>";
+        }).join("") + "</ul></section>"
+      );
+      var roleSelect = document.getElementById("role-id");
+      function fillChecks() {
+        var id = roleSelect.value;
+        var role = roles.filter(function (item) { return item.id === id; })[0];
+        document.getElementById("role-name").value = role ? role.name : "";
+        app.querySelectorAll("[data-grant]").forEach(function (box) {
+          box.checked = !!(id && grants[id + "|" + box.getAttribute("data-grant")]);
+        });
+      }
+      roleSelect.onchange = fillChecks;
+      document.getElementById("role-form").onsubmit = function (event) {
+        event.preventDefault();
+        var picked = [];
+        app.querySelectorAll("[data-grant]").forEach(function (box) {
+          if (!box.checked) return;
+          var bits = box.getAttribute("data-grant").split("|");
+          picked.push({ module: bits[0], action: bits[1] });
+        });
+        db.rpc("save_perm_role", {
+          p_id: roleSelect.value || null,
+          p_name: document.getElementById("role-name").value.trim(),
+          p_grants: picked
+        }).then(function (saved) {
+          if (saved.error) return flash(errText(saved.error));
+          flash("Role saved.", true);
+          renderRoles();
+        });
+      };
+      document.getElementById("ov-staff").onchange = function () {
+        var person = staff.filter(function (item) { return item.id === document.getElementById("ov-staff").value; })[0];
+        document.getElementById("ov-role").value = person && person.perm_role_id ? person.perm_role_id : "";
+      };
+      document.getElementById("override-form").onsubmit = function (event) {
+        event.preventDefault();
+        var staffId = document.getElementById("ov-staff").value;
+        var allow = document.getElementById("ov-allow").value;
+        db.rpc("assign_perm_role", {
+          p_staff: staffId,
+          p_role: document.getElementById("ov-role").value || null
+        }).then(function (assigned) {
+          if (assigned.error) { flash(errText(assigned.error)); return null; }
+          return db.rpc("save_user_perm", {
+            p_staff: staffId,
+            p_module: document.getElementById("ov-mod").value,
+            p_action: document.getElementById("ov-act").value,
+            p_allow: allow === "clear" ? null : allow === "grant"
+          });
+        }).then(function (saved) {
+          if (!saved) return;
+          if (saved.error) return flash(errText(saved.error));
+          flash("Override saved.", true);
+          renderRoles();
+        });
+      };
+    });
+  }
+
+  function renderAudit(offset) {
+    var gen = viewGen;
+    var start = offset || 0;
+    shell("<section class=\"panel\"><h1>Audit log</h1><form id=\"audit-filter\" class=\"form-grid\">" +
+      "<label>From<input type=\"date\" id=\"audit-from\"></label><label>To<input type=\"date\" id=\"audit-to\"></label>" +
+      "<label>User<input id=\"audit-user\" placeholder=\"email\"></label><label>Table<input id=\"audit-table\" placeholder=\"customers\"></label>" +
+      "<button class=\"btn\" type=\"submit\">Filter</button></form><div id=\"audit-body\"><p class=\"muted\">Loading…</p></div></section>");
+    function load() {
+      var q = db.from("audit_logs").select("id, actor, action, table_name, record_id, at", { count: "exact" }).order("at", { ascending: false });
+      var from = document.getElementById("audit-from").value;
+      var to = document.getElementById("audit-to").value;
+      var actor = document.getElementById("audit-user").value.trim();
+      var table = document.getElementById("audit-table").value.trim();
+      if (from) q = q.gte("at", from + "T00:00:00");
+      if (to) q = q.lte("at", to + "T23:59:59");
+      if (actor) q = q.ilike("actor", "%" + actor.replace(/[%_]/g, "") + "%");
+      if (table) q = q.eq("table_name", table);
+      q.range(start, start + 49).then(function (res) {
+        if (gen !== viewGen) return;
+        var body = document.getElementById("audit-body");
+        if (!body) return;
+        if (res.error) { body.innerHTML = "<p>" + esc(errText(res.error)) + "</p>"; return; }
+        var rows = res.data || [];
+        var total = res.count || 0;
+        body.innerHTML = "<p class=\"muted\">" + esc(String(total)) + " rows</p><table><thead><tr><th>When</th><th>User</th><th>Action</th><th>Table</th><th>Record</th><th></th></tr></thead><tbody>" +
+          rows.map(function (row) {
+            return "<tr><td>" + esc(row.at || "") + "</td><td>" + esc(row.actor) + "</td><td>" + esc(row.action) + "</td><td>" + esc(row.table_name) + "</td><td>" + esc(row.record_id || "") + "</td><td><button type=\"button\" class=\"btn secondary\" data-audit=\"" + esc(row.id) + "\">View</button></td></tr>";
+          }).join("") + "</tbody></table><p id=\"audit-detail\"></p>" +
+          "<button type=\"button\" class=\"btn secondary\" id=\"audit-prev\"" + (start ? "" : " disabled") + ">Previous</button> " +
+          "<button type=\"button\" class=\"btn secondary\" id=\"audit-next\"" + (start + 50 < total ? "" : " disabled") + ">Next</button>";
+        var prev = document.getElementById("audit-prev");
+        var next = document.getElementById("audit-next");
+        if (prev) prev.onclick = function () { renderAudit(Math.max(0, start - 50)); };
+        if (next) next.onclick = function () { renderAudit(start + 50); };
+        body.querySelectorAll("[data-audit]").forEach(function (button) {
+          button.onclick = function () {
+            db.from("audit_logs").select("old_data, new_data").eq("id", button.getAttribute("data-audit")).maybeSingle().then(function (one) {
+              var slot = document.getElementById("audit-detail");
+              if (!slot) return;
+              if (one.error || !one.data) { slot.innerHTML = "<p>" + esc(errText(one.error || "Missing row")) + "</p>"; return; }
+              slot.innerHTML = "<pre>" + esc(JSON.stringify({ old: one.data.old_data, new: one.data.new_data }, null, 2)) + "</pre>";
+            });
+          };
+        });
+      });
+    }
+    document.getElementById("audit-filter").onsubmit = function (event) { event.preventDefault(); renderAudit(0); };
+    load();
+  }
+
+  function renderInventory() {
+    var gen = viewGen;
+    shell("<section class=\"panel\"><h1>Inventory</h1><p class=\"muted\">Loading…</p></section>");
+    Promise.all([
+      db.from("inventory_items").select("*").order("name"),
+      db.from("inventory_movements").select("kind, qty, note, created_at, inventory_items(sku)").order("created_at", { ascending: false }).limit(20),
+      db.from("modem_registry").select("serial, status, customers(name, account_number)").order("serial"),
+      db.from("staff").select("id, name").eq("role", "tech").eq("active", true)
+    ]).then(function (parts) {
+      if (gen !== viewGen) return;
+      if (parts[0].error) return shell("<section class=\"panel\"><h1>Inventory</h1><p>" + esc(errText(parts[0].error)) + "</p></section>");
+      var items = parts[0].data || [];
+      var techs = parts[3].error ? [] : (parts[3].data || []);
+      shell(
+        "<section class=\"panel\"><h1>Inventory</h1><form id=\"item-form\" class=\"form-grid\">" +
+        "<label>Category<input id=\"inv-cat\"></label><label>SKU<input id=\"inv-sku\" required></label><label>Name<input id=\"inv-name\" required></label>" +
+        "<label>UOM<input id=\"inv-uom\" value=\"pc\"></label><label>Min<input id=\"inv-min\" type=\"number\" step=\"0.01\" value=\"0\"></label>" +
+        "<label>Price<input id=\"inv-price\" type=\"number\" step=\"0.01\" value=\"0\"></label><label>Location<input id=\"inv-loc\"></label>" +
+        "<button class=\"btn\" type=\"submit\">Save item</button></form>" +
+        "<table><thead><tr><th>SKU</th><th>Name</th><th>Available</th><th>Reserved</th><th>Issued</th><th>Damaged</th><th>Min</th><th>Location</th></tr></thead><tbody>" +
+        items.map(function (row) {
+          var low = Number(row.qty_available) <= Number(row.min_level);
+          return "<tr" + (low ? " style=\"background:#fff4e8\"" : "") + "><td>" + esc(row.sku) + "</td><td>" + esc(row.name) + (low ? " · Low" : "") + "</td><td>" + esc(row.qty_available) + "</td><td>" + esc(row.qty_reserved) + "</td><td>" + esc(row.qty_issued) + "</td><td>" + esc(row.qty_damaged) + "</td><td>" + esc(row.min_level) + "</td><td>" + esc(row.location || "") + "</td></tr>";
+        }).join("") + "</tbody></table></section>" +
+        "<section class=\"panel\"><h2>Movement</h2><form id=\"move-form\" class=\"form-grid\">" +
+        "<label>Item<select id=\"mv-item\">" + items.map(function (row) { return "<option value=\"" + esc(row.id) + "\">" + esc(row.sku) + "</option>"; }).join("") + "</select></label>" +
+        "<label>Kind<select id=\"mv-kind\"><option>stock_in</option><option>stock_out</option><option>transfer</option><option>adjust</option><option>return</option><option>damaged</option><option>lost</option><option>consumption</option><option>issue</option></select></label>" +
+        "<label>Qty<input id=\"mv-qty\" type=\"number\" step=\"0.01\" min=\"0.01\" required></label>" +
+        "<label>Technician<select id=\"mv-tech\"><option value=\"\">—</option>" + techs.map(function (row) { return "<option value=\"" + esc(row.id) + "\">" + esc(row.name) + "</option>"; }).join("") + "</select></label>" +
+        "<label>Location<input id=\"mv-loc\"></label><label>Note<input id=\"mv-note\"></label>" +
+        "<button class=\"btn\" type=\"submit\">Post movement</button></form><ul>" +
+        (parts[1].error ? [] : (parts[1].data || [])).map(function (row) {
+          var item = row.inventory_items || {};
+          return "<li>" + esc(row.created_at || "") + " · " + esc(item.sku || "") + " · " + esc(row.kind) + " · " + esc(row.qty) + " · " + esc(row.note || "") + "</li>";
+        }).join("") + "</ul></section>" +
+        "<section class=\"panel\"><h2>Modem registry</h2><form id=\"modem-form\" class=\"form-grid\">" +
+        "<label>Serial<input id=\"md-serial\" required></label><label>Customer id<input id=\"md-cust\"></label>" +
+        "<label>Event<select id=\"md-event\"><option>install</option><option>return</option></select></label>" +
+        "<button class=\"btn\" type=\"submit\">Save modem</button></form><ul>" +
+        (parts[2].error ? [] : (parts[2].data || [])).map(function (row) {
+          var person = row.customers || {};
+          return "<li>" + esc(row.serial) + " · " + esc(row.status) + " · " + esc(person.account_number || person.name || "") + "</li>";
+        }).join("") + "</ul></section>"
+      );
+      document.getElementById("item-form").onsubmit = function (event) {
+        event.preventDefault();
+        db.rpc("inventory_item_save", {
+          p_id: null, p_category: document.getElementById("inv-cat").value.trim(),
+          p_sku: document.getElementById("inv-sku").value.trim(), p_name: document.getElementById("inv-name").value.trim(),
+          p_uom: document.getElementById("inv-uom").value.trim(), p_min: Number(document.getElementById("inv-min").value || 0),
+          p_price: Number(document.getElementById("inv-price").value || 0), p_location: document.getElementById("inv-loc").value.trim()
+        }).then(function (saved) {
+          if (saved.error) return flash(errText(saved.error));
+          flash("Item saved.", true);
+          renderInventory();
+        });
+      };
+      document.getElementById("move-form").onsubmit = function (event) {
+        event.preventDefault();
+        db.rpc("inventory_move", {
+          p_item: document.getElementById("mv-item").value,
+          p_kind: document.getElementById("mv-kind").value,
+          p_qty: Number(document.getElementById("mv-qty").value),
+          p_staff: document.getElementById("mv-tech").value || null,
+          p_ticket: null,
+          p_location: document.getElementById("mv-loc").value.trim(),
+          p_note: document.getElementById("mv-note").value.trim()
+        }).then(function (saved) {
+          if (saved.error) return flash(errText(saved.error));
+          flash("Movement posted.", true);
+          renderInventory();
+        });
+      };
+      document.getElementById("modem-form").onsubmit = function (event) {
+        event.preventDefault();
+        db.rpc("modem_registry_set", {
+          p_serial: document.getElementById("md-serial").value.trim(),
+          p_customer: document.getElementById("md-cust").value.trim() || null,
+          p_event: document.getElementById("md-event").value
+        }).then(function (saved) {
+          if (saved.error) return flash(errText(saved.error));
+          flash("Modem saved.", true);
+          renderInventory();
+        });
+      };
+    });
+  }
+
+  function renderDispatch() {
+    var gen = viewGen;
+    shell("<section class=\"panel\"><h1>Dispatch</h1><p class=\"muted\">Refreshes every 15 seconds. Status comes from open tickets and today's punches.</p><div id=\"board-body\"><p class=\"muted\">Loading…</p></div></section>");
+    var labels = { available: "Available", assigned: "Assigned", on_the_way: "On the way", working: "Working", on_lunch: "On lunch", on_break: "On break", off_duty: "Off duty", absent: "Absent" };
+    function pull() {
+      db.rpc("tech_board").then(function (res) {
+        if (gen !== viewGen) return;
+        var box = document.getElementById("board-body");
+        if (!box) return;
+        if (res.error) { box.innerHTML = "<p>" + esc(errText(res.error)) + "</p>"; return; }
+        var rows = res.data || [];
+        box.innerHTML = rows.length ? "<table><thead><tr><th>Technician</th><th>Status</th></tr></thead><tbody>" + rows.map(function (row) {
+          return "<tr><td>" + esc(row.name || "") + "</td><td>" + esc(labels[row.status] || row.status || "") + "</td></tr>";
+        }).join("") + "</tbody></table>" : "<p>No active technicians.</p>";
+      });
+    }
+    pull();
+    dispatchTimer = setInterval(pull, 15000);
+  }
+
+  function renderExec() {
+    var gen = viewGen;
+    shell("<section class=\"panel\"><h1>Executive</h1><form id=\"exec-filter\" class=\"form-grid\">" +
+      "<label>From<input type=\"date\" id=\"ex-from\"></label><label>To<input type=\"date\" id=\"ex-to\"></label>" +
+      "<label>Area<input id=\"ex-area\" list=\"ex-areas\"></label><datalist id=\"ex-areas\"></datalist>" +
+      "<label>Investor<select id=\"ex-inv\"><option value=\"\">All</option></select></label>" +
+      "<button class=\"btn\" type=\"submit\">Apply</button></form><div id=\"exec-cards\"></div>" +
+      "<canvas id=\"chart-collect\" height=\"120\"></canvas><canvas id=\"chart-tickets\" height=\"120\"></canvas><canvas id=\"chart-areas\" height=\"120\"></canvas></section>");
+    Promise.all([
+      db.from("customers").select("area").limit(2000),
+      db.from("investors").select("id, name").eq("active", true).order("name")
+    ]).then(function (parts) {
+      if (gen !== viewGen) return;
+      var seen = {};
+      var list = document.getElementById("ex-areas");
+      (parts[0].data || []).forEach(function (row) {
+        if (!row.area || seen[row.area] || !list) return;
+        seen[row.area] = true;
+        var opt = document.createElement("option");
+        opt.value = row.area;
+        list.appendChild(opt);
+      });
+      var select = document.getElementById("ex-inv");
+      (parts[1].data || []).forEach(function (row) {
+        if (!select) return;
+        var opt = document.createElement("option");
+        opt.value = row.id;
+        opt.textContent = row.name || "";
+        select.appendChild(opt);
+      });
+    });
+    function draw() {
+      var start = document.getElementById("ex-from").value || null;
+      var end = document.getElementById("ex-to").value || null;
+      var area = document.getElementById("ex-area").value.trim();
+      var investor = document.getElementById("ex-inv").value || null;
+      Promise.all([
+        db.rpc("exec_kpis", { p_start: start, p_end: end, p_area: area, p_investor: investor }),
+        loadScript("https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js")
+      ]).then(function (parts) {
+        if (gen !== viewGen) return;
+        var box = document.getElementById("exec-cards");
+        if (!box) return;
+        if (parts[0].error) { box.innerHTML = "<p>" + esc(errText(parts[0].error)) + "</p>"; return; }
+        var data = parts[0].data || {};
+        var cards = [
+          ["Subscribers", data.subscribers],
+          ["Collections", money(data.collections)],
+          ["Receivables", money(data.receivables)],
+          ["Open tickets", data.open_tickets],
+          ["Techs available", data.techs_available],
+          ["Inventory value", money(data.inventory_value)],
+          ["NAP ports", (data.nap_used || 0) + " / " + (data.nap_capacity || 0)]
+        ];
+        box.innerHTML = "<div class=\"stat-grid\">" + cards.map(function (card) {
+          return "<article class=\"panel\"><p class=\"muted\">" + esc(card[0]) + "</p><strong>" + esc(card[1]) + "</strong></article>";
+        }).join("") + "</div>";
+        if (!window.Chart) return;
+        if (window.__fbCharts) window.__fbCharts.forEach(function (chart) { chart.destroy(); });
+        window.__fbCharts = [];
+        function chart(id, labels, values, label) {
+          var canvas = document.getElementById(id);
+          if (!canvas) return;
+          window.__fbCharts.push(new window.Chart(canvas, {
+            type: "bar",
+            data: { labels: labels, datasets: [{ label: label, data: values, backgroundColor: "#B87333" }] },
+            options: { responsive: true, plugins: { legend: { display: false } } }
+          }));
+        }
+        var days = data.collections_by_day || [];
+        var tickets = data.tickets_by_status || [];
+        var areas = data.subscribers_by_area || [];
+        chart("chart-collect", days.map(function (row) { return row.day; }), days.map(function (row) { return Number(row.amount) || 0; }), "Collections");
+        chart("chart-tickets", tickets.map(function (row) { return row.status; }), tickets.map(function (row) { return Number(row.count) || 0; }), "Tickets");
+        chart("chart-areas", areas.map(function (row) { return row.area; }), areas.map(function (row) { return Number(row.count) || 0; }), "Subscribers");
+      });
+    }
+    document.getElementById("exec-filter").onsubmit = function (event) { event.preventDefault(); draw(); };
+    draw();
   }
 
   function renderFinance() {
@@ -3971,7 +4417,13 @@
 
   function render() {
     viewGen += 1;
+    if (dispatchTimer) { clearInterval(dispatchTimer); dispatchTimer = null; }
     var current = route();
+    var needed = NAV_PERM[current.name];
+    if (viewPerms && needed && viewPerms.indexOf(needed) === -1) {
+      shell("<section class=\"panel\"><h1>Not allowed</h1><p>Your role cannot view this page.</p></section>");
+      return;
+    }
     if (current.name === "customer" && current.id === "new") {
       renderCustomer({ stage: "inquiry", source: "admin", for_disconnection: false }, true);
       return;
@@ -4001,6 +4453,11 @@
     if (current.name === "adjustments") return renderAdjustments();
     if (current.name === "payroll") return renderPayroll();
     if (current.name === "settings") return renderSettings();
+    if (current.name === "roles") return renderRoles();
+    if (current.name === "audit") return renderAudit(0);
+    if (current.name === "inventory") return renderInventory();
+    if (current.name === "dispatch") return renderDispatch();
+    if (current.name === "exec") return renderExec();
     if (current.name === "customers") return renderCustomers();
     return renderDashboard();
   }
@@ -4046,18 +4503,31 @@
         return;
       }
       if (!result.data) {
-        db.from("employees").select("id, name").limit(1).then(function (mine) {
-          if (mine.data && mine.data[0]) {
-            selfEmployee = mine.data[0];
-            renderMyPay();
+        db.rpc("my_view_perms").then(function (perms) {
+          var list = (!perms.error && Array.isArray(perms.data)) ? perms.data : [];
+          if (list.length) {
+            viewPerms = list;
+            refresh().then(render).catch(function (error) {
+              shell("<section class=\"panel\"><h1>Could not load records</h1><p>" + esc(errText(error)) + "</p></section>");
+            });
             return;
           }
-          renderDenied();
+          db.from("employees").select("id, name").limit(1).then(function (mine) {
+            if (mine.data && mine.data[0]) {
+              selfEmployee = mine.data[0];
+              renderMyPay();
+              return;
+            }
+            renderDenied();
+          });
         });
         return;
       }
-      refresh().then(render).catch(function (error) {
-        shell("<section class=\"panel\"><h1>Could not load records</h1><p>" + esc(errText(error)) + "</p></section>");
+      db.rpc("my_view_perms").then(function (perms) {
+        if (!perms.error && Array.isArray(perms.data)) viewPerms = perms.data;
+        refresh().then(render).catch(function (error) {
+          shell("<section class=\"panel\"><h1>Could not load records</h1><p>" + esc(errText(error)) + "</p></section>");
+        });
       });
     });
   }
