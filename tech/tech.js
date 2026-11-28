@@ -240,7 +240,7 @@
         document.getElementById("in").onclick = signIn;
       } else if (session && session.user) {
         email = session.user.email || "";
-        load();
+        setTimeout(load, 0);
       }
     });
     return db.auth.getSession();

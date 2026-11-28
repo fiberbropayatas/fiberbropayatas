@@ -78,7 +78,7 @@
       if (event === "SIGNED_OUT") {
         app.innerHTML = "<section class=\"panel\"><h1>FiberBro investor</h1><p>Sign in with the Gmail linked to your party.</p><button type=\"button\" class=\"btn\" id=\"in\">Sign in with Google</button></section>";
         document.getElementById("in").onclick = signIn;
-      } else if (session && session.user) load();
+      } else if (session && session.user) setTimeout(load, 0);
     });
     return db.auth.getSession();
   }).then(function (result) {

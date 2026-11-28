@@ -4728,7 +4728,7 @@
         renderSignedOut();
         return;
       }
-      if (session && session.user) boot(session.user.email || "");
+      if (session && session.user) { var bootEmail = session.user.email || ""; setTimeout(function () { boot(bootEmail); }, 0); }
     });
     return db.auth.getSession();
   }).then(function (result) {
