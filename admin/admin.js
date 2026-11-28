@@ -980,7 +980,7 @@
       var ticket = state.installTicket || {};
       var tech = (state.techStaff || []).filter(function (row) { return row.id === ticket.assigned_to; })[0] || {};
       card = "<h2>5. Tech completes installation</h2><p class=\"muted\">Waiting until a technician claims this ticket and saves the install info.</p>" +
-        "<p>Ticket " + esc(ticket.ticket_no || "—") + " · " + esc(ticket.status || "—") + " · " + esc(tech.name || "Unassigned") + "</p>" +
+        "<p>Ticket " + (ticket.id ? "<a href=\"#tickets/" + esc(ticket.id) + "\">" + esc(ticket.ticket_no || "Ticket") + "</a>" : esc(ticket.ticket_no || "—")) + " · " + esc(ticket.status || "—") + " · " + esc(tech.name || "Unassigned") + "</p>" +
         "<p>LP " + esc(customer.lp || "—") + " · NAP " + esc(customer.nap || "—") + " · Port " + esc(customer.port || "—") + "</p>" +
         "<p>Modem " + esc(customer.modem_serial || "—") + " · Install " + esc(customer.installation_status || "Not yet") + "</p>";
     } else if (step === 6) {
@@ -1226,12 +1226,11 @@
   }
 
   function assignTicket(customer) {
-    var techId = document.getElementById("assign-tech").value;
+    var techId = document.getElementById("assign-tech") && document.getElementById("assign-tech").value;
+    var ticketId = state.installTicket && state.installTicket.id;
     if (!techId) return flash("Choose a technician.");
-    var write = state.ticket
-      ? db.from("tickets").update({ technician_id: techId, assigned_by: sessionEmail }).eq("id", state.ticket.id)
-      : db.from("tickets").insert({ customer_id: customer.id, technician_id: techId, assigned_by: sessionEmail });
-    write.then(function (result) {
+    if (!ticketId) return flash("Create the installation ticket first.");
+    db.from("ops_tickets").update({ assigned_to: techId }).eq("id", ticketId).then(function (result) {
       if (result.error) return flash(errText(result.error));
       flash("Ticket assigned.", true);
       loadCustomer(customer.id);
@@ -1312,17 +1311,81 @@
   }
 
   function renderTickets() {
-    var body = state.tickets.map(function (ticket) {
-      var customer = null;
-      for (var i = 0; i < state.customers.length; i++) if (state.customers[i].id === ticket.customer_id) customer = state.customers[i];
-      var name = customer ? (customer.name || customer.account_number || "Customer") : ticket.customer_id;
-      return "<tr><td data-label=\"Customer\"><a href=\"#customer/" + ticket.customer_id + "\">" + esc(name) + "</a></td><td data-label=\"Stage\">" +
-        esc(customer ? stageLabel(customer.stage) : "") + "</td><td data-label=\"Technician\">" + esc(techName(ticket.technician_id) || "Unassigned") +
-        "</td><td data-label=\"Status\">" + statusPill(ticket.status) + "</td><td data-label=\"Assigned\">" + esc(ticket.assigned_by || "") + "</td></tr>";
-    }).join("");
-    shell("<section class=\"panel\"><h1>Install tickets</h1><p class=\"muted\">A ticket is created when an admin marks the customer Active. Assigning a technician updates the ticket only.</p></section>" +
-      "<div class=\"table-card\"><table><thead><tr><th>Customer</th><th>Stage</th><th>Technician</th><th>Status</th><th>Assigned by</th></tr></thead><tbody>" +
-      (body || "<tr><td colspan=\"5\">No tickets yet.</td></tr>") + "</tbody></table></div>");
+    var gen = viewGen;
+    var focusId = route().id || "";
+    shell("<section class=\"panel\"><h1>Install tickets</h1><p class=\"muted\">Loading…</p></section>");
+    Promise.all([
+      db.from("ops_tickets").select("id, ticket_no, status, assigned_to, created_at, customer_id, customers(name, account_number)").eq("ticket_type", "INSTALLATION").order("created_at", { ascending: false }),
+      db.from("staff").select("id, name, active").eq("role", "tech").order("name")
+    ]).then(function (parts) {
+      if (gen !== viewGen) return;
+      if (parts[0].error) {
+        shell("<section class=\"panel\"><h1>Install tickets</h1><p>" + esc(errText(parts[0].error)) + "</p></section>");
+        return;
+      }
+      var rows = parts[0].data || [];
+      var techs = parts[1].error ? [] : (parts[1].data || []);
+      var filter = focusId ? "all" : "active";
+      function shown(row) {
+        var closed = row.status === "Closed - Resolved";
+        if (filter === "all") return true;
+        if (filter === "resolved") return closed;
+        if (filter === "open") return row.status === "Open";
+        if (filter === "claimed") return row.status === "Assigned" || row.status === "In Progress";
+        return !closed;
+      }
+      function paint() {
+        var body = rows.filter(shown).map(function (row) {
+          var person = row.customers || {};
+          var title = person.name || "Customer";
+          var known = techs.some(function (tech) { return tech.id === row.assigned_to; });
+          var options = "<option value=\"\">Unassigned</option>" + techs.filter(function (tech) {
+            return tech.active || tech.id === row.assigned_to;
+          }).map(function (tech) {
+            return "<option value=\"" + esc(tech.id) + "\"" + (tech.id === row.assigned_to ? " selected" : "") + ">" + esc(tech.name) + (tech.active ? "" : " (inactive)") + "</option>";
+          }).join("");
+          if (row.assigned_to && !known) options += "<option value=\"" + esc(row.assigned_to) + "\" selected>" + esc(row.assigned_to) + "</option>";
+          var when = row.created_at ? new Date(row.created_at).toLocaleString() : "";
+          var mark = row.id === focusId ? " style=\"background:#fff4e8\"" : "";
+          return "<tr id=\"install-" + esc(row.id) + "\"" + mark + "><td data-label=\"Ticket\">" + esc(row.ticket_no || "") + "</td>" +
+            "<td data-label=\"Customer\"><a href=\"#customer/" + esc(row.customer_id || "") + "\">" + esc(title) + "</a>" +
+            (person.account_number ? "<br><span class=\"muted\">" + esc(person.account_number) + "</span>" : "") + "</td>" +
+            "<td data-label=\"Status\">" + esc(row.status || "") + "</td>" +
+            "<td data-label=\"Technician\"><select data-assign=\"" + esc(row.id) + "\">" + options + "</select></td>" +
+            "<td data-label=\"Created\">" + esc(when) + "</td></tr>";
+        }).join("");
+        shell("<section class=\"panel\"><h1>Install tickets</h1><p class=\"muted\">Installation tickets created from the customer workflow (step 4). Technicians claim them in the tech portal.</p>" +
+          "<label>Status <select id=\"install-filter\">" +
+          "<option value=\"active\"" + (filter === "active" ? " selected" : "") + ">Not resolved</option>" +
+          "<option value=\"open\"" + (filter === "open" ? " selected" : "") + ">Open</option>" +
+          "<option value=\"claimed\"" + (filter === "claimed" ? " selected" : "") + ">Claimed</option>" +
+          "<option value=\"resolved\"" + (filter === "resolved" ? " selected" : "") + ">Resolved</option>" +
+          "<option value=\"all\"" + (filter === "all" ? " selected" : "") + ">All</option>" +
+          "</select></label></section>" +
+          "<div class=\"table-card\"><table><thead><tr><th>Ticket no</th><th>Customer</th><th>Status</th><th>Technician</th><th>Created</th></tr></thead><tbody>" +
+          (body || "<tr><td colspan=\"5\">No tickets yet.</td></tr>") + "</tbody></table></div>");
+        var picker = document.getElementById("install-filter");
+        if (picker) picker.onchange = function () { filter = picker.value; paint(); };
+        app.querySelectorAll("[data-assign]").forEach(function (select) {
+          select.onchange = function () {
+            db.from("ops_tickets").update({ assigned_to: select.value || null }).eq("id", select.getAttribute("data-assign")).then(function (result) {
+              if (result.error) return flash(errText(result.error));
+              flash("Technician saved.", true);
+              var row = rows.filter(function (item) { return item.id === select.getAttribute("data-assign"); })[0];
+              if (row) {
+                row.assigned_to = select.value || null;
+                if (row.assigned_to && row.status === "Open") row.status = "Assigned";
+              }
+            });
+          };
+        });
+        if (focusId) {
+          var marked = document.getElementById("install-" + focusId);
+          if (marked && marked.scrollIntoView) marked.scrollIntoView({ block: "center" });
+        }
+      }
+      paint();
+    });
   }
 
   function renderAdmins() {
