@@ -598,7 +598,7 @@
     setChrome("guest");
     if (who) who.innerHTML = "";
     if (pageTitle) pageTitle.textContent = "Sign in";
-    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128a\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128a\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
+    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128b\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128b\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
     document.getElementById("sign-in").onclick = function () {
       db.auth.signInWithOAuth({
         provider: "google",
@@ -3430,11 +3430,17 @@
         "<div class=\"field\"><label for=\"log-ref\">GCash ref</label><input id=\"log-ref\" required></div>" +
         "<div class=\"field\"><label for=\"log-amount\">Amount</label><input id=\"log-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
         "<div class=\"field\"><label for=\"log-month\">Month / remarks</label><input id=\"log-month\" placeholder=\"Nov_2026\"></div>" +
-        "<div class=\"field\"><label for=\"log-file\">Screenshot from Messenger</label><input id=\"log-file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></div>" +
+        "<div class=\"field\"><label for=\"log-file\">Screenshot from Messenger</label><input id=\"log-file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"><a id=\"log-preview-link\" target=\"_blank\" rel=\"noopener\" hidden><img id=\"log-preview\" alt=\"Screenshot preview\" style=\"display:block;margin-top:8px;max-width:100%;max-height:480px;border-radius:8px;border:1px solid #444\"></a></div>" +
         "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save to queue</button><button type=\"button\" class=\"btn secondary\" id=\"log-ocr\">Read screenshot</button></div></form></section>" +
         "<div class=\"table-card\"><table><thead><tr><th>Date</th><th>Client</th><th>Ref</th><th>Amount</th><th>Cut-off</th><th>Status</th><th></th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"7\">Queue is empty.</td></tr>") + "</tbody></table></div>" +
         "<section class=\"panel\" id=\"log-detail\" hidden><h2>Review</h2><div id=\"log-detail-body\"></div></section>");
+      document.getElementById("log-file").onchange = function () {
+        var f = this.files[0], img = document.getElementById("log-preview"), a = document.getElementById("log-preview-link");
+        if (img.src && img.src.indexOf("blob:") === 0) URL.revokeObjectURL(img.src);
+        if (f && /^image\/(jpeg|png|webp)$/.test(f.type)) { var u = URL.createObjectURL(f); img.src = u; a.href = u; a.hidden = false; }
+        else { img.removeAttribute("src"); a.removeAttribute("href"); a.hidden = true; }
+      };
       document.getElementById("log-ocr").onclick = function () {
         var file = document.getElementById("log-file").files[0];
         if (!file) return flash("Choose a screenshot first.");
