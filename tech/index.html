@@ -5,14 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FiberBro tech</title>
   <meta name="robots" content="noindex, nofollow">
-  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128s" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="/admin/admin.css?v=20261128s">
+  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128t" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="/admin/admin.css?v=20261128t">
+  <style>
+    body { padding-bottom: 76px; }
+    .tech-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .tech-duty { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tech-list, .tech-card { margin-bottom: 10px; }
+    .tech-card-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+    .tech-badge { border-radius: 999px; padding: 0.1rem 0.45rem; font-size: 0.75rem; font-weight: 700; }
+    .tech-badge.red { background: rgba(255, 60, 60, 0.28); color: #ffd0d0; }
+    .tech-badge.amber { background: rgba(224, 160, 80, 0.3); color: #ffe4c4; }
+    .tech-badge.green { background: rgba(40, 170, 120, 0.3); color: #c9ffe6; }
+    .tech-nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: #1a1014; border-top: 1px solid rgba(255,255,255,.14); z-index: 20; }
+    .tech-nav button { flex: 1; background: transparent; color: rgba(255,255,255,.72); border: 0; padding: 0.7rem 0.2rem; font-weight: 700; }
+    .tech-nav button.on { color: #fff; box-shadow: inset 0 -3px 0 #ff2a2a; }
+    .tech-actions { display: flex; gap: 8px; margin: 8px 0 16px; }
+    .tech-photos { display: flex; flex-wrap: wrap; gap: 6px; }
+  </style>
 </head>
 <body>
   <main class="wrap" id="app">
     <section class="panel"><h1>FiberBro tech</h1><p class="muted">Loading…</p></section>
   </main>
-  <script src="/admin/config.js?v=20261128s"></script>
-  <script src="/tech/tech.js?v=20261128s"></script>
+  <script src="/admin/config.js?v=20261128t"></script>
+  <script src="/tech/tech.js?v=20261128t"></script>
 </body>
 </html>

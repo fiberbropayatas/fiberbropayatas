@@ -1744,7 +1744,8 @@
         "<section class=\"panel dash-section\"><h2>Billing</h2><p class=\"muted\">Bills coming due and what is still unpaid.</p>" + billCards + "</section>" +
         "<section class=\"panel dash-section\"><h2>Customers pipeline</h2><p class=\"muted\">Tap a stage to open that list.</p><div class=\"dash-funnel\">" + funnel +
         "<span class=\"funnel-total\"><span class=\"stat-label\">Total customers</span><span class=\"stat-value\">" + esc(customers.length) + "</span></span></div></section>" +
-        "<section class=\"panel dash-section\"><h2>Operations</h2><p class=\"muted\">Repairs and installation tickets still open.</p>" + opsCards + "</section>" +
+        "<section class=\"panel dash-section\"><h2>Operations</h2><p class=\"muted\">Repairs and installation tickets still open.</p>" + opsCards +
+        "<div id=\"tech-status\"><p class=\"muted\">Loading technician status…</p></div></section>" +
         "<div class=\"chart-grid\"><section class=\"panel\"><h2>Customers by stage</h2>" + bars + "</section>" +
         "<section class=\"panel\"><h2>Invoice status</h2>" + pie + "</section></div>" +
         "<section class=\"panel\"><h2>SOA ready to send</h2><p class=\"muted\">Bills due within 10 days. Copy the message, then send it on the Facebook page. Hindi ito auto-send.</p>" + soaList + "</section>");
@@ -1756,6 +1757,7 @@
           go("customers");
         };
       });
+      paintTechStatus(gen);
       app.querySelectorAll("[data-copy]").forEach(function (button) {
         button.onclick = function () {
           var text = button.getAttribute("data-copy");
@@ -1767,6 +1769,52 @@
         };
       });
     }).catch(function (error) { flash(errText(error)); });
+  }
+
+  function paintTechStatus(gen) {
+    var box = document.getElementById("tech-status");
+    if (!box) return;
+    Promise.all([
+      db.rpc("tech_board"),
+      db.from("ops_tickets").select("assigned_to, ticket_no, status, created_at, resolved_at")
+    ]).then(function (parts) {
+      if (gen !== viewGen || !document.getElementById("tech-status")) return;
+      if (parts[0].error) {
+        box.innerHTML = "<h2>Tech status</h2><p>" + esc(errText(parts[0].error)) + "</p>";
+        return;
+      }
+      var board = parts[0].data || [];
+      if (!Array.isArray(board)) board = [];
+      var jobs = parts[1].error ? [] : (parts[1].data || []);
+      var today = manilaDate();
+      var counts = {};
+      jobs.forEach(function (row) {
+        if (row.status === "Closed - Resolved" && row.resolved_at && manilaDate(row.resolved_at) === today && row.assigned_to) {
+          counts[row.assigned_to] = (counts[row.assigned_to] || 0) + 1;
+        }
+      });
+      var max = 1;
+      Object.keys(counts).forEach(function (id) { if (counts[id] > max) max = counts[id]; });
+      var cards = board.map(function (row) {
+        var current = jobs.filter(function (job) {
+          return job.assigned_to === row.id && job.status !== "Closed - Resolved";
+        })[0];
+        var hours = "";
+        if (current && current.created_at) {
+          var diff = Date.now() - new Date(current.created_at).getTime();
+          if (isFinite(diff) && diff > 0) hours = Math.floor(diff / 3600000) + "h";
+        }
+        return "<article class=\"stat-card dash-card\"><div><p class=\"stat-label\">" + esc(row.name || "Tech") + "</p><p class=\"stat-value\">" + esc(row.status || "—") + "</p>" +
+          "<p class=\"muted\">" + esc(current ? (current.ticket_no + (hours ? " · " + hours : "")) : "No open ticket") + "</p></div></article>";
+      }).join("");
+      var bars = board.map(function (row) {
+        var n = counts[row.id] || 0;
+        return "<p class=\"muted\">" + esc(row.name || "Tech") + " · " + esc(n) + "</p><div class=\"tech-bar\"><span style=\"width:" + Math.round((n / max) * 100) + "%\"></span></div>";
+      }).join("");
+      box.innerHTML = "<h2>Tech status</h2><p class=\"muted\">Work status from the live board. Current ticket is the open job assigned to them. Resolved today counts closed tickets.</p>" +
+        "<div class=\"dash-grid\">" + (cards || "<p class=\"muted\">No technicians.</p>") + "</div>" +
+        "<h3>Resolved today</h3>" + (bars || "<p class=\"muted\">None yet.</p>");
+    });
   }
 
   function ledgerEvents(invoices, payments) {
