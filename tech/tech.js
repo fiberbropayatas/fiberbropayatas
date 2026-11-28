@@ -43,6 +43,15 @@
   function paint(data) {
     var duty = data.duty_status || "Off";
     var tickets = data.tickets || [];
+    var openRows = data.open_tickets || [];
+    var freeTechs = data.free_techs || [];
+    var openCards = openRows.map(function (row) {
+      return "<article class=\"panel\"><h2>" + esc(row.ticket_no) + "</h2>" +
+        "<p class=\"muted\">Open ticket · " + esc(row.ticket_type) + " · " + esc(row.customer_name || "No name") + (row.account_number ? " · " + esc(row.account_number) : "") + "</p>" +
+        "<p>" + esc(row.issue || "") + "</p>" +
+        "<p>" + esc(row.address || "") + (row.area ? " · " + esc(row.area) : "") + "</p>" +
+        "<button type=\"button\" class=\"btn\" data-claim=\"" + esc(row.id) + "\">Claim as main tech</button></article>";
+    }).join("");
     var cards = tickets.map(function (row) {
       var closed = row.status === "Closed - Resolved";
       return "<article class=\"panel\"><h2>" + esc(row.ticket_no) + "</h2>" +
@@ -81,6 +90,15 @@
           : "") +
         (closed ? "<p class=\"muted\">Closed. " + esc(row.resolution || "") + "</p>" :
           "<form data-resolve=\"" + row.id + "\"><div class=\"field\"><label>Resolution</label><textarea></textarea></div><button class=\"btn\" type=\"submit\">Mark resolved</button></form>") +
+        ((row.role === "main" || row.assigned_to === data.staff_id) && !closed
+          ? "<form data-helpers=\"" + esc(row.id) + "\"><div class=\"field\"><label>Helpers (up to 10)</label><select multiple size=\"4\">" +
+            freeTechs.filter(function (item) { return item.id !== data.staff_id; }).concat(row.helpers || []).filter(function (item, index, list) {
+              return list.findIndex(function (other) { return other.id === item.id; }) === index;
+            }).map(function (item) {
+              var on = (row.helpers || []).some(function (helper) { return helper.id === item.id; });
+              return "<option value=\"" + esc(item.id) + "\"" + (on ? " selected" : "") + ">" + esc(item.name || "") + "</option>";
+            }).join("") + "</select></div><button class=\"btn secondary\" type=\"submit\">Save helpers</button></form>"
+          : "") +
         "</article>";
     }).join("");
     show("<section class=\"panel\"><h1>My tickets</h1><p>" + esc(email) + "</p>" +
@@ -88,8 +106,27 @@
       "<div class=\"actions\">" + ["Available", "On job", "Off"].map(function (item) {
         return "<button type=\"button\" class=\"btn" + (item === duty ? "" : " secondary") + "\" data-duty=\"" + item + "\">" + item + "</button>";
       }).join(" ") + " <button type=\"button\" class=\"btn secondary\" id=\"out\">Sign out</button></div></section>" +
+      "<section class=\"panel\"><h2>Open tickets</h2>" + (openCards || "<p>No open tickets.</p>") + "</section>" +
       (cards || "<section class=\"panel\"><p>Walang assigned ticket.</p></section>"));
     document.getElementById("out").onclick = function () { db.auth.signOut(); };
+    app.querySelectorAll("[data-claim]").forEach(function (button) {
+      button.onclick = function () {
+        db.rpc("claim_ops_ticket", { p_ticket: button.getAttribute("data-claim") }).then(function (result) {
+          if (result.error) return alert(text(result.error));
+          load();
+        });
+      };
+    });
+    app.querySelectorAll("[data-helpers]").forEach(function (form) {
+      form.onsubmit = function (event) {
+        event.preventDefault();
+        var picked = Array.prototype.map.call(form.querySelector("select").selectedOptions, function (option) { return option.value; });
+        db.rpc("set_ticket_helpers", { p_ticket: form.getAttribute("data-helpers"), p_helpers: picked }).then(function (result) {
+          if (result.error) return alert(text(result.error));
+          load();
+        });
+      };
+    });
     app.querySelectorAll("[data-duty]").forEach(function (button) {
       button.onclick = function () {
         db.rpc("tech_set_duty", { p_status: button.getAttribute("data-duty") }).then(function (result) {

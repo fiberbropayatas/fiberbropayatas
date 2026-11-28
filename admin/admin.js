@@ -598,7 +598,7 @@
     setChrome("guest");
     if (who) who.innerHTML = "";
     if (pageTitle) pageTitle.textContent = "Sign in";
-    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128d\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128d\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
+    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128e\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128e\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
     document.getElementById("sign-in").onclick = function () {
       db.auth.signInWithOAuth({
         provider: "google",
@@ -636,10 +636,24 @@
     var counts = { all: state.customers.length };
     STAGES.forEach(function (stage) { counts[stage.id] = 0; });
     state.customers.forEach(function (row) { if (counts[row.stage] != null) counts[row.stage] += 1; });
-    var tabs = "<button type=\"button\" data-stage=\"all\"" + (ui.stage === "all" ? " class=\"active\"" : "") + "><strong>" + counts.all + "</strong>All</button>" +
-      STAGES.map(function (stage) {
-        return "<button type=\"button\" data-stage=\"" + stage.id + "\"" + (ui.stage === stage.id ? " class=\"active\"" : "") + "><strong>" + counts[stage.id] + "</strong>" + esc(stage.label) + "</button>";
-      }).join("");
+    var stageBoxes = [{ id: "all", label: "All" }].concat(STAGES);
+    var tabs = "<div style=\"display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:12px 0\">" +
+      stageBoxes.map(function (stage) {
+        var on = ui.stage === stage.id;
+        var people = state.customers.filter(function (row) { return stage.id === "all" || row.stage === stage.id; });
+        var preview = people.slice(0, 5).map(function (row) {
+          var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
+          return "<li style=\"padding:6px 0;border-top:1px solid #f3e8e8\"><a href=\"#customer/" + esc(row.id) + "\" style=\"color:#1a1a1a;font-weight:600;text-decoration:none\">" + esc(title) + "</a><span class=\"muted\" style=\"display:block;font-size:12px\">" + esc(investorName(row.investor_id) || "No investor") + "</span></li>";
+        }).join("");
+        var extra = people.length - 5;
+        return "<article style=\"background:" + (on ? "#fff6f6" : "#fff") + ";border:1px solid " + (on ? "#FF0000" : "#eadfdf") + ";border-top:3px solid #9d1020;border-radius:12px;padding:12px 12px 8px\">" +
+          "<button type=\"button\" data-stage=\"" + esc(stage.id) + "\" style=\"background:none;border:0;padding:0;text-align:left;cursor:pointer;width:100%\">" +
+          "<strong style=\"display:block;font-size:1.7rem;line-height:1;color:#9d1020\">" + esc(counts[stage.id] || 0) + "</strong>" +
+          "<span style=\"display:block;margin-top:4px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#666\">" + esc(stage.label) + "</span></button>" +
+          "<ul style=\"list-style:none;margin:8px 0 0;padding:0\">" + preview + "</ul>" +
+          (extra > 0 ? "<button type=\"button\" data-stage=\"" + esc(stage.id) + "\" style=\"background:none;border:0;padding:6px 0 0;color:#9d1020;cursor:pointer;font-weight:600\">+" + esc(extra) + " more</button>" : "") +
+          "</article>";
+      }).join("") + "</div>";
     var areaOptions = "<option value=\"\">All areas</option>" + areas.map(function (area) {
       return "<option value=\"" + esc(area) + "\"" + (ui.area === area ? " selected" : "") + ">" + esc(area) + "</option>";
     }).join("");
@@ -653,7 +667,7 @@
     }).join("");
     shell(
       "<div class=\"toolbar\"><button type=\"button\" class=\"btn\" id=\"add-customer\">Add customer</button></div>" +
-      "<div class=\"tabs\">" + tabs + "</div>" +
+      tabs +
       "<div class=\"filters\"><input id=\"q\" placeholder=\"Search name, account, mobile, address\" value=\"" + esc(ui.q) + "\">" +
       "<select id=\"area\">" + areaOptions + "</select></div>" +
       "<div class=\"list\">" + (rows || "<p class=\"muted\">No customers in this view.</p>") + "</div>"
@@ -668,7 +682,7 @@
       ui.area = event.target.value;
       renderCustomers();
     });
-    app.querySelectorAll(".tabs button").forEach(function (button) {
+    app.querySelectorAll("[data-stage]").forEach(function (button) {
       button.onclick = function () { ui.stage = button.getAttribute("data-stage"); renderCustomers(); };
     });
     document.getElementById("add-customer").onclick = function () { go("customer/new"); };
@@ -960,15 +974,12 @@
         "<p>Password <code id=\"pppoe-pass\">" + esc(customer.pppoe_password || "") + "</code> <button type=\"button\" class=\"btn secondary\" id=\"copy-pass\">Copy</button></p>" +
         "<button type=\"button\" class=\"btn\" id=\"step-encoded\">Encoded na</button>";
     } else if (step === 4) {
-      var techs = (state.techStaff || []).map(function (row) {
-        return "<option value=\"" + esc(row.id) + "\">" + esc(row.name) + "</option>";
-      }).join("");
-      card = "<h2>4. Create installation ticket</h2><div class=\"field\"><label for=\"step-tech\">Technician</label><select id=\"step-tech\"><option value=\"\">Select technician</option>" + techs + "</select></div>" +
+      card = "<h2>4. Create installation ticket</h2><p class=\"muted\">The ticket opens with no technician. Any tech can claim it.</p>" +
         "<button type=\"button\" class=\"btn\" id=\"step-ticket\">Create installation ticket</button>";
     } else if (step === 5) {
       var ticket = state.installTicket || {};
       var tech = (state.techStaff || []).filter(function (row) { return row.id === ticket.assigned_to; })[0] || {};
-      card = "<h2>5. Tech completes installation</h2><p class=\"muted\">Waiting for the technician to save the install info. This page cannot complete that step.</p>" +
+      card = "<h2>5. Tech completes installation</h2><p class=\"muted\">Waiting until a technician claims this ticket and saves the install info.</p>" +
         "<p>Ticket " + esc(ticket.ticket_no || "—") + " · " + esc(ticket.status || "—") + " · " + esc(tech.name || "Unassigned") + "</p>" +
         "<p>LP " + esc(customer.lp || "—") + " · NAP " + esc(customer.nap || "—") + " · Port " + esc(customer.port || "—") + "</p>" +
         "<p>Modem " + esc(customer.modem_serial || "—") + " · Install " + esc(customer.installation_status || "Not yet") + "</p>";
@@ -1041,14 +1052,12 @@
     };
     var ticketBtn = document.getElementById("step-ticket");
     if (ticketBtn) ticketBtn.onclick = function () {
-      var techId = document.getElementById("step-tech").value;
-      if (!techId) return flash("Choose a technician.");
       db.from("ops_tickets").insert({
         ticket_type: "INSTALLATION",
         customer_id: customer.id,
         issue: "New installation",
-        assigned_to: techId,
-        status: "Assigned"
+        assigned_to: null,
+        status: "Open"
       }).then(function (result) {
         if (result.error) return flash(errText(result.error));
         flash("Installation ticket created.", true);
@@ -3861,7 +3870,7 @@
         "<div class=\"field\"><label>Type</label><select id=\"ops-type\">" + OPS_TYPES.map(function (item) { return "<option value=\"" + item[0] + "\">" + esc(item[1]) + "</option>"; }).join("") + "</select></div>" +
         "<div class=\"field\"><label>Customer</label><select id=\"ops-customer\"><option value=\"\">None yet</option>" + customerChoices() + "</select></div>" +
         "<div class=\"field\"><label>Issue</label><select id=\"ops-issue\">" + issues.map(function (item) { return "<option>" + esc(item) + "</option>"; }).join("") + "</select></div>" +
-        "<div class=\"field\"><label>Tech</label><select id=\"ops-tech\"><option value=\"\">Unassigned</option>" + techs.map(function (row) { return "<option value=\"" + row.id + "\">" + esc(row.name) + "</option>"; }).join("") + "</select></div>" +
+        "<p class=\"muted\">New tickets are unassigned. Technicians claim them from the tech page.</p>" +
         "<button class=\"btn\" type=\"submit\">Open ticket</button></form></section>" +
         "<section class=\"panel\"><h2>Bagong client</h2><p class=\"muted\">Creates the customer and an installation ticket. Data privacy consent is required.</p>" +
         "<form id=\"intake-form\" class=\"grid two\">" +
@@ -3880,13 +3889,12 @@
         (body || "<tr><td colspan=\"6\">No tickets yet.</td></tr>") + "</tbody></table></div>");
       document.getElementById("ops-form").onsubmit = function (event) {
         event.preventDefault();
-        var tech = document.getElementById("ops-tech").value;
         db.from("ops_tickets").insert({
           ticket_type: document.getElementById("ops-type").value,
           customer_id: document.getElementById("ops-customer").value || null,
           issue: document.getElementById("ops-issue").value,
-          assigned_to: tech || null,
-          status: tech ? "Assigned" : "Open"
+          assigned_to: null,
+          status: "Open"
         }).then(function (insert) {
           if (insert.error) return flash(errText(insert.error));
           flash("Ticket opened.", true);
@@ -3925,7 +3933,8 @@
       db.from("ticket_notes").select("*").eq("ticket_id", id).order("created_at"),
       db.from("ticket_materials").select("*").eq("ticket_id", id),
       db.from("ticket_photos").select("*").eq("ticket_id", id),
-      db.from("staff").select("id, name, role, active").eq("active", true).order("name")
+      db.from("staff").select("id, name, role, active").eq("active", true).order("name"),
+      db.rpc("ticket_free_techs", { p_ticket: id })
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error || !parts[0].data) return flash(parts[0].error ? errText(parts[0].error) : "Ticket not found.");
@@ -3936,6 +3945,13 @@
       var photos = parts[3].error ? [] : (parts[3].data || []);
       var staff = parts[4].error ? [] : (parts[4].data || []);
       var techs = staff.filter(function (item) { return item.role === "tech"; });
+      var freeTechs = parts[5] && !parts[5].error && Array.isArray(parts[5].data) ? parts[5].data : techs;
+      var helperPool = freeTechs.filter(function (item) { return item.id !== row.assigned_to; });
+      (row.helpers || []).forEach(function (hid) {
+        if (helperPool.some(function (item) { return item.id === hid; })) return;
+        var known = techs.filter(function (item) { return item.id === hid; })[0];
+        if (known) helperPool.push(known);
+      });
       shell("<section class=\"panel\"><p><a href=\"#ops\">All tickets</a></p><h1>" + esc(row.ticket_no) + "</h1>" +
         "<p class=\"muted\">" + esc(opsTypeLabel(row.ticket_type)) + " · " + esc(person.name || "No customer") + (person.account_number ? " · " + esc(person.account_number) : "") + "</p>" +
         "<form id=\"ops-edit\" class=\"grid two\">" +
@@ -3945,7 +3961,7 @@
         "<div class=\"field\"><label>Tech</label><select id=\"ops-assign\"><option value=\"\">Unassigned</option>" + techs.map(function (item) {
           return "<option value=\"" + item.id + "\"" + (item.id === row.assigned_to ? " selected" : "") + ">" + esc(item.name) + "</option>";
         }).join("") + "</select></div>" +
-        "<div class=\"field\"><label>Helpers</label><select id=\"ops-helpers\" multiple size=\"4\">" + techs.map(function (item) {
+        "<div class=\"field\"><label>Helpers</label><select id=\"ops-helpers\" multiple size=\"4\">" + helperPool.map(function (item) {
           var on = (row.helpers || []).indexOf(item.id) >= 0;
           return "<option value=\"" + item.id + "\"" + (on ? " selected" : "") + ">" + esc(item.name) + "</option>";
         }).join("") + "</select></div>" +
@@ -3981,13 +3997,14 @@
       document.getElementById("ops-edit").onsubmit = function (event) {
         event.preventDefault();
         var helpers = Array.prototype.map.call(document.getElementById("ops-helpers").selectedOptions, function (option) { return option.value; });
-        db.from("ops_tickets").update({
-          status: document.getElementById("ops-status").value,
-          assigned_to: document.getElementById("ops-assign").value || null,
-          helpers: helpers,
-          issue: document.getElementById("ops-issue").value.trim() || null,
-          notes: document.getElementById("ops-notes").value.trim() || null
-        }).eq("id", id).then(function (update) {
+        db.rpc("admin_set_ticket_crew", {
+          p_ticket: id,
+          p_main: document.getElementById("ops-assign").value || null,
+          p_helpers: helpers,
+          p_status: document.getElementById("ops-status").value,
+          p_issue: document.getElementById("ops-issue").value.trim(),
+          p_notes: document.getElementById("ops-notes").value.trim()
+        }).then(function (update) {
           if (update.error) return flash(errText(update.error));
           flash("Saved.", true);
           renderOpsTicket(id);
