@@ -23,7 +23,7 @@
   <meta name="twitter:description" content="Local fiber internet for Payatas, Quezon City. Inquire today.">
   <meta name="twitter:image" content="https://fiberbro.pages.dev/assets/img/og-image.png?v=20261111a">
 
-  <link rel="stylesheet" href="/assets/css/styles.css?v=20261128m">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=20261128n">
 
   <script type="application/ld+json">
   {
@@ -274,16 +274,16 @@
                   </div>
                 </div>
                 <div class="field">
-                  <label for="facebookName">Facebook Name <span class="hint">(optional)</span></label>
-                  <input id="facebookName" name="facebookName" type="text" autocomplete="off">
+                  <label for="facebookName">Facebook Name <span aria-hidden="true">*</span></label>
+                  <input id="facebookName" name="facebookName" type="text" required autocomplete="off">
                 </div>
                 <div class="field">
                   <label for="address">Complete Home Address <span aria-hidden="true">*</span></label>
                   <textarea id="address" name="address" required autocomplete="street-address"></textarea>
                 </div>
                 <div class="field">
-                  <label for="landmark">Landmark/Directions <span class="hint">(optional)</span></label>
-                  <input id="landmark" name="landmark" type="text">
+                  <label for="landmark">Landmark/Directions <span aria-hidden="true">*</span></label>
+                  <input id="landmark" name="landmark" type="text" required>
                 </div>
                 <div class="field">
                   <label for="validId">Valid ID <span aria-hidden="true">*</span></label>
@@ -354,16 +354,16 @@
             </div>
 
             <div class="form-section">
-              <h3 id="install-date-legend">Preferred date of installation</h3>
+              <h3 id="install-date-legend">Preferred date of installation <span aria-hidden="true">*</span></h3>
               <div class="field">
                 <input id="installDate" name="installDate" type="date" required aria-labelledby="install-date-legend">
               </div>
             </div>
 
             <div class="form-section">
-              <h3 id="referred-by-legend">Referred by</h3>
+              <h3 id="referred-by-legend">Referred by <span aria-hidden="true">*</span></h3>
               <div class="field">
-                <input id="referredBy" name="referredBy" type="text" aria-labelledby="referred-by-legend">
+                <input id="referredBy" name="referredBy" type="text" required aria-labelledby="referred-by-legend">
               </div>
             </div>
 
@@ -442,6 +442,6 @@
   </footer>
 
   <script src="/admin/config.js?v=20261111a"></script>
-  <script src="/assets/js/main.js?v=20261128m" defer></script>
+  <script src="/assets/js/main.js?v=20261128n" defer></script>
 </body>
 </html>

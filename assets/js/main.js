@@ -381,7 +381,9 @@
       if (emailEl && fieldValue("email") && emailEl.validity && emailEl.validity.typeMismatch) {
         issues.push({ el: emailEl, message: "Email address is not valid." });
       }
+      need("facebookName", "Facebook name is required.");
       need("address", "Address is required.");
+      need("landmark", "Landmark/directions is required.");
       need("validId", "Valid ID type is required.");
       var file = idInput && idInput.files ? idInput.files[0] : null;
       var fileError = validateIdFile(file);
@@ -394,6 +396,7 @@
       else if (installEl && installEl.min && fieldValue("installDate") < installEl.min) {
         issues.push({ el: installEl, message: "Preferred installation date cannot be in the past." });
       }
+      need("referredBy", "Referred by is required.");
       var consent = document.getElementById("consent");
       if (consent && !consent.checked) issues.push({ el: consent, message: "Please agree to the privacy notice." });
       return issues;
@@ -493,24 +496,16 @@
         p.textContent = text;
         return p;
       }
-      var fb = document.createElement("a");
-      fb.className = "btn btn-primary";
-      fb.href = "https://www.facebook.com/profile.php?id=61577582228001";
-      fb.target = "_blank";
-      fb.rel = "noopener";
-      fb.textContent = "Open our Facebook Page";
-      fb.style.display = "inline-block";
-      fb.style.margin = "0 0 0.7rem";
       openModal({
         title: "Your FiberBro registration form has been successfully submitted.",
         nodes: [
           para("Thank you for choosing Fiberbro Payatas! We have received your registration form and are now processing your application."),
           para("Next step: To complete your application, please take a screenshot of this message and send it to our official Facebook Page:"),
-          fb,
           para("A representative will then be in touch with you within 2-3 business days."),
           para("We look forward to connecting you!")
         ],
         success: true,
+        facebook: true,
         okLabel: "Close"
       });
     }

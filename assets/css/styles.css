@@ -757,8 +757,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .inquiry-modal-body p { margin: 0 0 0.7rem; }
 .inquiry-modal-body ul { margin: 0; padding-left: 1.15rem; }
 .inquiry-modal-body li { margin: 0.25rem 0; }
-.inquiry-modal-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
-.inquiry-modal-actions .btn { flex: 1 1 140px; text-align: center; }
+.inquiry-modal-actions { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem; }
+.inquiry-modal-actions .btn { width: 100%; text-align: center; }
+@media (min-width: 480px) {
+  .inquiry-modal-actions { flex-direction: row; }
+  .inquiry-modal-actions .btn { width: auto; flex: 1 1 0; }
+}
 
 /* Footer */
 .site-footer {
