@@ -598,7 +598,7 @@
     setChrome("guest");
     if (who) who.innerHTML = "";
     if (pageTitle) pageTitle.textContent = "Sign in";
-    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128f\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128f\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
+    app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128g\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128g\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
     document.getElementById("sign-in").onclick = function () {
       db.auth.signInWithOAuth({
         provider: "google",
@@ -643,7 +643,7 @@
         var people = state.customers.filter(function (row) { return stage.id === "all" || row.stage === stage.id; });
         var preview = people.slice(0, 5).map(function (row) {
           var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
-          return "<li style=\"padding:6px 0;border-top:1px solid #f3e8e8\"><a href=\"#customer/" + esc(row.id) + "\" style=\"color:#1a1a1a;font-weight:600;text-decoration:none\">" + esc(title) + "</a><span class=\"muted\" style=\"display:block;font-size:12px\">" + esc(investorName(row.investor_id) || "No investor") + "</span></li>";
+          return "<li style=\"padding:6px 0;border-top:1px solid #f3e8e8\"><a href=\"#customer/" + esc(row.id) + "\" style=\"color:#1a1a1a;font-weight:600;text-decoration:none\">" + esc(title) + " <span style=\"color:#9d1020;font-weight:700\">(" + esc(String(investorName(row.investor_id) || "No investor").split(" \u2014 ")[0]) + ")</span></a></li>";
         }).join("");
         var extra = people.length - 5;
         return "<article style=\"background:" + (on ? "#fff6f6" : "#fff") + ";border:1px solid " + (on ? "#FF0000" : "#eadfdf") + ";border-top:3px solid #9d1020;border-radius:12px;padding:12px 12px 8px\">" +
