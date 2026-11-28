@@ -280,12 +280,22 @@ body:not(.is-admin) .wrap {
   align-items: flex-start;
   border-radius: 14px;
   padding: 0.75rem 0.9rem;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
 }
-.step-done { background: #f3fbf6; border: 1px solid #cfeedd; }
-.step-check { color: #0f5c2e; font-weight: 800; }
-.step-done .muted, .step-future .muted, .step-now .muted { display: block; }
-.step-future { background: #f6f6f6; color: #777; border: 1px solid #eee; }
-.step-now { background: #fff; border: 1px solid #ffd0d0; border-top: 3px solid #FF0000; display: block; }
+.step-done { border: 1px solid rgba(255, 255, 255, 0.08); border-left: 3px solid #3dce86; }
+.step-check { color: #5ee0a0; font-weight: 800; }
+.step-done strong, .step-now h2, .step-now strong { color: #fff; }
+.step-done .muted, .step-future .muted, .step-now .muted { display: block; color: rgba(255, 255, 255, 0.62); }
+.step-now p { color: rgba(255, 255, 255, 0.9); }
+.step-future { background: rgba(255, 255, 255, 0.03); color: rgba(255, 255, 255, 0.5); border: 1px solid rgba(255, 255, 255, 0.06); }
+.step-future strong { color: rgba(255, 255, 255, 0.58); }
+.step-now {
+  display: block;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 40, 40, 0.65);
+  box-shadow: 0 0 0 1px rgba(255, 0, 0, 0.2), 0 0 22px rgba(255, 0, 0, 0.16);
+}
 .step-now .btn { margin-top: 0.4rem; }
 
 .btn {
@@ -1090,3 +1100,11 @@ body.is-entering .wrap > * {
 .stage-active { background: rgba(255, 60, 60, 0.32); color: #ffd6d6; }
 .cust-row:hover { background: rgba(255, 255, 255, 0.06); }
 .cust-head h1 { color: #fff; }
+.step-done, .step-future, .step-now, .panel.step-now {
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+}
+.step-done strong, .step-now h2, .step-now strong, .panel.step-now h2 { color: #fff; }
+.step-now p, .panel.step-now p { color: rgba(255, 255, 255, 0.9); }
+.step-future, .step-future strong { color: rgba(255, 255, 255, 0.5); }
+.step-done .muted, .step-now .muted, .step-future .muted { color: rgba(255, 255, 255, 0.62); }

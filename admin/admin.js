@@ -641,6 +641,7 @@
   ];
   function flowKey(row) {
     var ticket = state.installByCustomer && state.installByCustomer[row.id];
+    if (!ticket && state.installTicket && state.customer && state.customer.id === row.id) ticket = state.installTicket;
     if (row.stage === "active") return "active";
     var step = customerWorkflowStep(row, ticket || null);
     if (step === 1) return "inquiry";
@@ -1188,7 +1189,11 @@
       "<section class=\"customer-sticky panel\">" +
       "<a class=\"back-link\" href=\"#customers\">Back to customers</a>" +
       "<div class=\"customer-id\"><h1>" + esc(heading) + "</h1>" +
-      "<p>" + (isNew ? "" : "<span class=\"tag\">" + esc(stageLabel(customer.stage)) + "</span> ") +
+      "<p>" + (isNew ? "" : (function () {
+        var key = flowKey(customer);
+        var chip = FLOW_CHIPS.filter(function (item) { return item.id === key; })[0] || { label: stageLabel(customer.stage) };
+        return "<span class=\"stage-badge stage-" + esc(key) + "\">" + esc(chip.label) + "</span> ";
+      })()) +
       "<span class=\"acct\">Account " + esc(accountNo) + "</span></p></div>" +
       "<div class=\"actions\">" + actions + (isNew ? "<button type=\"button\" class=\"btn\" id=\"save-customer\">Save</button>" : "") + "</div>" +
       "</section>" +
