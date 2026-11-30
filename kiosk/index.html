@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="manifest" href="/kiosk/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
-  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128ag" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="/admin/admin.css?v=20261128ag">
+  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128ah" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="/admin/admin.css?v=20261128ah">
   <style>
     body.kiosk-page { min-height: 100vh; min-height: 100dvh; }
     body.kiosk-page .wrap {
@@ -58,6 +58,40 @@
       border: 1px solid rgba(255, 255, 255, 0.2);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
     }
+    body.kiosk-page .kiosk-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.45rem;
+      margin: 0 0 0.7rem;
+    }
+    body.kiosk-page .kiosk-switch .btn {
+      min-height: 42px;
+      padding: 0.4rem 0.55rem;
+      font-size: 0.95rem;
+    }
+    body.kiosk-page .kiosk-opening {
+      position: absolute;
+      inset: 7px;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 16px;
+      background: #140c10;
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+    body.kiosk-page .kiosk-today { display: flex; flex-direction: column; max-height: 52vh; overflow: auto; }
+    body.kiosk-page .kiosk-today-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.6rem;
+      padding: 0.45rem 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    body.kiosk-page .kiosk-today-name { font-weight: 700; }
+    body.kiosk-page .kiosk-today-status { text-align: right; color: rgba(255, 255, 255, 0.78); font-size: 0.92rem; }
     body.kiosk-page .kiosk-stage {
       position: relative;
       border-radius: 22px;
@@ -191,8 +225,8 @@
   <main class="wrap" id="app">
     <section class="panel kiosk-card"><h1>Office kiosk</h1><p class="muted">Loading…</p></section>
   </main>
-  <script src="/admin/config.js?v=20261128ag"></script>
-  <script src="/kiosk/kiosk.js?v=20261128ag"></script>
+  <script src="/admin/config.js?v=20261128ah"></script>
+  <script src="/kiosk/kiosk.js?v=20261128ah"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/kiosk/sw.js", { scope: "/kiosk/" }).catch(function () {});

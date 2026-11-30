@@ -109,6 +109,291 @@
     });
   }
 
+  var cameraGen = 0;
+  var cameraPromise = null;
+  var liveStream = null;
+  var modelsPromise = null;
+  var pendingHelp = "";
+  var CAMERA_ATTEMPTS = [
+    { video: { facingMode: "user" }, audio: false },
+    { video: true, audio: false },
+    { video: { facingMode: { ideal: "user" }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }
+  ];
+
+  function stopStream(stream) {
+    if (!stream || !stream.getTracks) return;
+    stream.getTracks().forEach(function (track) { track.stop(); });
+  }
+
+  function permissionState() {
+    if (!navigator.permissions || !navigator.permissions.query) return Promise.resolve("");
+    return navigator.permissions.query({ name: "camera" }).then(function (status) {
+      return (status && status.state) || "";
+    }).catch(function () { return ""; });
+  }
+
+  function cameraKind(error) {
+    var name = error && error.name;
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") return "denied";
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") return "missing";
+    if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") return "busy";
+    if (name === "PreviewError") return "play";
+    if (name === "TimeoutError") return "other";
+    return "other";
+  }
+
+  function gumTimeout(constraints, ms) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        var err = new Error("Camera request timed out");
+        err.name = "TimeoutError";
+        reject(err);
+      }, ms);
+      var req;
+      try {
+        req = navigator.mediaDevices.getUserMedia(constraints);
+      } catch (error) {
+        clearTimeout(timer);
+        reject(error);
+        return;
+      }
+      req.then(function (stream) {
+        if (settled) {
+          stopStream(stream);
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolve(stream);
+      }, function (error) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+  }
+
+  function staleCamera() {
+    var err = new Error("stale");
+    err.name = "StaleCamera";
+    return err;
+  }
+
+  function attemptCamera(gen, index) {
+    if (gen !== cameraGen) return Promise.reject(staleCamera());
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      var missing = new Error("No camera found");
+      missing.name = "NotFoundError";
+      return Promise.reject(missing);
+    }
+    if (index >= CAMERA_ATTEMPTS.length) {
+      var err = new Error("Camera request timed out");
+      err.name = "TimeoutError";
+      return Promise.reject(err);
+    }
+    return gumTimeout(CAMERA_ATTEMPTS[index], 4000).then(function (stream) {
+      if (gen !== cameraGen) {
+        stopStream(stream);
+        return Promise.reject(staleCamera());
+      }
+      return stream;
+    }).catch(function (error) {
+      if (gen !== cameraGen || (error && error.name === "StaleCamera")) throw error;
+      var name = error && error.name;
+      if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "NotFoundError" || name === "DevicesNotFoundError") throw error;
+      return attemptCamera(gen, index + 1);
+    });
+  }
+
+  function hideOpening() {
+    var opening = document.getElementById("kiosk-opening");
+    if (opening) opening.hidden = true;
+  }
+
+  function clearCameraHelp() {
+    var help = document.getElementById("kiosk-cam-help");
+    if (help) help.remove();
+  }
+
+  function showCameraHelp(kind) {
+    var prompt = document.getElementById("kiosk-prompt");
+    var status = document.getElementById("kiosk-status");
+    var stage = document.querySelector(".kiosk-stage");
+    if (prompt) prompt.hidden = true;
+    hideOpening();
+    var title = "Camera did not start";
+    var body = "Tap Try camera again.";
+    var label = "Try camera again";
+    if (kind === "denied") {
+      title = "Camera is blocked";
+      body = "Tap the lock or site settings in Chrome, or App info if this is installed. Set Camera to Allow, then tap Try camera again.";
+    } else if (kind === "prompt") {
+      title = "Allow camera";
+      body = "Tap the button so the browser can ask for the camera.";
+      label = "Allow camera";
+    } else if (kind === "missing") {
+      title = "No camera found";
+      body = "This phone has no camera the browser can open.";
+    } else if (kind === "busy") {
+      title = "Camera is not available";
+      body = "Another app may be using the camera, or it did not start. Close other camera apps, then try again.";
+    } else if (kind === "play") {
+      title = "Camera preview did not start";
+      body = "The camera is allowed, but the preview did not play. Tap Try camera again.";
+    }
+    if (status) status.textContent = title;
+    var help = document.getElementById("kiosk-cam-help");
+    if (!help && stage) {
+      help = document.createElement("div");
+      help.id = "kiosk-cam-help";
+      help.className = "kiosk-cam-help";
+      stage.appendChild(help);
+    }
+    if (!help) return;
+    help.innerHTML = "<h2>" + esc(title) + "</h2><p>" + esc(body) + "</p><button type=\"button\" class=\"btn\" id=\"kiosk-cam-retry\">" + esc(label) + "</button>";
+    document.getElementById("kiosk-cam-retry").onclick = function () { beginCamera(true); };
+  }
+
+  function showOpening() {
+    var opening = document.getElementById("kiosk-opening");
+    if (opening) opening.hidden = false;
+  }
+
+  function markPreviewReady() {
+    pendingHelp = "";
+    clearCameraHelp();
+    hideOpening();
+    var status = document.getElementById("kiosk-status");
+    if (status) status.textContent = ready ? "Look at the camera, then punch." : "Loading face models…";
+    var prompt = document.getElementById("kiosk-prompt");
+    if (prompt && !document.getElementById("kiosk-done")) {
+      prompt.hidden = false;
+      prompt.textContent = "Look at the camera";
+    }
+  }
+
+  function bindPreview(stream) {
+    var video = document.getElementById("cam");
+    if (!video || !stream) return;
+    if (video.srcObject !== stream) video.srcObject = stream;
+    var finished = false;
+    function ok() {
+      if (finished) return;
+      if (video.videoWidth <= 0 && video.readyState < 2) return;
+      finished = true;
+      markPreviewReady();
+    }
+    var timer = setTimeout(function () {
+      if (finished) return;
+      if (!video.paused && video.videoWidth > 0) {
+        ok();
+        return;
+      }
+      finished = true;
+      showCameraHelp("play");
+    }, 2000);
+    video.addEventListener("playing", function () {
+      clearTimeout(timer);
+      ok();
+    });
+    video.addEventListener("loadedmetadata", function () {
+      if (video.videoWidth > 0) {
+        clearTimeout(timer);
+        ok();
+      }
+    });
+    var play = video.play();
+    if (play && play.then) {
+      play.then(function () {
+        clearTimeout(timer);
+        ok();
+      }).catch(function () {
+        clearTimeout(timer);
+        if (!finished) {
+          finished = true;
+          showCameraHelp("play");
+        }
+      });
+    }
+  }
+
+  function reportCameraError(error) {
+    var kind = cameraKind(error);
+    if (kind === "denied") {
+      permissionState().then(function (state) {
+        pendingHelp = state === "prompt" ? "prompt" : "denied";
+        if (document.querySelector(".kiosk-stage")) showCameraHelp(pendingHelp);
+      });
+      return;
+    }
+    pendingHelp = kind || "other";
+    if (document.querySelector(".kiosk-stage")) showCameraHelp(pendingHelp);
+  }
+
+  function beginCamera(force) {
+    if (!token()) return;
+    if (!force && (liveStream || cameraPromise)) {
+      if (liveStream) bindPreview(liveStream);
+      return;
+    }
+    cameraGen += 1;
+    var gen = cameraGen;
+    if (liveStream) {
+      stopStream(liveStream);
+      liveStream = null;
+    }
+    var existing = document.getElementById("cam");
+    if (existing && existing.srcObject) existing.srcObject = null;
+    pendingHelp = "";
+    showOpening();
+    cameraPromise = attemptCamera(gen, 0).then(function (stream) {
+      if (gen !== cameraGen) {
+        stopStream(stream);
+        return;
+      }
+      liveStream = stream;
+      bindPreview(stream);
+    }).catch(function (error) {
+      if (!error || error.name === "StaleCamera" || gen !== cameraGen) return;
+      cameraPromise = null;
+      reportCameraError(error);
+    });
+  }
+
+  function ensureModels() {
+    if (modelsPromise) return modelsPromise;
+    modelsPromise = loadModels().then(function () {
+      ready = true;
+      var status = document.getElementById("kiosk-status");
+      var video = document.getElementById("cam");
+      if (status && video && video.srcObject && !document.getElementById("kiosk-cam-help")) {
+        status.textContent = "Look at the camera, then punch.";
+      }
+    }).catch(function (error) {
+      modelsPromise = null;
+      var status = document.getElementById("kiosk-msg");
+      if (status) status.textContent = text(error);
+    });
+    return modelsPromise;
+  }
+
+  function dutyLabel(type) {
+    if (!type) return "No clock in yet";
+    var labels = { clock_in: "On duty", lunch_out: "Lunch out", lunch_in: "Lunch in", clock_out: "Clocked out" };
+    if (labels[type]) return labels[type];
+    return String(type).replace(/[_-]+/g, " ");
+  }
+
+  function manilaClock(value) {
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return "";
+    return date.toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" });
+  }
+
   function askToken() {
     app.innerHTML = "<section class=\"panel kiosk-card\"><h1>Office kiosk</h1><p>Paste the device token from Employees → Register office phone. This phone keeps it.</p>" +
       "<form id=\"tok\"><div class=\"field\"><label>Device token</label><input id=\"token\" required></div><button class=\"btn\" type=\"submit\">Save this phone</button></form></section>";
@@ -319,13 +604,18 @@
   function openCamera() {
     if (!token()) return askToken();
     app.innerHTML = "<section class=\"panel kiosk-card\"><h1>Punch</h1><p class=\"muted\" id=\"kiosk-status\">Opening camera…</p>" +
+      "<div class=\"kiosk-switch\"><button type=\"button\" class=\"btn\" id=\"kiosk-login\">Log in</button>" +
+      "<button type=\"button\" class=\"btn secondary\" id=\"kiosk-list\">List today</button></div>" +
+      "<div id=\"kiosk-punch-view\">" +
       "<p id=\"kiosk-prompt\" class=\"kiosk-prompt\">Look at the camera</p>" +
-      "<div class=\"kiosk-stage\"><video id=\"cam\" autoplay playsinline muted width=\"320\"></video></div>" +
+      "<div class=\"kiosk-stage\"><div class=\"kiosk-opening\" id=\"kiosk-opening\">Opening camera…</div><video id=\"cam\" autoplay playsinline muted width=\"320\"></video></div>" +
       "<div class=\"kiosk-meta\"><p id=\"kiosk-count\" class=\"kiosk-count\"></p>" +
       "<p id=\"kiosk-checks\" class=\"kiosk-checks\"></p></div>" +
       "<div class=\"actions kiosk-actions\"><button type=\"button\" class=\"btn\" id=\"punch\">Match and punch</button></div>" +
-      "<p id=\"kiosk-msg\" class=\"kiosk-msg\"></p>" +
-      "<p class=\"kiosk-ver\" id=\"kiosk-ver\">20261128ag</p></section>";
+      "<p id=\"kiosk-msg\" class=\"kiosk-msg\"></p></div>" +
+      "<div id=\"kiosk-list-view\" hidden><div id=\"kiosk-list-body\"><p class=\"muted\">Loading…</p></div>" +
+      "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"kiosk-list-close\">Close</button></div></div>" +
+      "<p class=\"kiosk-ver\" id=\"kiosk-ver\">20261128ah</p></section>";
     var video = document.getElementById("cam");
     var mark = document.getElementById("kiosk-ver");
     var hold = null;
@@ -362,112 +652,53 @@
     }
     mark.addEventListener("contextmenu", function (event) { event.preventDefault(); });
     mark.addEventListener("click", function (event) { event.preventDefault(); });
-    function permissionState() {
-      if (!navigator.permissions || !navigator.permissions.query) return Promise.resolve("");
-      return navigator.permissions.query({ name: "camera" }).then(function (status) {
-        return status && status.state || "";
-      }).catch(function () { return ""; });
+    function showPunchView() {
+      document.getElementById("kiosk-punch-view").hidden = false;
+      document.getElementById("kiosk-list-view").hidden = true;
+      if (liveStream) bindPreview(liveStream);
+      else beginCamera(false);
     }
-    function releaseVideo() {
-      var stream = video.srcObject;
-      if (stream && stream.getTracks) stream.getTracks().forEach(function (track) { track.stop(); });
-      video.srcObject = null;
-    }
-    function cameraKind(error) {
-      var name = error && error.name;
-      if (name === "NotAllowedError" || name === "PermissionDeniedError") return "denied";
-      if (name === "NotFoundError" || name === "DevicesNotFoundError") return "missing";
-      if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") return "busy";
-      if (name === "PreviewError") return "play";
-      return "other";
-    }
-    function showCameraHelp(kind) {
-      var prompt = document.getElementById("kiosk-prompt");
-      var status = document.getElementById("kiosk-status");
-      var stage = document.querySelector(".kiosk-stage");
-      if (prompt) prompt.hidden = true;
-      var title = "Camera did not start";
-      var body = "Tap Try camera again.";
-      var label = "Try camera again";
-      if (kind === "denied") {
-        title = "Camera is blocked";
-        body = "Tap the lock or site settings in Chrome, or App info if this is installed. Set Camera to Allow, then tap Try camera again.";
-      } else if (kind === "prompt") {
-        title = "Allow camera";
-        body = "Tap the button so the browser can ask for the camera.";
-        label = "Allow camera";
-      } else if (kind === "missing") {
-        title = "No camera found";
-        body = "This phone has no camera the browser can open.";
-      } else if (kind === "busy") {
-        title = "Camera is not available";
-        body = "Another app may be using the camera, or it did not start. Close other camera apps, then try again.";
-      } else if (kind === "play") {
-        title = "Camera preview did not start";
-        body = "The camera is allowed, but the preview did not play. Tap Try camera again.";
-      }
-      if (status) status.textContent = title;
-      var help = document.getElementById("kiosk-cam-help");
-      if (!help && stage) {
-        help = document.createElement("div");
-        help.id = "kiosk-cam-help";
-        help.className = "kiosk-cam-help";
-        stage.appendChild(help);
-      }
-      if (!help) return;
-      help.innerHTML = "<h2>" + esc(title) + "</h2><p>" + esc(body) + "</p><button type=\"button\" class=\"btn\" id=\"kiosk-cam-retry\">" + esc(label) + "</button>";
-      document.getElementById("kiosk-cam-retry").onclick = function () { startCamera(); };
-    }
-    function clearCameraHelp() {
-      var help = document.getElementById("kiosk-cam-help");
-      if (help) help.remove();
-    }
-    function startCamera() {
-      var status = document.getElementById("kiosk-status");
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showCameraHelp("missing");
+    function showToday() {
+      document.getElementById("kiosk-punch-view").hidden = true;
+      document.getElementById("kiosk-list-view").hidden = false;
+      var body = document.getElementById("kiosk-list-body");
+      body.innerHTML = "<p class=\"muted\">Loading…</p>";
+      if (!db) {
+        body.innerHTML = "<p>Still connecting.</p>";
         return;
       }
-      if (status) status.textContent = "Opening camera…";
-      releaseVideo();
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }).then(function (stream) {
-        video.srcObject = stream;
-        var play = video.play();
-        if (play && play.then) {
-          return play.catch(function () {
-            var err = new Error("preview");
-            err.name = "PreviewError";
-            throw err;
-          });
-        }
-      }).then(function () {
-        clearCameraHelp();
-        if (status) status.textContent = ready ? "Ready." : "Loading face models…";
-        return ready ? null : loadModels();
-      }).then(function () {
-        ready = true;
-        if (status) status.textContent = "Look at the camera, then punch.";
-        var prompt = document.getElementById("kiosk-prompt");
-        if (prompt && !document.getElementById("kiosk-done")) {
-          prompt.hidden = false;
-          prompt.textContent = "Look at the camera";
-        }
-      }).catch(function (error) {
-        var kind = cameraKind(error);
-        if (kind !== "denied") {
-          showCameraHelp(kind);
+      db.rpc("kiosk_today", { p_token: token() }).then(function (result) {
+        if (!document.getElementById("kiosk-list-body")) return;
+        if (result.error) {
+          body.innerHTML = "<p>" + esc(text(result.error)) + "</p>";
           return;
         }
-        permissionState().then(function (state) {
-          showCameraHelp(state === "prompt" ? "prompt" : "denied");
-        });
+        var rows = result.data || [];
+        if (!rows.length) {
+          body.innerHTML = "<p>No employees.</p>";
+          return;
+        }
+        body.innerHTML = "<div class=\"kiosk-today\">" + rows.map(function (row) {
+          var when = row.punched_at ? manilaClock(row.punched_at) : "";
+          return "<div class=\"kiosk-today-row\"><div class=\"kiosk-today-name\">" + esc(row.name || "") + "</div><div class=\"kiosk-today-status\">" +
+            esc(dutyLabel(row.punch_type)) + (when ? "<br>" + esc(when) : "") + "</div></div>";
+        }).join("") + "</div>";
+      }).catch(function (error) {
+        if (body) body.innerHTML = "<p>" + esc(text(error)) + "</p>";
       });
     }
+    document.getElementById("kiosk-login").onclick = showPunchView;
+    document.getElementById("kiosk-list").onclick = showToday;
+    document.getElementById("kiosk-list-close").onclick = showPunchView;
     document.getElementById("punch").onclick = function () {
       var api = window.faceapi;
       var status = document.getElementById("kiosk-msg");
       var button = document.getElementById("punch");
       if (punching) return;
+      if (!video.srcObject || video.videoWidth <= 0) {
+        status.textContent = "The camera is still opening.";
+        return;
+      }
       if (!api || !ready) {
         status.textContent = "Models are still loading.";
         return;
@@ -502,6 +733,8 @@
           var prompt = document.getElementById("kiosk-prompt");
           if (prompt) prompt.hidden = true;
           showPunchOk(passed.person.name, punchType);
+          var listView = document.getElementById("kiosk-list-view");
+          if (listView && !listView.hidden) showToday();
         });
       }).catch(function (error) {
         status.textContent = text(error);
@@ -515,7 +748,18 @@
         if (button) button.disabled = false;
       });
     };
-    startCamera();
+    ensureModels();
+    if (liveStream) bindPreview(liveStream);
+    else if (pendingHelp) showCameraHelp(pendingHelp);
+    else beginCamera(false);
+    permissionState().then(function (state) {
+      if (state === "prompt" && !liveStream && !pendingHelp) showCameraHelp("prompt");
+    });
+  }
+
+  if (token()) {
+    ensureModels();
+    beginCamera(false);
   }
 
   var cfg = window.FIBERBRO_SUPABASE;
