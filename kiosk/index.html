@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="manifest" href="/kiosk/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
-  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128ai" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="/admin/admin.css?v=20261128ai">
+  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128aj" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="/admin/admin.css?v=20261128aj">
   <style>
     body.kiosk-page { min-height: 100vh; min-height: 100dvh; }
     body.kiosk-page .wrap {
@@ -64,11 +64,23 @@
       gap: 0.45rem;
       margin: 0 0 0.7rem;
     }
-    body.kiosk-page .kiosk-switch .btn {
-      min-height: 42px;
-      padding: 0.4rem 0.55rem;
+    body.kiosk-page .kiosk-switch .btn,
+    body.kiosk-page .kiosk-switch .btn.secondary {
+      min-height: 44px;
+      padding: 0.45rem 0.55rem;
       font-size: 0.95rem;
+      font-weight: 800;
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      box-shadow: none;
     }
+    body.kiosk-page .kiosk-switch .btn.kiosk-switch-on {
+      color: #fff;
+      background: linear-gradient(135deg, #FF0000, #B87333);
+      border-color: transparent;
+    }
+    body.kiosk-page #kiosk-list-view h2 { margin: 0 0 0.6rem; }
     body.kiosk-page .kiosk-opening {
       position: absolute;
       inset: 7px;
@@ -225,8 +237,8 @@
   <main class="wrap" id="app">
     <section class="panel kiosk-card"><h1>Office kiosk</h1><p class="muted">Loading…</p></section>
   </main>
-  <script src="/admin/config.js?v=20261128ai"></script>
-  <script src="/kiosk/kiosk.js?v=20261128ai"></script>
+  <script src="/admin/config.js?v=20261128aj"></script>
+  <script src="/kiosk/kiosk.js?v=20261128aj"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/kiosk/sw.js", { scope: "/kiosk/" }).catch(function () {});

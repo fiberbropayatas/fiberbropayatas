@@ -255,7 +255,50 @@
     }
     if (!help) return;
     help.innerHTML = "<h2>" + esc(title) + "</h2><p>" + esc(body) + "</p><button type=\"button\" class=\"btn\" id=\"kiosk-cam-retry\">" + esc(label) + "</button>";
-    document.getElementById("kiosk-cam-retry").onclick = function () { beginCamera(true); };
+    document.getElementById("kiosk-cam-retry").onclick = function () {
+      if (kind === "play") retryPreview();
+      else beginCamera(true);
+    };
+  }
+
+  function trackLive(stream) {
+    if (!stream || !stream.getVideoTracks) return false;
+    return stream.getVideoTracks().some(function (track) { return track.readyState === "live"; });
+  }
+
+  function prepareVideo(video) {
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.autoplay = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+  }
+
+  function nudgePlay(video) {
+    try {
+      var play = video.play();
+      if (play && play.catch) play.catch(function () {});
+    } catch (err) {}
+  }
+
+  function retryPreview() {
+    var video = document.getElementById("cam");
+    var stream = liveStream || (video && video.srcObject);
+    if (!video || !stream || !trackLive(stream)) {
+      beginCamera(true);
+      return;
+    }
+    if (video.srcObject !== stream) video.srcObject = stream;
+    prepareVideo(video);
+    var play;
+    try { play = video.play(); } catch (err) { beginCamera(true); return; }
+    function after() {
+      if (video.videoWidth > 0) markPreviewReady();
+      else beginCamera(true);
+    }
+    if (play && play.then) play.then(function () { setTimeout(after, 400); }).catch(function () { beginCamera(true); });
+    else setTimeout(after, 400);
   }
 
   function showOpening() {
@@ -276,49 +319,61 @@
     }
   }
 
+  var previewGen = 0;
   function bindPreview(stream) {
     var video = document.getElementById("cam");
     if (!video || !stream) return;
+    previewGen += 1;
+    var gen = previewGen;
+    prepareVideo(video);
     if (video.srcObject !== stream) video.srcObject = stream;
-    var finished = false;
-    function ok() {
-      if (finished) return;
-      if (video.videoWidth <= 0 && video.readyState < 2) return;
-      finished = true;
-      markPreviewReady();
+    var started = Date.now();
+    var failed = false;
+    function reveal() {
+      if (gen !== previewGen) return true;
+      if (video.videoWidth > 0) {
+        markPreviewReady();
+        return true;
+      }
+      return false;
     }
-    var timer = setTimeout(function () {
-      if (finished) return;
-      if (!video.paused && video.videoWidth > 0) {
-        ok();
+    function onMedia() {
+      if (reveal()) return;
+      if (trackLive(stream)) nudgePlay(video);
+    }
+    ["loadedmetadata", "loadeddata", "canplay", "playing"].forEach(function (name) {
+      video.addEventListener(name, onMedia);
+    });
+    nudgePlay(video);
+    var timer = setInterval(function () {
+      if (gen !== previewGen || reveal()) {
+        clearInterval(timer);
         return;
       }
-      finished = true;
-      showCameraHelp("play");
-    }, 2000);
-    video.addEventListener("playing", function () {
-      clearTimeout(timer);
-      ok();
-    });
-    video.addEventListener("loadedmetadata", function () {
-      if (video.videoWidth > 0) {
-        clearTimeout(timer);
-        ok();
+      var live = trackLive(stream);
+      if (live && Date.now() - started < 8000) {
+        nudgePlay(video);
+        return;
       }
-    });
-    var play = video.play();
-    if (play && play.then) {
-      play.then(function () {
-        clearTimeout(timer);
-        ok();
-      }).catch(function () {
-        clearTimeout(timer);
-        if (!finished) {
-          finished = true;
+      if (Date.now() - started < 8000) return;
+      if (video.videoWidth > 0) {
+        clearInterval(timer);
+        markPreviewReady();
+        return;
+      }
+      if (!live) {
+        clearInterval(timer);
+        if (!failed) {
+          failed = true;
           showCameraHelp("play");
         }
-      });
-    }
+        return;
+      }
+      if (!failed) {
+        failed = true;
+        showCameraHelp("play");
+      }
+    }, 500);
   }
 
   function reportCameraError(error) {
@@ -617,7 +672,7 @@
   function openCamera() {
     if (!token()) return askToken();
     app.innerHTML = "<section class=\"panel kiosk-card\"><h1>Punch</h1><p class=\"muted\" id=\"kiosk-status\">Opening camera…</p>" +
-      "<div class=\"kiosk-switch\"><button type=\"button\" class=\"btn\" id=\"kiosk-login\">Log in</button>" +
+      "<div class=\"kiosk-switch\"><button type=\"button\" class=\"btn secondary kiosk-switch-on\" id=\"kiosk-login\">Log in</button>" +
       "<button type=\"button\" class=\"btn secondary\" id=\"kiosk-list\">List today</button></div>" +
       "<div id=\"kiosk-punch-view\">" +
       "<p id=\"kiosk-prompt\" class=\"kiosk-prompt\">Look at the camera</p>" +
@@ -626,9 +681,9 @@
       "<p id=\"kiosk-checks\" class=\"kiosk-checks\"></p></div>" +
       "<div class=\"actions kiosk-actions\"><button type=\"button\" class=\"btn\" id=\"punch\">Match and punch</button></div>" +
       "<p id=\"kiosk-msg\" class=\"kiosk-msg\"></p></div>" +
-      "<div id=\"kiosk-list-view\" hidden><div id=\"kiosk-list-body\"><p class=\"muted\">Loading…</p></div>" +
+      "<div id=\"kiosk-list-view\" hidden><h2>Today's punches</h2><div id=\"kiosk-list-body\"><p class=\"muted\">Loading…</p></div>" +
       "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"kiosk-list-close\">Close</button></div></div>" +
-      "<p class=\"kiosk-ver\" id=\"kiosk-ver\">20261128ai</p></section>";
+      "<p class=\"kiosk-ver\" id=\"kiosk-ver\">20261128aj</p></section>";
     var video = document.getElementById("cam");
     var mark = document.getElementById("kiosk-ver");
     var hold = null;
@@ -665,15 +720,27 @@
     }
     mark.addEventListener("contextmenu", function (event) { event.preventDefault(); });
     mark.addEventListener("click", function (event) { event.preventDefault(); });
+    function setSwitch(which) {
+      var login = document.getElementById("kiosk-login");
+      var list = document.getElementById("kiosk-list");
+      if (login) login.className = "btn secondary" + (which === "login" ? " kiosk-switch-on" : "");
+      if (list) list.className = "btn secondary" + (which === "list" ? " kiosk-switch-on" : "");
+    }
     function showPunchView() {
-      document.getElementById("kiosk-punch-view").hidden = false;
-      document.getElementById("kiosk-list-view").hidden = true;
+      setSwitch("login");
+      var punch = document.getElementById("kiosk-punch-view");
+      var list = document.getElementById("kiosk-list-view");
+      if (punch) punch.hidden = false;
+      if (list) list.hidden = true;
       if (liveStream) bindPreview(liveStream);
       else beginCamera(false);
     }
     function showToday() {
-      document.getElementById("kiosk-punch-view").hidden = true;
-      document.getElementById("kiosk-list-view").hidden = false;
+      setSwitch("list");
+      var punch = document.getElementById("kiosk-punch-view");
+      var list = document.getElementById("kiosk-list-view");
+      if (punch) punch.hidden = true;
+      if (list) list.hidden = false;
       var body = document.getElementById("kiosk-list-body");
       body.innerHTML = "<p class=\"muted\">Loading…</p>";
       if (!db) {
