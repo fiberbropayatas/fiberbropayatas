@@ -298,14 +298,45 @@
       "<div class=\"kiosk-stage\"><video id=\"cam\" autoplay playsinline muted width=\"320\"></video></div>" +
       "<div class=\"kiosk-meta\"><p id=\"kiosk-count\" class=\"kiosk-count\"></p>" +
       "<p id=\"kiosk-checks\" class=\"kiosk-checks\"></p></div>" +
-      "<div class=\"actions kiosk-actions\"><button type=\"button\" class=\"btn\" id=\"punch\">Match and punch</button>" +
-      "<button type=\"button\" class=\"btn secondary\" id=\"forget\">Forget this phone</button></div>" +
-      "<p id=\"kiosk-msg\" class=\"kiosk-msg\"></p></section>";
+      "<div class=\"actions kiosk-actions\"><button type=\"button\" class=\"btn\" id=\"punch\">Match and punch</button></div>" +
+      "<p id=\"kiosk-msg\" class=\"kiosk-msg\"></p>" +
+      "<p class=\"kiosk-ver\" id=\"kiosk-ver\">20261128ae</p></section>";
     var video = document.getElementById("cam");
-    document.getElementById("forget").onclick = function () {
+    var mark = document.getElementById("kiosk-ver");
+    var hold = null;
+    function forgetPhone() {
       localStorage.removeItem(TOKEN_KEY);
       askToken();
-    };
+    }
+    function startHold(event) {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      if (hold) return;
+      if (event.cancelable) event.preventDefault();
+      hold = setTimeout(function () {
+        hold = null;
+        forgetPhone();
+      }, 3000);
+    }
+    function endHold() {
+      if (!hold) return;
+      clearTimeout(hold);
+      hold = null;
+    }
+    if (window.PointerEvent) {
+      mark.addEventListener("pointerdown", startHold);
+      mark.addEventListener("pointerup", endHold);
+      mark.addEventListener("pointercancel", endHold);
+      mark.addEventListener("pointerleave", endHold);
+    } else {
+      mark.addEventListener("touchstart", startHold, { passive: false });
+      mark.addEventListener("touchend", endHold);
+      mark.addEventListener("touchcancel", endHold);
+      mark.addEventListener("mousedown", startHold);
+      mark.addEventListener("mouseup", endHold);
+      mark.addEventListener("mouseleave", endHold);
+    }
+    mark.addEventListener("contextmenu", function (event) { event.preventDefault(); });
+    mark.addEventListener("click", function (event) { event.preventDefault(); });
     var streamPromise;
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
