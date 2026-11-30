@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="manifest" href="/kiosk/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
-  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128ae" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="/admin/admin.css?v=20261128ae">
+  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128aj" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="/admin/admin.css?v=20261128aj">
   <style>
     body.kiosk-page { min-height: 100vh; min-height: 100dvh; }
     body.kiosk-page .wrap {
@@ -58,12 +58,76 @@
       border: 1px solid rgba(255, 255, 255, 0.2);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
     }
+    body.kiosk-page .kiosk-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.45rem;
+      margin: 0 0 0.7rem;
+    }
+    body.kiosk-page .kiosk-switch .btn,
+    body.kiosk-page .kiosk-switch .btn.secondary {
+      min-height: 44px;
+      padding: 0.45rem 0.55rem;
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      box-shadow: none;
+    }
+    body.kiosk-page .kiosk-switch .btn.kiosk-switch-on {
+      color: #fff;
+      background: linear-gradient(135deg, #FF0000, #B87333);
+      border-color: transparent;
+    }
+    body.kiosk-page #kiosk-list-view h2 { margin: 0 0 0.6rem; }
+    body.kiosk-page .kiosk-opening {
+      position: absolute;
+      inset: 7px;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 16px;
+      background: #140c10;
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+    body.kiosk-page .kiosk-today { display: flex; flex-direction: column; max-height: 52vh; overflow: auto; }
+    body.kiosk-page .kiosk-today-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.6rem;
+      padding: 0.45rem 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    body.kiosk-page .kiosk-today-name { font-weight: 700; }
+    body.kiosk-page .kiosk-today-status { text-align: right; color: rgba(255, 255, 255, 0.78); font-size: 0.92rem; }
     body.kiosk-page .kiosk-stage {
+      position: relative;
       border-radius: 22px;
       padding: 7px;
       background: linear-gradient(145deg, #ff2a2a, #b87333);
       box-shadow: 0 14px 32px rgba(180, 24, 16, 0.28);
     }
+    body.kiosk-page .kiosk-cam-help {
+      position: absolute;
+      inset: 7px;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.75rem;
+      padding: 1rem;
+      text-align: center;
+      border-radius: 16px;
+      background: rgba(12, 6, 8, 0.94);
+      color: #fff;
+    }
+    body.kiosk-page .kiosk-cam-help h2 { margin: 0; font-size: 1.55rem; font-weight: 800; line-height: 1.15; }
+    body.kiosk-page .kiosk-cam-help p { margin: 0; font-size: 1.05rem; line-height: 1.35; color: #fff; }
+    body.kiosk-page .kiosk-cam-help .btn { width: 100%; min-height: 52px; font-size: 1.05rem; font-weight: 800; }
     body.kiosk-page #cam {
       display: block;
       width: 100%;
@@ -133,6 +197,28 @@
     }
     body.kiosk-page .field input { min-height: 48px; border-radius: 12px; font-size: 1rem; }
     body.kiosk-page .kiosk-card > p { color: rgba(255, 255, 255, 0.78); }
+    .kiosk-done {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      background: rgba(8, 4, 6, 0.86);
+    }
+    .kiosk-done-card {
+      width: min(440px, 100%);
+      text-align: center;
+      padding: 1.7rem 1.15rem 1.5rem;
+      border-radius: 28px;
+      color: #fff;
+      background: linear-gradient(155deg, #ff1a1a, #b87333);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    }
+    .kiosk-done-title { margin: 0 0 0.55rem; font-size: 1.35rem; font-weight: 800; letter-spacing: 0.02em; }
+    .kiosk-done-name { margin: 0 0 0.4rem; font-size: clamp(2.1rem, 9vw, 3rem); font-weight: 800; line-height: 1.05; }
+    .kiosk-done-type { margin: 0; font-size: 1.7rem; font-weight: 700; }
     body.kiosk-page .kiosk-card > p.kiosk-ver {
       margin: 0.9rem 0 0;
       text-align: center;
@@ -151,8 +237,8 @@
   <main class="wrap" id="app">
     <section class="panel kiosk-card"><h1>Office kiosk</h1><p class="muted">Loading…</p></section>
   </main>
-  <script src="/admin/config.js?v=20261128ae"></script>
-  <script src="/kiosk/kiosk.js?v=20261128ae"></script>
+  <script src="/admin/config.js?v=20261128aj"></script>
+  <script src="/kiosk/kiosk.js?v=20261128aj"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/kiosk/sw.js", { scope: "/kiosk/" }).catch(function () {});
