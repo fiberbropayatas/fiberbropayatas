@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="manifest" href="/kiosk/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
-  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128af" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="/admin/admin.css?v=20261128af">
+  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128ag" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="/admin/admin.css?v=20261128ag">
   <style>
     body.kiosk-page { min-height: 100vh; min-height: 100dvh; }
     body.kiosk-page .wrap {
@@ -59,11 +59,29 @@
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
     }
     body.kiosk-page .kiosk-stage {
+      position: relative;
       border-radius: 22px;
       padding: 7px;
       background: linear-gradient(145deg, #ff2a2a, #b87333);
       box-shadow: 0 14px 32px rgba(180, 24, 16, 0.28);
     }
+    body.kiosk-page .kiosk-cam-help {
+      position: absolute;
+      inset: 7px;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.75rem;
+      padding: 1rem;
+      text-align: center;
+      border-radius: 16px;
+      background: rgba(12, 6, 8, 0.94);
+      color: #fff;
+    }
+    body.kiosk-page .kiosk-cam-help h2 { margin: 0; font-size: 1.55rem; font-weight: 800; line-height: 1.15; }
+    body.kiosk-page .kiosk-cam-help p { margin: 0; font-size: 1.05rem; line-height: 1.35; color: #fff; }
+    body.kiosk-page .kiosk-cam-help .btn { width: 100%; min-height: 52px; font-size: 1.05rem; font-weight: 800; }
     body.kiosk-page #cam {
       display: block;
       width: 100%;
@@ -173,8 +191,8 @@
   <main class="wrap" id="app">
     <section class="panel kiosk-card"><h1>Office kiosk</h1><p class="muted">Loading…</p></section>
   </main>
-  <script src="/admin/config.js?v=20261128af"></script>
-  <script src="/kiosk/kiosk.js?v=20261128af"></script>
+  <script src="/admin/config.js?v=20261128ag"></script>
+  <script src="/kiosk/kiosk.js?v=20261128ag"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/kiosk/sw.js", { scope: "/kiosk/" }).catch(function () {});
