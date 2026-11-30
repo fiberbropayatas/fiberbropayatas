@@ -4415,8 +4415,10 @@
       }
       var dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
       var body = rows.map(function (row) {
-        var rest = dayNames[Number(row.rest_day)] || "";
-        return "<tr class=\"emp-row\" data-emp=\"" + esc(row.id) + "\"><td>" + esc(row.name) + "</td><td>" + esc(row.position || "") + "</td><td>" + esc(row.rate_type) + "</td><td>" + esc(money(row.monthly_rate)) + "</td><td>" + esc(String(row.shift_start).slice(0, 5)) + "–" + esc(String(row.shift_end).slice(0, 5)) + "</td><td>" + esc(rest) + "</td><td>" + (row.active ? "Yes" : "No") + "</td><td data-label=\"Face\">" + faceCell(row) + "</td></tr>";
+        var flexi = isFlexiSchedule(row);
+        var rest = flexi ? "Flexi Schedule" : (row.rest_day == null || row.rest_day === "" ? "—" : (dayNames[Number(row.rest_day)] || "—"));
+        var shift = flexi ? "Flexi Schedule" : (row.shift_start || row.shift_end ? String(row.shift_start || "").slice(0, 5) + "–" + String(row.shift_end || "").slice(0, 5) : "—");
+        return "<tr class=\"emp-row\" data-emp=\"" + esc(row.id) + "\"><td>" + esc(row.name) + "</td><td>" + esc(row.position || "") + "</td><td>" + esc(row.rate_type) + "</td><td>" + esc(money(row.monthly_rate)) + "</td><td>" + esc(shift) + "</td><td>" + esc(rest) + "</td><td>" + (row.active ? "Yes" : "No") + "</td><td data-label=\"Face\">" + faceCell(row) + "</td></tr>";
       }).join("");
       shell("<section class=\"panel\"><h1>Employees</h1><p class=\"muted\">Daily rate is monthly ÷ 26. Shift default is 9:00–18:00. Rest day 0 is Sunday. Click a row to edit. Enroll the face on this page, then the office phone uses <a href=\"/kiosk/\">/kiosk/</a>. Older enrollments may show Enrolled without a photo until Save face is done again.</p>" +
         "<p id=\"emp-editing\" class=\"muted\"></p>" +
@@ -4428,7 +4430,7 @@
         "<div class=\"field\"><label>Monthly rate</label><input id=\"emp-monthly\" type=\"number\" min=\"0\" step=\"0.01\" required></div>" +
         "<div class=\"field\"><label>Shift start</label><input id=\"emp-start\" type=\"time\" value=\"09:00\"></div>" +
         "<div class=\"field\"><label>Shift end</label><input id=\"emp-end\" type=\"time\" value=\"18:00\"></div>" +
-        "<div class=\"field\"><label>Rest day</label><select id=\"emp-rest\"><option value=\"0\">Sunday</option><option value=\"1\">Monday</option><option value=\"2\">Tuesday</option><option value=\"3\">Wednesday</option><option value=\"4\">Thursday</option><option value=\"5\">Friday</option><option value=\"6\">Saturday</option></select></div>" +
+        "<div class=\"field\"><label>Rest day</label><select id=\"emp-rest\"><option value=\"\">Flexi / none</option><option value=\"0\">Sunday</option><option value=\"1\">Monday</option><option value=\"2\">Tuesday</option><option value=\"3\">Wednesday</option><option value=\"4\">Thursday</option><option value=\"5\">Friday</option><option value=\"6\">Saturday</option></select></div>" +
         "<div class=\"field\"><label>Staff link</label><select id=\"emp-staff\"><option value=\"\">None</option>" + staff.map(function (row) {
           return "<option value=\"" + row.id + "\">" + esc(row.name) + " · " + esc(row.role) + "</option>";
         }).join("") + "</select></div>" +
@@ -4467,9 +4469,9 @@
           document.getElementById("emp-position").value = row.position || "";
           document.getElementById("emp-rate").value = row.rate_type || "regular";
           document.getElementById("emp-monthly").value = row.monthly_rate == null ? "" : row.monthly_rate;
-          document.getElementById("emp-start").value = String(row.shift_start || "09:00").slice(0, 5);
-          document.getElementById("emp-end").value = String(row.shift_end || "18:00").slice(0, 5);
-          document.getElementById("emp-rest").value = String(row.rest_day == null ? 0 : row.rest_day);
+          document.getElementById("emp-start").value = row.shift_start ? String(row.shift_start).slice(0, 5) : "";
+          document.getElementById("emp-end").value = row.shift_end ? String(row.shift_end).slice(0, 5) : "";
+          document.getElementById("emp-rest").value = row.rest_day == null || row.rest_day === "" ? "" : String(row.rest_day);
           document.getElementById("emp-staff").value = row.staff_id || "";
           document.getElementById("emp-active").checked = row.active !== false;
           document.getElementById("emp-editing").textContent = "Editing " + (row.name || "");
@@ -4478,15 +4480,18 @@
       });
       document.getElementById("emp-form").onsubmit = function (event) {
         event.preventDefault();
+        var shiftStart = document.getElementById("emp-start").value;
+        var shiftEnd = document.getElementById("emp-end").value;
+        var restValue = document.getElementById("emp-rest").value;
         db.rpc("save_employee", {
           p_id: document.getElementById("emp-id").value || null,
           p_name: document.getElementById("emp-name").value.trim(),
           p_position: document.getElementById("emp-position").value.trim(),
           p_rate_type: document.getElementById("emp-rate").value,
           p_monthly: Number(document.getElementById("emp-monthly").value),
-          p_shift_start: document.getElementById("emp-start").value,
-          p_shift_end: document.getElementById("emp-end").value,
-          p_rest: Number(document.getElementById("emp-rest").value),
+          p_shift_start: shiftStart || null,
+          p_shift_end: shiftEnd || null,
+          p_rest: restValue === "" ? null : Number(restValue),
           p_staff: document.getElementById("emp-staff").value || null,
           p_active: document.getElementById("emp-active").checked
         }).then(function (result) {
@@ -4586,6 +4591,12 @@
     });
   }
 
+  function isFlexiSchedule(row) {
+    return !!row && (row.rest_day == null || row.rest_day === "") && (row.shift_start == null || row.shift_start === "") && (row.shift_end == null || row.shift_end === "");
+  }
+  function isRestDay(row, weekday) {
+    return !!row && row.rest_day != null && row.rest_day !== "" && Number(row.rest_day) === weekday;
+  }
   function manilaWeekday(iso) {
     var date = iso ? new Date(iso + "T12:00:00+08:00") : new Date();
     var name = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "short" }).format(date);
@@ -4639,11 +4650,17 @@
       });
       return map;
     }
+    function shiftLabel(row) {
+      if (isFlexiSchedule(row)) return "Flexi Schedule";
+      if (!row.shift_start && !row.shift_end) return "—";
+      return (hhmm(row.shift_start) || "—") + "–" + (hhmm(row.shift_end) || "—");
+    }
     function dayStatus(row, list) {
-      var off = Number(row.rest_day) === manilaWeekday(state.date);
+      var off = isRestDay(row, manilaWeekday(state.date));
       var rows = sortedPunches(list);
       var last = rows[rows.length - 1] || null;
       if (off) return { tone: "unassigned", label: "Day off", off: true, last: last, rows: rows };
+      if (!last && isFlexiSchedule(row)) return { tone: "assigned", label: "Flexi Schedule", off: false, last: null, rows: rows };
       if (!last) return { tone: "absent", label: "No Clock In Yet", off: false, last: null, rows: rows };
       if (last.punch_type === "clock_out") return { tone: "resolved", label: "Out", off: false, last: last, rows: rows };
       if (last.punch_type === "clock_in" || last.punch_type === "lunch_in" || last.punch_type === "lunch_out") {
@@ -4673,8 +4690,8 @@
       var active = state.people.filter(function (row) { return row.active !== false; });
       return {
         weekday: weekday,
-        expected: active.filter(function (row) { return Number(row.rest_day) !== weekday; }),
-        off: active.filter(function (row) { return Number(row.rest_day) === weekday; })
+        expected: active.filter(function (row) { return !isRestDay(row, weekday); }),
+        off: active.filter(function (row) { return isRestDay(row, weekday); })
       };
     }
     function visible(list) {
@@ -4691,7 +4708,7 @@
         "<span class=\"muted\">" + esc(row.position || "—") + "</span>" +
         faceHtml(row) +
         toneChip(status.tone, status.label) +
-        "<span class=\"muted\">" + esc(hhmm(row.shift_start) + "–" + hhmm(row.shift_end)) + "</span>" +
+        "<span class=\"muted\">" + esc(shiftLabel(row)) + "</span>" +
         (when ? "<span class=\"muted\">" + esc(when) + "</span>" : "") +
         "</button>";
     }
@@ -4788,10 +4805,10 @@
         "<dl class=\"dtr-facts\">" +
         "<div><dt>Date</dt><dd>" + esc(longDate(state.date)) + "</dd></div>" +
         "<div><dt>Position</dt><dd>" + esc(row.position || "—") + "</dd></div>" +
-        "<div><dt>Rest day</dt><dd>" + esc(dayNames[Number(row.rest_day)] || "—") + "</dd></div>" +
-        "<div><dt>Shift</dt><dd>" + esc(hhmm(row.shift_start) + "–" + hhmm(row.shift_end)) + "</dd></div>" +
-        "<div><dt>Shift start</dt><dd>" + esc(hhmm(row.shift_start) || "—") + "</dd></div>" +
-        "<div><dt>Shift end</dt><dd>" + esc(hhmm(row.shift_end) || "—") + "</dd></div>" +
+        "<div><dt>Rest day</dt><dd>" + esc(isFlexiSchedule(row) ? "Flexi Schedule" : (row.rest_day == null || row.rest_day === "" ? "—" : (dayNames[Number(row.rest_day)] || "—"))) + "</dd></div>" +
+        "<div><dt>Shift</dt><dd>" + esc(shiftLabel(row)) + "</dd></div>" +
+        "<div><dt>Shift start</dt><dd>" + esc(row.shift_start ? hhmm(row.shift_start) : "—") + "</dd></div>" +
+        "<div><dt>Shift end</dt><dd>" + esc(row.shift_end ? hhmm(row.shift_end) : "—") + "</dd></div>" +
         "<div><dt>Today status</dt><dd>" + toneChip(status.tone, status.label) + "</dd></div>" +
         "<div><dt>Clock in</dt><dd>" + esc(clockIn ? clock(clockIn.punched_at) : "No Clock In Yet") + "</dd></div>" +
         "<div><dt>Work status</dt><dd>" + toneChip(status.tone, status.label) + "</dd></div>" +
