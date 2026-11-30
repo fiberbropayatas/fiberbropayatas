@@ -26,8 +26,8 @@
 
   function cameraMessage(error) {
     var name = error && error.name;
-    if (name === "NotAllowedError" || name === "PermissionDeniedError") return "Payagan ang camera sa browser settings";
-    if (name === "NotFoundError" || name === "DevicesNotFoundError") return "Walang camera na nakita";
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") return "Allow the camera in the browser settings";
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") return "No camera found";
     return text(error);
   }
 
@@ -134,7 +134,7 @@
         if (done) return;
         done = true;
         if (video.videoWidth > 0) resolve();
-        else reject(new Error("Hindi pa handa ang camera. Subukan ulit."));
+        else reject(new Error("The camera is not ready yet. Try again."));
       }, 2500);
     });
   }
@@ -152,14 +152,14 @@
     var checks = document.getElementById("kiosk-checks");
     if (!prompt) return;
     prompt.hidden = false;
-    var labels = { left: "Lumingon sa KALIWA", right: "Lumingon sa KANAN", nod: "Tumango" };
-    if (!state.blinkDone) prompt.textContent = "Kumurap ka";
+    var labels = { left: "Turn LEFT", right: "Turn RIGHT", nod: "Nod" };
+    if (!state.blinkDone) prompt.textContent = "Blink";
     else if (!state.moveDone) prompt.textContent = labels[state.move];
-    else prompt.textContent = "Ayos na";
+    else prompt.textContent = "Done";
     prompt.hidden = false;
     var left = Math.max(0, Math.ceil((LIMIT_MS - (Date.now() - state.started)) / 1000));
     if (count) count.textContent = left + "s";
-    if (checks) checks.textContent = (state.blinkDone ? "✓ Kurap" : "○ Kurap") + "   " + (state.moveDone ? "✓ Ulo" : "○ Ulo");
+    if (checks) checks.textContent = (state.blinkDone ? "✓ Blink" : "○ Blink") + "   " + (state.moveDone ? "✓ Head" : "○ Head");
   }
 
   function runLiveness(video, api, roster) {
@@ -201,9 +201,9 @@
         if (stopped) return;
         if (Date.now() - state.started > LIMIT_MS) {
           var missing = [];
-          if (!state.blinkDone) missing.push("Kurap");
-          if (!state.moveDone) missing.push("Ulo");
-          var failText = "Kulang pa: " + (missing.join(" at ") || "liveness") + ". Subukan ulit.";
+          if (!state.blinkDone) missing.push("Blink");
+          if (!state.moveDone) missing.push("Head");
+          var failText = "Still missing: " + (missing.join(" and ") || "liveness") + ". Try again.";
           promptFail(failText);
           finish(new Error(failText));
           return;
@@ -216,11 +216,11 @@
           if (stopped) return;
           if (!faces || faces.length !== 1) {
             if (faces && faces.length > 1) {
-              finish(new Error("Isang mukha lang ang puwede."));
+              finish(new Error("Only one face is allowed."));
               return;
             }
             if (Date.now() - state.lastSeen > LOST_MS) {
-              finish(new Error("Nawala ang mukha. Subukan ulit."));
+              finish(new Error("Face lost. Try again."));
               return;
             }
             setTimeout(step, TICK_MS);
@@ -252,7 +252,7 @@
               state.identity = face.descriptor;
               state.person = match.person;
             } else if (api.euclideanDistance(state.identity, face.descriptor) >= MATCH_MAX || match.person.id !== state.person.id) {
-              finish(new Error("Ibang mukha ang nakita. Subukan ulit."));
+              finish(new Error("A different face was detected. Try again."));
               return;
             }
           }
@@ -294,7 +294,7 @@
   function openCamera() {
     if (!token()) return askToken();
     app.innerHTML = "<section class=\"panel\"><h1>Punch</h1><p class=\"muted\" id=\"kiosk-status\">Opening camera…</p>" +
-      "<p id=\"kiosk-prompt\" class=\"kiosk-prompt\">Tumingin sa camera</p>" +
+      "<p id=\"kiosk-prompt\" class=\"kiosk-prompt\">Look at the camera</p>" +
       "<video id=\"cam\" autoplay playsinline muted width=\"320\"></video>" +
       "<p id=\"kiosk-count\" class=\"kiosk-count\"></p>" +
       "<p id=\"kiosk-checks\" class=\"kiosk-checks\"></p>" +
@@ -309,7 +309,7 @@
     var streamPromise;
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error("Walang camera na nakita");
+        throw new Error("No camera found");
       }
       streamPromise = navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
     } catch (error) {
@@ -322,7 +322,7 @@
       return ready ? null : loadModels();
     }).then(function () {
       ready = true;
-      document.getElementById("kiosk-status").textContent = "Tumingin sa camera, tapos punch.";
+      document.getElementById("kiosk-status").textContent = "Look at the camera, then punch.";
     }).catch(function (error) {
       document.getElementById("kiosk-status").textContent = cameraMessage(error);
     });

@@ -95,7 +95,7 @@
     ]).then(function (parts) {
       var result = parts[0];
       if (result.error) {
-        app.innerHTML = "<section class=\"panel\"><h1>Hindi pa tech account</h1><p>" + esc(text(result.error)) + "</p><p class=\"muted\">Ask an admin to add this Gmail under Staff with role tech.</p><button type=\"button\" class=\"btn secondary\" id=\"out\">Sign out</button></section>";
+        app.innerHTML = "<section class=\"panel\"><h1>Not a technician account yet</h1><p>" + esc(text(result.error)) + "</p><p class=\"muted\">Ask an admin to add this Gmail under Staff with role tech.</p><button type=\"button\" class=\"btn secondary\" id=\"out\">Sign out</button></section>";
         document.getElementById("out").onclick = function () { db.auth.signOut(); };
         return;
       }
@@ -179,7 +179,7 @@
     var html = "";
     if (tab === "mine") {
       var mine = rows.filter(function (row) { return isMine(row, work.staffId) && isOpen(row); });
-      html = mine.map(function (row) { return card(row, false); }).join("") || "<p class=\"muted\">Walang ticket sayo.</p>";
+      html = mine.map(function (row) { return card(row, false); }).join("") || "<p class=\"muted\">No ticket assigned to you.</p>";
     } else if (tab === "pending") {
       var pending = rows.filter(function (row) { return isOpen(row) && !row.assigned_to; });
       html = TYPES.map(function (type) {
@@ -196,7 +196,7 @@
         return row.status === "Closed - Resolved" && String(row.resolved_at || "").slice(0, 10) === day;
       }).length;
       html = "<p class=\"muted\">Team resolved today: " + esc(team) + ". Yours are below. Tickets you cannot see are not included.</p>" +
-        (mineDone.map(function (row) { return card(row, false); }).join("") || "<p class=\"muted\">Wala kang resolved today.</p>");
+        (mineDone.map(function (row) { return card(row, false); }).join("") || "<p class=\"muted\">You have no tickets resolved today.</p>");
     } else {
       var openRows = rows.filter(isOpen);
       html = "<p class=\"muted\">Open tickets you can see, grouped by type.</p>" + TYPES.map(function (type) {
@@ -272,12 +272,12 @@
         var on = (row.helpers || []).some(function (helper) { return helper.id === item.id; });
         return "<option value=\"" + esc(item.id) + "\"" + (on ? " selected" : "") + ">" + esc(item.name || item.id) + "</option>";
       }).join("") + "</select><button class=\"btn secondary\" type=\"submit\">Save helpers</button></form></section>") +
-      (install ? "<section class=\"panel\"><h2>Installation tapos</h2><form id=\"done-form\" class=\"grid\">" +
+      (install ? "<section class=\"panel\"><h2>Installation complete</h2><form id=\"done-form\" class=\"grid\">" +
         "<div class=\"field\"><label>LP</label><input data-k=\"lp\" value=\"" + esc(row.lp || "") + "\"></div>" +
         "<div class=\"field\"><label>NAP</label><input data-k=\"nap\" value=\"" + esc(row.nap || "") + "\"></div>" +
         "<div class=\"field\"><label>Port</label><input data-k=\"port\" value=\"" + esc(row.port || "") + "\"></div>" +
         "<div class=\"field\"><label>Modem serial</label><input data-k=\"serial\"></div>" +
-        "<div class=\"field\"><label>Bayad</label><select data-k=\"method\"><option value=\"cash\">Cash</option><option value=\"gcash\">GCash</option></select></div>" +
+        "<div class=\"field\"><label>Payment</label><select data-k=\"method\"><option value=\"cash\">Cash</option><option value=\"gcash\">GCash</option></select></div>" +
         "<div class=\"field\"><label>Amount</label><input data-k=\"amount\" type=\"number\" min=\"0\" step=\"0.01\"></div>" +
         "<div class=\"field\"><label>GCash ref</label><input data-k=\"ref\"></div>" +
         "<button class=\"btn\" type=\"submit\">Mark installed</button></form></section>" : "") +

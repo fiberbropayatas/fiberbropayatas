@@ -52,34 +52,34 @@
     var account = accountInput.value.trim();
     var pin = pinInput.value.trim();
     if (!account || !pin) {
-      showStatus("error", "Kailangan ang account number at PIN.");
+      showStatus("error", "Account number and PIN are required.");
       return;
     }
     if (!/^[0-9]{4,8}$/.test(pin)) {
-      showStatus("error", "Ang PIN ay numero lang, 4 hanggang 8 digits.");
+      showStatus("error", "The PIN must be numbers only, 4 to 8 digits.");
       return;
     }
     button.disabled = true;
-    button.textContent = "Nagla-login…";
+    button.textContent = "Logging in…";
     getClient().then(function (client) {
-      if (!client) throw new Error("Hindi pa naka-connect ang login page.");
+      if (!client) throw new Error("The login page is not connected yet.");
       return client.rpc("portal_login", { account: account, pin: pin });
     }).then(function (result) {
       if (result.error) {
         var message = result.error.message || "";
-        if (message.indexOf("Hindi magawang mag-login") === -1) {
-          message = "Hindi magawang mag-login. Pakitingnan ang account number at PIN.";
+        if (!message || message.indexOf("Hindi magawang mag-login") !== -1) {
+          message = "Could not log in. Check the account number and PIN.";
         }
         throw new Error(message);
       }
       var body = result.data;
       if (!body || body.ok !== true || !body.token) {
-        throw new Error("Hindi magawang mag-login. Pakitingnan ang account number at PIN.");
+        throw new Error("Could not log in. Check the account number and PIN.");
       }
       localStorage.setItem(TOKEN_KEY, body.token);
       location.assign("/portal/");
     }).catch(function (err) {
-      showStatus("error", err.message || "Hindi makakonekta ngayon. Subukan muli.");
+      showStatus("error", err.message || "Cannot connect right now. Try again.");
       button.disabled = false;
       button.textContent = "Log in";
     });

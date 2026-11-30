@@ -250,6 +250,14 @@
     });
   }
 
+  function categoryLabel(value) {
+    var labels = {
+      "Walang internet": "No internet",
+      "Mabagal ang connection": "Slow connection",
+      "Iba pa": "Something else"
+    };
+    return labels[value] || value || "";
+  }
   function toneChip(kind, label) {
     return "<span class=\"tone-chip tone-" + kind + "\">" + esc(label) + "</span>";
   }
@@ -273,12 +281,16 @@
     var bal = row.total_balance;
     var hasBal = bal != null && bal !== "" && !isNaN(Number(bal));
     if (cleared || (hasBal && Number(bal) <= 0)) return ["paid", "No balance"];
-    if ((row.balance_status && !cleared) || (hasBal && Number(bal) > 0)) return ["due", "May balance"];
+    if ((row.balance_status && !cleared) || (hasBal && Number(bal) > 0)) return ["due", "With balance"];
     return null;
   }
   function errText(error) {
     if (!error) return "Something went wrong.";
-    return error.message || error.details || "Something went wrong.";
+    var message = error.message || error.details || "Something went wrong.";
+    if (message.indexOf("Pumili ng uri") !== -1) return "Choose a problem type.";
+    if (message.indexOf("Ilagay ang detalye") !== -1) return "Enter the problem details.";
+    if (message.indexOf("Hindi magawang mag-login") !== -1) return "Could not log in. Check the account number and PIN.";
+    return message;
   }
 
   function loadLib() {
@@ -750,7 +762,7 @@
       tabs +
       "<div class=\"filters cust-filters\"><input id=\"q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.q) + "\">" +
       "<select id=\"area\">" + areaOptions + "</select></div>" +
-      toneLegend([["paid", "No balance"], ["due", "May balance"], ["disconnected", "Disconnected"]]) +
+      toneLegend([["paid", "No balance"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
       "<div class=\"table-card cust-table\"><table><thead><tr><th>Name</th><th>Account</th><th>Mobile</th><th>Area</th><th>Stage</th><th></th></tr></thead><tbody>" +
       (rows || "<tr><td colspan=\"6\">No customers in this view.</td></tr>") + "</tbody></table></div>"
     );
@@ -1044,13 +1056,13 @@
     var steps = [
       { title: "Validate", line: "Check if this inquiry is a real applicant, then tap Legit.", meta: stepWhen(customer.intake_validated_at, customer.intake_validated_by), block: "Mark the inquiry as legit first." },
       { title: "Assign investor", line: "Pick the investor who owns this account, then Save.", meta: investorName(customer.investor_id) || "", block: "Assign an investor first." },
-      { title: "Encode sa Mikrotik", line: "Copy the username and password into MikroTik, then tap Encoded na.", meta: stepWhen(customer.mikrotik_encoded_at, customer.mikrotik_encoded_by), block: "Encode in MikroTik first." },
+      { title: "Encode in MikroTik", line: "Copy the username and password into MikroTik, then tap Encoded.", meta: stepWhen(customer.mikrotik_encoded_at, customer.mikrotik_encoded_by), block: "Encode in MikroTik first." },
       { title: "Installation ticket", line: "Open an installation ticket. A technician will claim it.", meta: ticket.ticket_no ? (ticket.ticket_no + (ticket.created_at ? " · " + new Date(ticket.created_at).toLocaleString() : "")) : "", block: "Create the installation ticket first." },
       { title: "Tech installs", line: "Wait until a technician claims the ticket and saves the install info.", meta: stepWhen(customer.installation_date, customer.installed_by || tech.name), block: "Wait until the technician finishes the install." },
       { title: "Push to masterlist", line: "Review the install info, then put this customer on the masterlist.", meta: stepWhen(activeEvent.changed_at, activeEvent.changed_by), block: "Complete the steps above first." }
     ];
     if (step > 6) {
-      return "<section class=\"panel step-now\"><h2>On the masterlist</h2><p class=\"muted\">This customer is active. Wala nang next step.</p></section>";
+      return "<section class=\"panel step-now\"><h2>On the masterlist</h2><p class=\"muted\">This customer is active. There is no next step.</p></section>";
     }
     return "<ol class=\"step-list\">" + steps.map(function (item, index) {
       var n = index + 1;
@@ -1076,7 +1088,7 @@
         var user = customer.pppoe || "";
         body += "<p>Username <code id=\"pppoe-user\">" + esc(user) + "</code> <button type=\"button\" class=\"btn secondary\" id=\"copy-user\">Copy</button></p>" +
           "<p>Password <code id=\"pppoe-pass\">" + esc(customer.pppoe_password || "") + "</code> <button type=\"button\" class=\"btn secondary\" id=\"copy-pass\">Copy</button></p>" +
-          "<button type=\"button\" class=\"btn\" id=\"step-encoded\">Encoded na</button>";
+          "<button type=\"button\" class=\"btn\" id=\"step-encoded\">Encoded</button>";
       } else if (n === 4) {
         body += "<button type=\"button\" class=\"btn\" id=\"step-ticket\">Create installation ticket</button>";
       } else if (n === 5) {
@@ -1731,10 +1743,10 @@
       var openInstalls = (parts[6].data || []).filter(function (row) { return row.status !== "Closed - Resolved"; }).length;
       var soaList = dueSoon.map(function (row) {
         var person = row.customers || {};
-        var message = "Hi " + (person.name || "customer") + ", ito ang SOA mo para sa " + (row.period_label || row.period || "") + ". Bill " + (row.bill_number || "—") + ". Amount " + money(row.amount) + ". Due " + (row.due_date || "—") + ". Pakibayad sa GCash. Salamat, FiberBro.";
+        var message = "Hi " + (person.name || "customer") + ", here is your SOA for " + (row.period_label || row.period || "") + ". Bill " + (row.bill_number || "—") + ". Amount " + money(row.amount) + ". Due " + (row.due_date || "—") + ". Please pay by GCash. Thank you, FiberBro.";
         return "<p><strong>" + esc(person.name || "Customer") + "</strong> · " + esc(row.period_label || row.period || "") + " · " + esc(money(row.amount)) +
           " <button type=\"button\" class=\"btn secondary\" data-copy=\"" + esc(message) + "\">Copy message</button></p>";
-      }).join("") || "<p class=\"muted\">Walang SOA na due sa susunod na 10 araw.</p>";
+      }).join("") || "<p class=\"muted\">No SOA is due in the next 10 days.</p>";
       function dashCard(label, value, href, icon, raw, extra) {
         var cls = "stat-card dash-card";
         if (extra === "hero") cls += " is-hero";
@@ -1786,7 +1798,7 @@
         "<div id=\"tech-status\"><p class=\"muted\">Loading technician status…</p></div></section>" +
         "<div class=\"chart-grid\"><section class=\"panel\"><h2>Customers by stage</h2>" + bars + "</section>" +
         "<section class=\"panel\"><h2>Invoice status</h2>" + pie + "</section></div>" +
-        "<section class=\"panel\"><h2>SOA ready to send</h2><p class=\"muted\">Bills due within 10 days. Copy the message, then send it on the Facebook page. Hindi ito auto-send.</p>" + soaList + "</section>");
+        "<section class=\"panel\"><h2>SOA ready to send</h2><p class=\"muted\">Bills due within 10 days. Copy the message, then send it on the Facebook page. This is not sent automatically.</p>" + soaList + "</section>");
       app.querySelectorAll("[data-db-stage]").forEach(function (link) {
         link.onclick = function (event) {
           event.preventDefault();
@@ -2019,7 +2031,7 @@
         if (person.for_disconnection) return ["disconnected", "Disconnected"];
         if (row.status === "paid") return ["paid", "Paid"];
         if (row.status === "void") return ["unassigned", "Void"];
-        return ["due", "May balance"];
+        return ["due", "With balance"];
       }
       function billRow(row) {
         var person = row.customers || {};
@@ -2074,7 +2086,7 @@
         "<select id=\"bill-status\"><option value=\"\">All statuses</option><option>unpaid</option><option>pending</option><option>paid</option><option>void</option><option>grace</option><option>overdue</option></select>" +
         "<select id=\"bill-month\"><option value=\"\">All months</option>" + ["01","02","03","04","05","06","07","08","09","10","11","12"].map(function (month) { return "<option value=\"" + month + "\">" + month + "</option>"; }).join("") + "</select>" +
         "<select id=\"bill-year\"><option value=\"\">All years</option>" + years.map(function (year) { return "<option>" + esc(year) + "</option>"; }).join("") + "</select></div>" +
-        toneLegend([["paid", "Paid"], ["due", "May balance"], ["disconnected", "Disconnected"]]) +
+        toneLegend([["paid", "Paid"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
         "<div class=\"table-card\" id=\"pane-bills\"" + (billingTab === "bills" ? "" : " hidden") + "><table id=\"bill-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
         (invoices.map(billRow).join("") || "<tr><td colspan=\"6\">No bills yet.</td></tr>") + "</tbody></table></div>" +
         "<div class=\"table-card\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
@@ -3416,7 +3428,7 @@
           var next = status === "pending" ? "ongoing" : (status === "ongoing" ? "resolved" : "");
           var prev = status === "resolved" ? "ongoing" : (status === "ongoing" ? "pending" : "");
           var job = ticketTone({ status: row.status === "resolved" ? "Closed - Resolved" : (row.status === "ongoing" ? "In Progress" : row.status), technician_id: row.technician_id, assigned_to: row.technician_id });
-          return "<article class=\"row-card tone-row tone-" + job[0] + "\"><strong>" + esc(row.title) + "</strong><p class=\"meta\">" +
+          return "<article class=\"row-card tone-row tone-" + job[0] + "\"><strong>" + esc(categoryLabel(row.title)) + "</strong><p class=\"meta\">" +
             esc(person.name || "No customer") + " · " + esc(row.priority) + " · " + toneChip(job[0], row.technician_id ? (job[1] + (row.technicians ? " · " + row.technicians.name : "")) : "Unassigned") + "</p>" +
             "<p>" + esc(row.description || "") + "</p>" +
             "<div class=\"actions\">" +
@@ -3681,9 +3693,9 @@
 
   function ackMessage(row) {
     var balance = row.balance_status || (Number(row.remaining || 0) > 0 ? "With balance" : "Cleared");
-    return "Hi " + (row.client_name || "customer") + ", natanggap na namin ang bayad mo.\n" +
+    return "Hi " + (row.client_name || "customer") + ", we have received your payment.\n" +
       "Date: " + (row.collection_date || "") + "\nRef: " + (row.gcash_ref || "") + "\nMonth: " + (row.period_label || row.remarks || "") +
-      "\nAmount: " + money(row.amount) + "\nBalance: " + balance + "\nSalamat, FiberBro!";
+      "\nAmount: " + money(row.amount) + "\nBalance: " + balance + "\nThank you, FiberBro!";
   }
 
   function downloadAck(row) {
@@ -3870,7 +3882,7 @@
           "<td data-label=\"\"><button type=\"button\" class=\"btn secondary\" data-log=\"" + row.id + "\">Open</button></td></tr>";
       }).join("");
       shell("<section class=\"panel\"><h1>Virtual logbook</h1>" +
-        "<p class=\"muted\">Portal proofs and staff uploads wait here. Kapag tugma ang ref, amount, at date sa GCash ref, auto-process. Kung hindi, nandito ang reason.</p>" +
+        "<p class=\"muted\">Portal proofs and staff uploads wait here. When the reference, amount, and date match a GCash ref, it is processed automatically. If not, the reason is shown here.</p>" +
         "<form id=\"log-form\" class=\"grid two\">" +
         "<div class=\"field\"><label for=\"log-customer\">Customer</label><select id=\"log-customer\"><option value=\"\">Unknown for now</option>" + choices + "</select></div>" +
         "<div class=\"field\"><label for=\"log-date\">Collection date</label><input id=\"log-date\" type=\"date\" required></div>" +
@@ -4163,7 +4175,7 @@
         "<div class=\"field\"><label>Issue</label><select id=\"ops-issue\">" + issues.map(function (item) { return "<option>" + esc(item) + "</option>"; }).join("") + "</select></div>" +
         "<p class=\"muted\">New tickets are unassigned. Technicians claim them from the tech page.</p>" +
         "<button class=\"btn\" type=\"submit\">Open ticket</button></form></section>" +
-        "<section class=\"panel\"><h2>Bagong client</h2><p class=\"muted\">Creates the customer and an installation ticket. Data privacy consent is required.</p>" +
+        "<section class=\"panel\"><h2>New customer</h2><p class=\"muted\">Creates the customer and an installation ticket. Data privacy consent is required.</p>" +
         "<form id=\"intake-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Name</label><input id=\"in-name\" required></div>" +
         "<div class=\"field\"><label>Mobile</label><input id=\"in-mobile\"></div>" +
@@ -4259,7 +4271,7 @@
         "<div class=\"field\"><label>Issue</label><input id=\"ops-issue\" value=\"" + esc(row.issue || "") + "\"></div>" +
         "<div class=\"field\"><label>Notes</label><textarea id=\"ops-notes\">" + esc(row.notes || "") + "</textarea></div>" +
         "<button class=\"btn\" type=\"submit\">Save assignment</button></form></section>" +
-        "<section class=\"panel\"><h2>Materials na ginamit</h2><ul>" + (materials.map(function (item) {
+        "<section class=\"panel\"><h2>Materials used</h2><ul>" + (materials.map(function (item) {
           return "<li>" + esc(item.item) + " × " + esc(item.qty) + (item.unit_cost == null ? " (no price yet)" : " · ₱" + esc(item.unit_cost)) + "</li>";
         }).join("") || "<li>None yet</li>") + "</ul>" +
         "<form id=\"mat-form\" class=\"grid two\"><div class=\"field\"><label>Item</label><select id=\"mat-item\">" + MATERIAL_ITEMS.map(function (item) { return "<option>" + esc(item) + "</option>"; }).join("") + "</select></div>" +
@@ -4273,13 +4285,13 @@
           return "<p><button type=\"button\" class=\"btn secondary\" data-photo=\"" + esc(item.path) + "\">View</button></p>";
         }).join("") +
         "<form id=\"photo-form\"><input id=\"photo-file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\" required> <button class=\"btn\" type=\"submit\">Upload</button></form></section>" +
-        (row.ticket_type === "INSTALLATION" ? "<section class=\"panel\"><h2>Installation tapos</h2><p class=\"muted\">PPPoE is generated from the account number. Cash or GCash records the installation fee.</p>" +
+        (row.ticket_type === "INSTALLATION" ? "<section class=\"panel\"><h2>Installation complete</h2><p class=\"muted\">PPPoE is generated from the account number. Cash or GCash records the installation fee.</p>" +
           "<form id=\"done-form\" class=\"grid two\">" +
           "<div class=\"field\"><label>LP</label><input id=\"done-lp\" value=\"" + esc(person.lp || "") + "\"></div>" +
           "<div class=\"field\"><label>NAP</label><input id=\"done-nap\" value=\"" + esc(person.nap || "") + "\"></div>" +
           "<div class=\"field\"><label>Port</label><input id=\"done-port\" value=\"" + esc(person.port || "") + "\"></div>" +
           "<div class=\"field\"><label>Modem serial</label><input id=\"done-serial\"></div>" +
-          "<div class=\"field\"><label>Bayad</label><select id=\"done-method\"><option value=\"cash\">Cash</option><option value=\"gcash\">GCash</option></select></div>" +
+          "<div class=\"field\"><label>Payment</label><select id=\"done-method\"><option value=\"cash\">Cash</option><option value=\"gcash\">GCash</option></select></div>" +
           "<div class=\"field\"><label>Amount</label><input id=\"done-amount\" type=\"number\" min=\"0\" step=\"0.01\" placeholder=\"Installation fee\"></div>" +
           "<div class=\"field\"><label>GCash ref</label><input id=\"done-ref\"></div>" +
           "<button class=\"btn\" type=\"submit\">Mark installed</button></form></section>" : "") +
@@ -4679,9 +4691,9 @@
     }
     function livenessText(value) {
       if (!value) return "—";
-      var names = { left: "kaliwa", right: "kanan", nod: "tango" };
-      var name = names[value.challenge] || value.challenge || "";
-      var mark = value.passed ? "pumasa" : "hindi";
+var names = { left: "left", right: "right", nod: "nod" };
+            var name = names[value.challenge] || value.challenge || "";
+            var mark = value.passed ? "passed" : "failed";
       var ms = value.duration_ms != null ? " · " + value.duration_ms + "ms" : "";
       return name + " · " + mark + ms;
     }
@@ -5159,14 +5171,14 @@
       if (result.error) return flash(errText(result.error));
       var options = (result.data || []).map(function (row) { return "<option value=\"" + row.id + "\">" + esc(row.code) + "</option>"; }).join("");
       shell("<section class=\"panel\"><h1>Commission</h1>" +
-        "<p class=\"muted\">Gross = collections + pahabol + extra income + modem pullout fees. Amount left = gross − that account's operational expenses. A party's share is their percent of amount left, minus that party's personal expenses.</p>" +
+        "<p class=\"muted\">Gross = collections + catch-up + extra income + modem pullout fees. Amount left = gross − that account's operational expenses. A party's share is their percent of amount left, minus that party's personal expenses.</p>" +
         "<form id=\"com-build\" class=\"grid two\">" +
         "<div class=\"field\"><label>From</label><input id=\"com-start\" type=\"date\" value=\"" + range.start + "\"></div>" +
         "<div class=\"field\"><label>To</label><input id=\"com-end\" type=\"date\" value=\"" + range.end + "\"></div>" +
         "<button class=\"btn\" type=\"submit\">Build draft</button></form>" +
         "<div id=\"com-out\"></div></section>" +
         "<section class=\"panel\"><h2>Add to a cut-off</h2><form id=\"com-item\" class=\"grid two\">" +
-        "<div class=\"field\"><label>Kind</label><select id=\"item-kind\"><option value=\"extra\">Extra income</option><option value=\"pahabol\">Pahabol</option><option value=\"operational\">Operational expense</option><option value=\"personal\">Personal expense</option></select></div>" +
+        "<div class=\"field\"><label>Kind</label><select id=\"item-kind\"><option value=\"extra\">Extra income</option><option value=\"pahabol\">Catch-up</option><option value=\"operational\">Operational expense</option><option value=\"personal\">Personal expense</option></select></div>" +
         "<div class=\"field\"><label>Account</label><select id=\"item-account\">" + options + "</select></div>" +
         "<div class=\"field\"><label>Party</label><input id=\"item-party\" placeholder=\"Needed for personal\"></div>" +
         "<div class=\"field\"><label>Amount</label><input id=\"item-amount\" type=\"number\" min=\"0\" step=\"0.01\" required></div>" +

@@ -9,6 +9,23 @@
   var token = window.localStorage ? localStorage.getItem(TOKEN_KEY) : "";
   var current = null;
 
+  function englishError(error, fallback) {
+    var message = (error && error.message) || fallback || "Something went wrong. Try again.";
+    if (message.indexOf("Pumili ng uri") !== -1) return "Choose a problem type.";
+    if (message.indexOf("Ilagay ang detalye") !== -1) return "Enter the problem details.";
+    if (message.indexOf("Hindi magawang mag-login") !== -1) return "Could not log in. Check the account number and PIN.";
+    return message;
+  }
+
+  function categoryLabel(value) {
+    var labels = {
+      "Walang internet": "No internet",
+      "Mabagal ang connection": "Slow connection",
+      "Iba pa": "Something else"
+    };
+    return labels[value] || value || "";
+  }
+
   function esc(value) {
     return String(value == null ? "" : value)
       .replace(/&/g, "&amp;")
@@ -69,13 +86,13 @@
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         URL.revokeObjectURL(url);
         canvas.toBlob(function (blob) {
-          if (!blob) reject(new Error("Hindi ma-compress ang larawan."));
+          if (!blob) reject(new Error("Could not compress the photo."));
           else resolve(blob);
         }, "image/jpeg", 0.8);
       };
       img.onerror = function () {
         URL.revokeObjectURL(url);
-        reject(new Error("Hindi mabasa ang larawan. Pumili ng JPG o PNG."));
+        reject(new Error("Could not read the photo. Choose a JPG or PNG."));
       };
       img.src = url;
     });
@@ -105,10 +122,10 @@
     var qrUrl = (settings.gcash_qr_url || "").trim();
     var gcashBody = qrUrl
       ? "<img src=\"" + esc(qrUrl) + "\" alt=\"GCash QR\">"
-      : "<p>Number: " + esc(settings.gcash_number || "Hindi pa naka-set") + "<br>Name: " + esc(settings.gcash_name || "") + "</p>";
+      : "<p>Number: " + esc(settings.gcash_number || "Not set yet") + "<br>Name: " + esc(settings.gcash_name || "") + "</p>";
     var payForm = "";
     if (!bills.length) {
-      payForm = "<p>Wala kang balanse ngayon.</p>";
+      payForm = "<p>You have no balance right now.</p>";
     } else {
       var list = bills.map(function (bill, index) {
         return "<button type=\"button\" class=\"bill-choice" + (index === 0 ? " is-selected" : "") + "\" data-id=\"" + esc(bill.id) + "\">" +
@@ -120,17 +137,17 @@
         (settings.payment_note ? "<p class=\"pay-note\">" + esc(settings.payment_note) + "</p>" : "") +
         "</div>" +
         "<form id=\"pay-form\" class=\"form-grid\">" +
-        "<div class=\"field\"><label for=\"pay-method\">Paraan</label><select id=\"pay-method\"><option value=\"gcash\">GCash</option><option value=\"bank\">Bank</option></select></div>" +
+        "<div class=\"field\"><label for=\"pay-method\">Method</label><select id=\"pay-method\"><option value=\"gcash\">GCash</option><option value=\"bank\">Bank</option></select></div>" +
         "<div class=\"field\"><label for=\"amount\">Amount</label><input id=\"amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required value=\"" + esc(bills[0].amount) + "\"></div>" +
-        "<div class=\"field\"><label for=\"reference\">Reference number</label><input id=\"reference\" required placeholder=\"GCash o bank reference\"></div>" +
-        "<div class=\"field\"><label for=\"payer\">Pangalan ng nagbayad <span class=\"hint\">(opsyonal)</span></label><input id=\"payer\"></div>" +
-        "<div class=\"field\"><label for=\"proof\">Screenshot ng resibo <span class=\"hint\">(JPG/PNG/WebP, max 2 MB)</span></label><input id=\"proof\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></div>" +
-        "<button class=\"btn btn-primary\" type=\"submit\">Ipadala ang bayad</button></form>";
+        "<div class=\"field\"><label for=\"reference\">Reference number</label><input id=\"reference\" required placeholder=\"GCash or bank reference\"></div>" +
+        "<div class=\"field\"><label for=\"payer\">Name of payer <span class=\"hint\">(optional)</span></label><input id=\"payer\"></div>" +
+        "<div class=\"field\"><label for=\"proof\">Receipt screenshot <span class=\"hint\">(JPG/PNG/WebP, max 2 MB)</span></label><input id=\"proof\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></div>" +
+        "<button class=\"btn btn-primary\" type=\"submit\">Send payment</button></form>";
       current = { invoiceId: bills[0].id, bills: bills };
     }
     var invoiceRows = invoices.map(function (bill) {
       return "<li>" + esc(bill.period) + " · " + esc(peso(bill.amount)) + " · " + esc(bill.status) + "</li>";
-    }).join("") || "<li>Wala pang bill.</li>";
+    }).join("") || "<li>No bills yet.</li>";
     function payLabel(status) {
       if (status === "pending") return "Pending";
       if (status === "confirmed") return "Confirmed";
@@ -140,16 +157,16 @@
     var paymentRows = payments.map(function (pay) {
       return "<li>" + esc(peso(pay.amount)) + " · " + esc(pay.method) + " · " + esc(payLabel(pay.status)) + " · " + esc(pay.reference_no || "") +
         (pay.reject_reason ? "<br><span class=\"pay-note\">" + esc(pay.reject_reason) + "</span>" : "") + "</li>";
-    }).join("") || "<li>Wala pang payment.</li>";
+    }).join("") || "<li>No payments yet.</li>";
     var history = ledger(invoices, payments);
     var historyRows = history.events.map(function (event) {
       return "<li>" + esc(event.kind) + " " + esc(event.label) + " · " + esc(peso(event.charge || event.credit)) + " · balance " + esc(peso(event.balance)) + "</li>";
-    }).join("") || "<li>Wala pang transaction.</li>";
+    }).join("") || "<li>No transactions yet.</li>";
     var receipts = data.receipts || [];
     var receiptRows = receipts.map(function (row) {
       return "<li>" + esc(row.date || "") + " · " + esc(row.reference || "") + " · " + esc(peso(row.amount)) +
         " · " + esc(row.cutoff || "") + " <button type=\"button\" class=\"btn btn-secondary\" data-receipt=\"" + esc(row.id) + "\">Download receipt</button></li>";
-    }).join("") || "<li>Wala pang acknowledgement receipt.</li>";
+    }).join("") || "<li>No acknowledgement receipt yet.</li>";
     var soaRows = invoices.filter(function (bill) {
       if (!bill.due_date || (bill.status !== "unpaid" && bill.status !== "pending")) return false;
       var due = new Date(String(bill.due_date).slice(0, 10) + "T00:00:00");
@@ -164,8 +181,8 @@
         " <button type=\"button\" class=\"btn btn-secondary\" data-soa-rcpt=\"" + esc(bill.id) + "\">Receipt</button></li>";
     }).join("");
     var ticketRows = tickets.map(function (ticket) {
-      return "<li><strong>" + esc(ticket.title) + "</strong> · " + esc(ticket.status) + "<br>" + esc(ticket.description || "") + "</li>";
-    }).join("") || "<li>Wala pang repair request.</li>";
+      return "<li><strong>" + esc(categoryLabel(ticket.title)) + "</strong> · " + esc(ticket.status) + "<br>" + esc(ticket.description || "") + "</li>";
+    }).join("") || "<li>No repair request yet.</li>";
     bodyEl.innerHTML =
       "<section class=\"portal-block\"><h2>Account</h2>" +
       "<p><strong>" + esc(account.name || "Customer") + "</strong><br>Account " + esc(account.account_number || "—") +
@@ -176,17 +193,17 @@
       "<section class=\"portal-block\"><h2>Bills</h2><ul>" + invoiceRows + "</ul>" +
       (soaRows ? "<h3>SOA ready</h3><ul>" + soaRows + "</ul>" : "") + "</section>" +
       "<section class=\"portal-block\"><h2>Receipts</h2><ul>" + receiptRows + "</ul></section>" +
-      "<section class=\"portal-block\"><h2>Magbayad</h2>" + payForm + "</section>" +
+      "<section class=\"portal-block\"><h2>Pay</h2>" + payForm + "</section>" +
       "<section class=\"portal-block\"><h2>Payments</h2><ul>" + paymentRows + "</ul></section>" +
       "<section class=\"portal-block\"><h2>Transaction history</h2><p class=\"pay-note\">Wallet credit: " + esc(peso(history.credit)) + "</p><ul>" + historyRows + "</ul></section>" +
       "<section class=\"portal-block\"><h2>Technical inquiry</h2>" +
-      "<p class=\"pay-note\">Ipapakita ito sa FiberBro repairs.</p>" +
+      "<p class=\"pay-note\">This is shown to FiberBro repairs.</p>" +
       "<form id=\"ticket-form\" class=\"form-grid\">" +
-      "<div class=\"field\"><label for=\"category\">Uri ng problema</label><select id=\"category\" required>" +
-      "<option value=\"\">Pumili</option><option>Walang internet</option><option>Mabagal ang connection</option><option>Modem</option><option>Iba pa</option>" +
+      "<div class=\"field\"><label for=\"category\">Problem type</label><select id=\"category\" required>" +
+      "<option value=\"\">Choose</option><option value=\"Walang internet\">No internet</option><option value=\"Mabagal ang connection\">Slow connection</option><option value=\"Modem\">Modem</option><option value=\"Iba pa\">Something else</option>" +
       "</select></div>" +
-      "<div class=\"field\"><label for=\"description\">Detalye</label><textarea id=\"description\" required></textarea></div>" +
-      "<button class=\"btn btn-primary\" type=\"submit\">Ipadala</button></form>" +
+      "<div class=\"field\"><label for=\"description\">Details</label><textarea id=\"description\" required></textarea></div>" +
+      "<button class=\"btn btn-primary\" type=\"submit\">Send</button></form>" +
       "<ul>" + ticketRows + "</ul></section>";
     wirePay();
     document.getElementById("ticket-form").onsubmit = submitTicket;
@@ -248,7 +265,7 @@
         var comma = text.indexOf(",");
         resolve(comma >= 0 ? text.slice(comma + 1) : text);
       };
-      reader.onerror = function () { reject(new Error("Hindi mabasa ang larawan.")); };
+      reader.onerror = function () { reject(new Error("Could not read the photo.")); };
       reader.readAsDataURL(blob);
     });
   }
@@ -262,11 +279,11 @@
     var method = document.getElementById("pay-method").value;
     var file = document.getElementById("proof").files[0];
     var button = document.querySelector("#pay-form button");
-    if (!reference) return showStatus("error", "Kailangan ang reference number.");
+    if (!reference) return showStatus("error", "A reference number is required.");
     button.disabled = true;
-    button.textContent = "Ipinapadala…";
+    button.textContent = "Sending…";
     getClient().then(function (client) {
-      if (!client) throw new Error("Hindi makakonekta ngayon. Subukan muli.");
+      if (!client) throw new Error("Cannot connect right now. Try again.");
       if (!file) {
         return client.rpc("portal_submit_payment", {
           token: token,
@@ -278,9 +295,9 @@
           p_proof: null
         });
       }
-      if (file.size > 8 * 1024 * 1024) throw new Error("Masyadong malaki ang larawan. Pumili ng mas maliit.");
+      if (file.size > 8 * 1024 * 1024) throw new Error("The photo is too large. Choose a smaller one.");
       return compressImage(file).then(function (blob) {
-        if (blob.size > 2 * 1024 * 1024) throw new Error("Ang screenshot ay dapat 2 MB pababa.");
+        if (blob.size > 2 * 1024 * 1024) throw new Error("The screenshot must be 2 MB or smaller.");
         return blobToBase64(blob).then(function (image) {
           return client.rpc("portal_submit_proof", {
             token: token,
@@ -295,16 +312,16 @@
         });
       });
     }).then(function (result) {
-      if (result.error) throw new Error(result.error.message || "Hindi naipadala ang bayad.");
-      if (!result.data || result.data.ok !== true) throw new Error("Hindi naipadala ang bayad.");
-      showStatus("success", "Salamat! Natanggap na namin ang iyong bayad. Hintayin ang confirmation.");
+      if (result.error) throw new Error(englishError(result.error, "The payment was not sent."));
+      if (!result.data || result.data.ok !== true) throw new Error("The payment was not sent.");
+      showStatus("success", "Thank you! We received your payment. Please wait for confirmation.");
       load();
     }).catch(function (err) {
       if (err.message && err.message.indexOf("login expired") !== -1) return leave();
-      showStatus("error", err.message || "May problema. Subukan muli.");
+      showStatus("error", englishError(err, "Something went wrong. Try again."));
       if (button) {
         button.disabled = false;
-        button.textContent = "Ipadala ang bayad";
+        button.textContent = "Send payment";
       }
     });
   }
@@ -315,24 +332,24 @@
       var script = document.createElement("script");
       script.src = src;
       script.onload = function () { resolve(); };
-      script.onerror = function () { reject(new Error("Hindi ma-load ang PDF.")); };
+      script.onerror = function () { reject(new Error("Could not load the PDF.")); };
       document.head.appendChild(script);
     });
   }
 
   function downloadPortalReceipt(id) {
     getClient().then(function (client) {
-      if (!client) throw new Error("Hindi makakonekta.");
+      if (!client) throw new Error("Cannot connect.");
       return Promise.all([
         client.rpc("portal_receipt", { token: token, p_logbook: id }),
         loadPortalScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js")
       ]);
     }).then(function (parts) {
       var result = parts[0];
-      if (result.error) throw new Error(result.error.message || "Hindi mabuksan ang resibo.");
+      if (result.error) throw new Error(englishError(result.error, "Could not open the receipt."));
       var row = result.data || {};
       var JsPDF = window.jspdf && window.jspdf.jsPDF;
-      if (!JsPDF) throw new Error("Hindi mabuksan ang PDF.");
+      if (!JsPDF) throw new Error("Could not open the PDF.");
       var doc = new JsPDF();
       doc.setTextColor(255, 0, 0);
       doc.setFontSize(16);
@@ -360,7 +377,7 @@
         try { doc.addImage("data:" + (row.content_type || "image/jpeg") + ";base64," + row.image_base64, "JPEG", 120, 40, 75, 100); } catch (err) {}
       }
       doc.save("FiberBro-receipt.pdf");
-    }).catch(function (err) { showStatus("error", err.message || "Hindi mabuksan ang resibo."); });
+    }).catch(function (err) { showStatus("error", englishError(err, "Could not open the receipt.")); });
   }
 
   function downloadPortalSoa(invoiceId, data, kind) {
@@ -368,16 +385,16 @@
     var bill = (data.invoices || []).filter(function (row) { return row.id === invoiceId; })[0] || {};
     var docKind = kind === "receipt" ? "receipt" : "soa";
     getClient().then(function (client) {
-      if (!client) throw new Error("Hindi makakonekta ngayon.");
+      if (!client) throw new Error("Cannot connect right now.");
       return Promise.all([
         client.rpc("portal_receipt_doc", { token: token, p_invoice: invoiceId, p_kind: docKind }),
         loadPortalScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js")
       ]);
     }).then(function (parts) {
       var meta = parts[0].data || {};
-      if (parts[0].error) throw new Error(parts[0].error.message || "Hindi mabuksan ang numero.");
+      if (parts[0].error) throw new Error(englishError(parts[0].error, "Could not open the account number."));
       var JsPDF = window.jspdf && window.jspdf.jsPDF;
-      if (!JsPDF) throw new Error("Hindi mabuksan ang PDF.");
+      if (!JsPDF) throw new Error("Could not open the PDF.");
       var doc = new JsPDF();
       doc.setTextColor(255, 0, 0);
       doc.setFontSize(16);
@@ -398,8 +415,8 @@
         "Previous balance " + peso(bill.previous_balance || 0),
         "This month " + peso(bill.amount),
         "Due " + (bill.due_date || ""),
-        "GCash " + (meta.gcash_number || "tanong sa opisina") + (meta.gcash_name ? " · " + meta.gcash_name : ""),
-        "Ilagay ang numerong ito sa GCash message.",
+        "GCash " + (meta.gcash_number || "ask the office") + (meta.gcash_name ? " · " + meta.gcash_name : ""),
+        "Put this number in the GCash message.",
         meta.voided ? "VOID" : ""
       ];
       lines.forEach(function (line, index) {
@@ -407,7 +424,7 @@
         doc.text(String(line), 14, 26 + index * 7);
       });
       doc.save("FiberBro-" + (meta.receipt_no || docKind) + ".pdf");
-    }).catch(function (err) { showStatus("error", err.message || "Hindi mabuksan ang SOA."); });
+    }).catch(function (err) { showStatus("error", englishError(err, "Could not open the SOA.")); });
   }
 
   function submitTicket(event) {
@@ -415,30 +432,30 @@
     clearStatus();
     var button = document.querySelector("#ticket-form button");
     button.disabled = true;
-    button.textContent = "Ipinapadala…";
+    button.textContent = "Sending…";
     getClient().then(function (client) {
-      if (!client) throw new Error("Hindi makakonekta ngayon. Subukan muli.");
+      if (!client) throw new Error("Cannot connect right now. Try again.");
       return client.rpc("portal_submit_ticket", {
         token: token,
         category: document.getElementById("category").value,
         description: document.getElementById("description").value.trim()
       });
     }).then(function (result) {
-      if (result.error) throw new Error(result.error.message || "Hindi naipadala ang inquiry.");
-      if (!result.data || result.data.ok !== true) throw new Error("Hindi naipadala ang inquiry.");
-      showStatus("success", "Naipadala na ang inquiry. Titingnan ito ng FiberBro.");
+      if (result.error) throw new Error(englishError(result.error, "The inquiry was not sent."));
+      if (!result.data || result.data.ok !== true) throw new Error("The inquiry was not sent.");
+      showStatus("success", "Inquiry sent. FiberBro will review it.");
       load();
     }).catch(function (err) {
       if (err.message && err.message.indexOf("login expired") !== -1) return leave();
-      showStatus("error", err.message || "May problema. Subukan muli.");
+      showStatus("error", englishError(err, "Something went wrong. Try again."));
       button.disabled = false;
-      button.textContent = "Ipadala";
+      button.textContent = "Send";
     });
   }
 
   function load() {
     getClient().then(function (client) {
-      if (!client) throw new Error("Hindi pa naka-connect ang portal.");
+      if (!client) throw new Error("The portal is not connected yet.");
       return Promise.all([
         client.rpc("portal_me", { token: token }),
         client.from("app_settings").select("key, value").in("key", ["gcash_number", "gcash_name", "gcash_qr_url", "payment_note"])
