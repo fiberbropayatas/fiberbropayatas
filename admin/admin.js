@@ -4586,152 +4586,358 @@
     });
   }
 
-  function manilaWeekday() {
-    var name = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "short" }).format(new Date());
+  function manilaWeekday(iso) {
+    var date = iso ? new Date(iso + "T12:00:00+08:00") : new Date();
+    var name = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "short" }).format(date);
     return { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[name];
-  }
-  function punchTodayStatus(list) {
-    if (!list || !list.length) return "not yet";
-    var last = list.slice().sort(function (a, b) { return String(a.punched_at || "").localeCompare(String(b.punched_at || "")); })[list.length - 1];
-    if (!last) return "not yet";
-    if (last.punch_type === "clock_out") return "Out";
-    if (last.punch_type === "clock_in" || last.punch_type === "lunch_in" || last.punch_type === "lunch_out") return "In";
-    return last.punch_type || "not yet";
   }
   function renderDtr() {
     var gen = viewGen;
-    var range = cutoffRange(manilaToday());
-    var today = manilaDate();
-    var weekday = manilaWeekday();
-    shell("<section class=\"panel\"><h1>DTR</h1><p class=\"muted\">Loading…</p></section>");
+    var dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    var state = {
+      date: manilaDate(),
+      q: "",
+      pick: null,
+      people: [],
+      faces: {},
+      punches: [],
+      day: null,
+      history: false,
+      histStart: "",
+      histEnd: ""
+    };
+    var punchToken = 0;
+    shell("<section class=\"panel\"><h1>Time IN / OUT</h1><p class=\"muted\">Loading…</p></section>");
+
+    function hhmm(value) {
+      return String(value || "").slice(0, 5);
+    }
+    function clock(value) {
+      var date = new Date(value);
+      if (isNaN(date.getTime())) return "";
+      return date.toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" });
+    }
+    function longDate(iso) {
+      var date = new Date(iso + "T12:00:00+08:00");
+      if (isNaN(date.getTime())) return iso;
+      return new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(date);
+    }
+    function initials(name) {
+      var parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+      return parts.slice(0, 2).map(function (part) { return part.charAt(0); }).join("").toUpperCase() || "?";
+    }
+    function sortedPunches(list) {
+      return (list || []).slice().sort(function (a, b) {
+        return String(a.punched_at || "").localeCompare(String(b.punched_at || ""));
+      });
+    }
+    function byEmployee() {
+      var map = {};
+      state.punches.forEach(function (row) {
+        if (!map[row.employee_id]) map[row.employee_id] = [];
+        map[row.employee_id].push(row);
+      });
+      return map;
+    }
+    function dayStatus(row, list) {
+      var off = Number(row.rest_day) === manilaWeekday(state.date);
+      var rows = sortedPunches(list);
+      var last = rows[rows.length - 1] || null;
+      if (off) return { tone: "unassigned", label: "Day off", off: true, last: last, rows: rows };
+      if (!last) return { tone: "absent", label: "No Clock In Yet", off: false, last: null, rows: rows };
+      if (last.punch_type === "clock_out") return { tone: "resolved", label: "Out", off: false, last: last, rows: rows };
+      if (last.punch_type === "clock_in" || last.punch_type === "lunch_in" || last.punch_type === "lunch_out") {
+        return { tone: "paid", label: "In", off: false, last: last, rows: rows };
+      }
+      return { tone: "due", label: last.punch_type || "In", off: false, last: last, rows: rows };
+    }
+    function faceHtml(row) {
+      var face = state.faces[row.id];
+      var b64 = face && face.photo_base64;
+      if (b64 && /^[A-Za-z0-9+/]+={0,2}$/.test(b64)) {
+        var ct = /^image\/(jpeg|png|webp)$/.test(face.photo_content_type || "") ? face.photo_content_type : "image/jpeg";
+        return "<img alt=\"\" width=\"96\" height=\"112\" src=\"data:" + ct + ";base64," + b64 + "\">";
+      }
+      return "<span class=\"dtr-initials\">" + esc(initials(row.name)) + "</span>";
+    }
+    function livenessText(value) {
+      if (!value) return "—";
+      var names = { left: "kaliwa", right: "kanan", nod: "tango" };
+      var name = names[value.challenge] || value.challenge || "";
+      var mark = value.passed ? "pumasa" : "hindi";
+      var ms = value.duration_ms != null ? " · " + value.duration_ms + "ms" : "";
+      return name + " · " + mark + ms;
+    }
+    function groups() {
+      var weekday = manilaWeekday(state.date);
+      var active = state.people.filter(function (row) { return row.active !== false; });
+      return {
+        weekday: weekday,
+        expected: active.filter(function (row) { return Number(row.rest_day) !== weekday; }),
+        off: active.filter(function (row) { return Number(row.rest_day) === weekday; })
+      };
+    }
+    function visible(list) {
+      var q = state.q.trim().toLowerCase();
+      if (!q) return list;
+      return list.filter(function (row) { return String(row.name || "").toLowerCase().indexOf(q) >= 0; });
+    }
+    function card(row, map) {
+      var status = dayStatus(row, map[row.id]);
+      var when = status.last ? clock(status.last.punched_at) : "";
+      var on = state.pick === row.id ? " is-on" : "";
+      return "<button type=\"button\" class=\"card dtr-card" + (status.off ? " is-off" : "") + on + "\" data-dtr=\"" + esc(row.id) + "\">" +
+        "<strong>" + esc(row.name) + "</strong>" +
+        "<span class=\"muted\">" + esc(row.position || "—") + "</span>" +
+        faceHtml(row) +
+        toneChip(status.tone, status.label) +
+        "<span class=\"muted\">" + esc(hhmm(row.shift_start) + "–" + hhmm(row.shift_end)) + "</span>" +
+        (when ? "<span class=\"muted\">" + esc(when) + "</span>" : "") +
+        "</button>";
+    }
+    function paintDeck() {
+      var deck = document.getElementById("dtr-deck");
+      var summary = document.getElementById("dtr-summary");
+      if (!deck || !summary) return;
+      var split = groups();
+      var map = byEmployee();
+      var punched = split.expected.filter(function (row) { return (map[row.id] || []).length; }).length;
+      summary.innerHTML = "<article class=\"stat-card\"><div><p class=\"stat-label\">Expected</p><p class=\"stat-value\">" + split.expected.length + "</p></div></article>" +
+        "<article class=\"stat-card\"><div><p class=\"stat-label\">Day off</p><p class=\"stat-value\">" + split.off.length + "</p></div></article>" +
+        "<article class=\"stat-card\"><div><p class=\"stat-label\">Punched</p><p class=\"stat-value\">" + punched + " / " + split.expected.length + "</p></div></article>";
+      var note = document.getElementById("dtr-note");
+      if (note) note.textContent = longDate(state.date);
+      function block(title, list) {
+        var rows = visible(list);
+        var cards = rows.map(function (row) { return card(row, map); }).join("");
+        return "<h2>" + esc(title) + " (" + rows.length + ")</h2><div class=\"dtr-grid\">" +
+          (cards || "<p class=\"muted\">None</p>") + "</div>";
+      }
+      deck.innerHTML = block("Expected in", split.expected) + block("Day off", split.off);
+      var wrap = document.getElementById("dtr-split");
+      if (wrap) wrap.classList.toggle("has-detail", !!state.pick);
+    }
+    function bindPhotos(root) {
+      root.querySelectorAll("[data-selfie]").forEach(function (button) {
+        button.onclick = function () {
+          db.from("attendance_photos").select("content_type, image_base64, created_at").eq("punch_id", button.getAttribute("data-selfie")).order("created_at").limit(5).then(function (photo) {
+            if (photo.error) return flash(errText(photo.error));
+            var rows = photo.data || [];
+            if (!rows.length) return flash("No selfie stored.");
+            var html = rows.map(function (item) {
+              var ct = /^image\/(jpeg|png|webp)$/.test(item.content_type || "") ? item.content_type : "image/jpeg";
+              var b64 = item.image_base64 || "";
+              if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return "";
+              return "<img alt=\"Punch photo\" src=\"data:" + ct + ";base64," + b64 + "\" width=\"96\" height=\"96\">";
+            }).join("");
+            var strip = document.getElementById("photo-strip");
+            if (!html) return flash("No selfie stored.");
+            if (strip) strip.innerHTML = html;
+          });
+        };
+      });
+    }
+    function showHistory(id) {
+      var startEl = document.getElementById("dtr-start");
+      var endEl = document.getElementById("dtr-end");
+      var out = document.getElementById("dtr-hist");
+      if (!startEl || !endEl || !out) return;
+      var start = startEl.value;
+      var end = endEl.value;
+      state.histStart = start;
+      state.histEnd = end;
+      Promise.all([
+        db.from("attendance_punches").select("*").eq("employee_id", id).gte("work_date", start).lte("work_date", end).order("work_date").order("punched_at"),
+        db.from("attendance_days").select("*").eq("employee_id", id).gte("work_date", start).lte("work_date", end)
+      ]).then(function (parts) {
+        if (gen !== viewGen || state.pick !== id) return;
+        if (parts[0].error) return flash(errText(parts[0].error));
+        var punches = parts[0].data || [];
+        var days = parts[1].error ? [] : (parts[1].data || []);
+        var body = punches.map(function (row) {
+          return "<tr><td>" + esc(row.work_date) + "</td><td>" + esc(row.punch_type) + "</td><td>" + esc(manilaTime(row.punched_at)) + "</td><td>" + esc(row.source) + "</td><td>" + esc(row.reason || "") + "</td><td>" + esc(livenessText(row.liveness)) + "</td>" +
+            "<td><button type=\"button\" class=\"btn secondary\" data-selfie=\"" + row.id + "\">Photos</button></td></tr>";
+        }).join("");
+        out.innerHTML = "<div class=\"table-wrap\"><table><thead><tr><th>Date</th><th>Punch</th><th>Time</th><th>Source</th><th>Reason</th><th>Liveness</th><th></th></tr></thead><tbody>" +
+          (body || "<tr><td colspan=\"7\">No punches in this cut-off.</td></tr>") + "</tbody></table></div>" +
+          "<p class=\"muted\">Half days: " + esc(days.filter(function (row) { return row.half_day; }).map(function (row) { return row.work_date; }).join(", ") || "none") + "</p>";
+        bindPhotos(out);
+      });
+    }
+    function paintDetail(scroll) {
+      var box = document.getElementById("dtr-detail");
+      if (!box) return;
+      var row = state.people.filter(function (item) { return item.id === state.pick; })[0];
+      if (!row) {
+        box.innerHTML = "";
+        return;
+      }
+      var map = byEmployee();
+      var status = dayStatus(row, map[row.id]);
+      var clockIn = status.rows.filter(function (item) { return item.punch_type === "clock_in"; })[0];
+      var day = state.day || {};
+      var punchRows = status.rows.map(function (item) {
+        return "<tr><td>" + esc(item.punch_type) + "</td><td>" + esc(clock(item.punched_at)) + "</td><td>" + esc(item.source || "") + "</td><td>" + esc(livenessText(item.liveness)) + "</td>" +
+          "<td><button type=\"button\" class=\"btn secondary\" data-selfie=\"" + item.id + "\">Photos</button></td></tr>";
+      }).join("");
+      var range = cutoffRange(state.date);
+      var histStart = state.histStart || range.start;
+      var histEnd = state.histEnd || range.end;
+      box.innerHTML = "<section class=\"panel dtr-detail\"><div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"dtr-close\">Close</button></div>" +
+        "<h2>" + esc(row.name) + "</h2>" +
+        "<dl class=\"dtr-facts\">" +
+        "<div><dt>Date</dt><dd>" + esc(longDate(state.date)) + "</dd></div>" +
+        "<div><dt>Position</dt><dd>" + esc(row.position || "—") + "</dd></div>" +
+        "<div><dt>Rest day</dt><dd>" + esc(dayNames[Number(row.rest_day)] || "—") + "</dd></div>" +
+        "<div><dt>Shift</dt><dd>" + esc(hhmm(row.shift_start) + "–" + hhmm(row.shift_end)) + "</dd></div>" +
+        "<div><dt>Shift start</dt><dd>" + esc(hhmm(row.shift_start) || "—") + "</dd></div>" +
+        "<div><dt>Shift end</dt><dd>" + esc(hhmm(row.shift_end) || "—") + "</dd></div>" +
+        "<div><dt>Today status</dt><dd>" + toneChip(status.tone, status.label) + "</dd></div>" +
+        "<div><dt>Clock in</dt><dd>" + esc(clockIn ? clock(clockIn.punched_at) : "No Clock In Yet") + "</dd></div>" +
+        "<div><dt>Work status</dt><dd>" + toneChip(status.tone, status.label) + "</dd></div>" +
+        "</dl>" +
+        "<h3>Punches</h3><div class=\"table-wrap\"><table><thead><tr><th>Type</th><th>Time</th><th>Source</th><th>Liveness</th><th></th></tr></thead><tbody>" +
+        (punchRows || "<tr><td colspan=\"5\">No punches this day.</td></tr>") + "</tbody></table></div><div id=\"photo-strip\"></div>" +
+        "<h3>Manual punch</h3><form id=\"man-form\" class=\"grid two\">" +
+        "<div class=\"field\"><label>Date</label><input id=\"man-date\" type=\"date\" value=\"" + esc(state.date) + "\" required></div>" +
+        "<div class=\"field\"><label>Type</label><select id=\"man-type\"><option value=\"clock_in\">clock in</option><option value=\"lunch_out\">lunch out</option><option value=\"lunch_in\">lunch in</option><option value=\"clock_out\">clock out</option></select></div>" +
+        "<div class=\"field\"><label>Time</label><input id=\"man-time\" type=\"datetime-local\" required></div>" +
+        "<div class=\"field\"><label>Reason</label><input id=\"man-reason\" required></div>" +
+        "<button class=\"btn\" type=\"submit\">Save manual punch</button></form>" +
+        "<h3>Half day and OT</h3><form id=\"day-form\" class=\"grid two\">" +
+        "<div class=\"field\"><label>Date</label><input id=\"day-date\" type=\"date\" value=\"" + esc(state.date) + "\"></div>" +
+        "<div class=\"field check\"><input id=\"day-half\" type=\"checkbox\"" + (day.half_day ? " checked" : "") + "><label for=\"day-half\">Half day</label></div>" +
+        "<div class=\"field\"><label>Reason</label><input id=\"day-reason\" value=\"" + esc(day.half_reason || "") + "\"></div>" +
+        "<div class=\"field\"><label>OT hours</label><input id=\"day-ot\" type=\"number\" min=\"0\" step=\"0.25\" value=\"" + esc(day.ot_hours || 0) + "\"></div>" +
+        "<div class=\"field check\"><input id=\"day-approve\" type=\"checkbox\"" + (day.ot_status === "approved" ? " checked" : "") + "><label for=\"day-approve\">Approve OT (admin)</label></div>" +
+        "<button class=\"btn\" type=\"submit\">Save day</button></form>" +
+        "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"dtr-hist-open\">Cutoff history</button></div>" +
+        (state.history ? "<form id=\"dtr-form\" class=\"grid two\"><div class=\"field\"><label>From</label><input id=\"dtr-start\" type=\"date\" value=\"" + esc(histStart) + "\"></div>" +
+          "<div class=\"field\"><label>To</label><input id=\"dtr-end\" type=\"date\" value=\"" + esc(histEnd) + "\"></div>" +
+          "<button class=\"btn\" type=\"submit\">Show</button></form><div id=\"dtr-hist\"></div>" : "") +
+        "</section>";
+      document.getElementById("dtr-close").onclick = function () {
+        state.pick = null;
+        state.history = false;
+        state.day = null;
+        paintDeck();
+        box.innerHTML = "";
+      };
+      document.getElementById("man-form").onsubmit = function (event) {
+        event.preventDefault();
+        db.rpc("manual_attendance", {
+          p_employee: row.id,
+          p_date: document.getElementById("man-date").value,
+          p_type: document.getElementById("man-type").value,
+          p_at: new Date(document.getElementById("man-time").value).toISOString(),
+          p_reason: document.getElementById("man-reason").value.trim(),
+          p_selfie: null
+        }).then(function (saved) {
+          if (saved.error) return flash(errText(saved.error));
+          flash("Manual punch saved.", true);
+          if (document.getElementById("man-date").value) state.date = document.getElementById("man-date").value;
+          var dateInput = document.getElementById("dtr-date");
+          if (dateInput) dateInput.value = state.date;
+          loadPunches();
+        });
+      };
+      document.getElementById("day-form").onsubmit = function (event) {
+        event.preventDefault();
+        db.rpc("save_attendance_day", {
+          p_employee: row.id,
+          p_date: document.getElementById("day-date").value,
+          p_half: document.getElementById("day-half").checked,
+          p_half_reason: document.getElementById("day-reason").value.trim(),
+          p_ot_hours: Number(document.getElementById("day-ot").value || 0),
+          p_approve: document.getElementById("day-approve").checked
+        }).then(function (saved) {
+          if (saved.error) return flash(errText(saved.error));
+          flash("Day saved.", true);
+          loadDay(row.id);
+        });
+      };
+      document.getElementById("dtr-hist-open").onclick = function () {
+        state.history = !state.history;
+        paintDetail(false);
+      };
+      var histForm = document.getElementById("dtr-form");
+      if (histForm) {
+        histForm.onsubmit = function (event) {
+          event.preventDefault();
+          showHistory(row.id);
+        };
+        if (state.history) showHistory(row.id);
+      }
+      bindPhotos(box);
+      if (scroll) box.scrollIntoView({ block: "start" });
+    }
+    function loadDay(id) {
+      return db.from("attendance_days").select("half_day, half_reason, ot_hours, ot_status").eq("employee_id", id).eq("work_date", state.date).limit(1).then(function (result) {
+        if (gen !== viewGen || state.pick !== id) return;
+        state.day = result.error ? null : ((result.data || [])[0] || null);
+        paintDetail(false);
+      });
+    }
+    function loadPunches() {
+      var token = ++punchToken;
+      var date = state.date;
+      return db.from("attendance_punches").select("id, employee_id, punch_type, punched_at, work_date, source, reason, liveness").eq("work_date", date).then(function (result) {
+        if (token !== punchToken || gen !== viewGen) return;
+        if (result.error) return flash(errText(result.error));
+        state.punches = result.data || [];
+        paintDeck();
+        if (state.pick) loadDay(state.pick);
+        else paintDetail(false);
+      });
+    }
+    function openPerson(id) {
+      state.pick = id;
+      state.history = false;
+      state.day = null;
+      state.histStart = "";
+      state.histEnd = "";
+      paintDeck();
+      paintDetail(true);
+      loadDay(id);
+    }
+    function loadFaces() {
+      return db.from("employee_faces").select("employee_id, photo_content_type, photo_base64").then(function (res) {
+        if (!res.error) return res.data || [];
+        return db.from("employee_faces").select("employee_id").then(function (fallback) {
+          return fallback.error ? [] : (fallback.data || []);
+        });
+      });
+    }
     Promise.all([
-      db.from("employees").select("id, name, position, rest_day, shift_start, shift_end, active").order("name"),
-      db.from("attendance_punches").select("employee_id, punch_type, punched_at, work_date").eq("work_date", today)
+      db.from("employees").select("id, name, position, rest_day, shift_start, shift_end, active").eq("active", true).order("name"),
+      loadFaces()
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash(errText(parts[0].error));
-      var everyone = parts[0].data || [];
-      var punches = parts[1].error ? [] : (parts[1].data || []);
-      var byEmp = {};
-      punches.forEach(function (row) {
-        if (!byEmp[row.employee_id]) byEmp[row.employee_id] = [];
-        byEmp[row.employee_id].push(row);
-      });
-      var active = everyone.filter(function (row) { return row.active !== false; });
-      var inactive = everyone.length - active.length;
-      var expected = active.filter(function (row) { return Number(row.rest_day) !== weekday; });
-      var off = active.filter(function (row) { return Number(row.rest_day) === weekday; });
-      function shiftText(row) {
-        return String(row.shift_start || "").slice(0, 5) + "–" + String(row.shift_end || "").slice(0, 5);
-      }
-      var expectRows = expected.map(function (row) {
-        return "<tr class=\"tone-row tone-paid\"><td>" + esc(row.name) + "</td><td>" + esc(row.position || "—") + "</td><td>" + esc(shiftText(row)) + "</td><td>" + esc(punchTodayStatus(byEmp[row.id])) + "</td></tr>";
-      }).join("");
-      var offRows = off.map(function (row) {
-        return "<tr class=\"tone-row tone-unassigned\"><td>" + esc(row.name) + "</td><td>" + esc(row.position || "—") + "</td></tr>";
-      }).join("");
-      var schedule = "<section class=\"panel\"><h2>Schedule today</h2><p class=\"muted\">" + esc(today) + " · Manila. Expected " + expected.length + " · Day off " + off.length + (inactive ? " · " + inactive + " inactive not listed" : "") + ".</p>" +
-        "<h3>Expected in today (" + expected.length + ")</h3><div class=\"table-card\"><table><thead><tr><th>Name</th><th>Position</th><th>Shift</th><th>Status</th></tr></thead><tbody>" +
-        (expectRows || "<tr><td colspan=\"4\">None</td></tr>") + "</tbody></table></div>" +
-        "<h3>Day off today (" + off.length + ")</h3><div class=\"table-card\"><table><thead><tr><th>Name</th><th>Position</th></tr></thead><tbody>" +
-        (offRows || "<tr><td colspan=\"2\">None</td></tr>") + "</tbody></table></div></section>";
-      var people = active;
-      shell(schedule + "<section class=\"panel\"><h1>DTR</h1><form id=\"dtr-form\" class=\"grid two\">" +
-        "<div class=\"field\"><label>Employee</label><select id=\"dtr-emp\">" + people.map(function (row) { return "<option value=\"" + row.id + "\">" + esc(row.name) + "</option>"; }).join("") + "</select></div>" +
-        "<div class=\"field\"><label>From</label><input id=\"dtr-start\" type=\"date\" value=\"" + range.start + "\"></div>" +
-        "<div class=\"field\"><label>To</label><input id=\"dtr-end\" type=\"date\" value=\"" + range.end + "\"></div>" +
-        "<button class=\"btn\" type=\"submit\">Show</button></form><div id=\"dtr-out\"></div></section>");
-      function show() {
-        var id = document.getElementById("dtr-emp").value;
-        var start = document.getElementById("dtr-start").value;
-        var end = document.getElementById("dtr-end").value;
-        Promise.all([
-          db.from("attendance_punches").select("*").eq("employee_id", id).gte("work_date", start).lte("work_date", end).order("work_date").order("punched_at"),
-          db.from("attendance_days").select("*").eq("employee_id", id).gte("work_date", start).lte("work_date", end)
-        ]).then(function (parts) {
-          if (parts[0].error) return flash(errText(parts[0].error));
-          var punches = parts[0].data || [];
-          var days = parts[1].error ? [] : (parts[1].data || []);
-          function livenessText(value) {
-            if (!value) return "—";
-            var names = { left: "kaliwa", right: "kanan", nod: "tango" };
-            var name = names[value.challenge] || value.challenge || "";
-            var mark = value.passed ? "pumasa" : "hindi";
-            var ms = value.duration_ms != null ? " · " + value.duration_ms + "ms" : "";
-            return name + " · " + mark + ms;
-          }
-          var body = punches.map(function (row) {
-            return "<tr><td>" + esc(row.work_date) + "</td><td>" + esc(row.punch_type) + "</td><td>" + esc(manilaTime(row.punched_at)) + "</td><td>" + esc(row.source) + "</td><td>" + esc(row.reason || "") + "</td><td>" + esc(livenessText(row.liveness)) + "</td>" +
-              "<td><button type=\"button\" class=\"btn secondary\" data-selfie=\"" + row.id + "\">Photos</button></td></tr>";
-          }).join("");
-          document.getElementById("dtr-out").innerHTML = "<div class=\"table-wrap\"><table><thead><tr><th>Date</th><th>Punch</th><th>Time</th><th>Source</th><th>Reason</th><th>Liveness</th><th></th></tr></thead><tbody>" +
-            (body || "<tr><td colspan=\"7\">No punches in this cut-off.</td></tr>") + "</tbody></table></div><div id=\"photo-strip\"></div>" +
-            "<h2>Manual punch</h2><form id=\"man-form\" class=\"grid two\">" +
-            "<div class=\"field\"><label>Date</label><input id=\"man-date\" type=\"date\" value=\"" + start + "\" required></div>" +
-            "<div class=\"field\"><label>Type</label><select id=\"man-type\"><option value=\"clock_in\">clock in</option><option value=\"lunch_out\">lunch out</option><option value=\"lunch_in\">lunch in</option><option value=\"clock_out\">clock out</option></select></div>" +
-            "<div class=\"field\"><label>Time</label><input id=\"man-time\" type=\"datetime-local\" required></div>" +
-            "<div class=\"field\"><label>Reason</label><input id=\"man-reason\" required></div>" +
-            "<button class=\"btn\" type=\"submit\">Save manual punch</button></form>" +
-            "<h2>Half day and OT</h2><form id=\"day-form\" class=\"grid two\">" +
-            "<div class=\"field\"><label>Date</label><input id=\"day-date\" type=\"date\" value=\"" + start + "\"></div>" +
-            "<div class=\"field check\"><input id=\"day-half\" type=\"checkbox\"><label for=\"day-half\">Half day</label></div>" +
-            "<div class=\"field\"><label>Reason</label><input id=\"day-reason\"></div>" +
-            "<div class=\"field\"><label>OT hours</label><input id=\"day-ot\" type=\"number\" min=\"0\" step=\"0.25\" value=\"0\"></div>" +
-            "<div class=\"field check\"><input id=\"day-approve\" type=\"checkbox\"><label for=\"day-approve\">Approve OT (admin)</label></div>" +
-            "<button class=\"btn\" type=\"submit\">Save day</button></form>" +
-            "<p class=\"muted\">Days with a saved half-day flag: " + days.filter(function (row) { return row.half_day; }).map(function (row) { return row.work_date; }).join(", ") + "</p>";
-          document.getElementById("man-form").onsubmit = function (event) {
-            event.preventDefault();
-            db.rpc("manual_attendance", {
-              p_employee: id,
-              p_date: document.getElementById("man-date").value,
-              p_type: document.getElementById("man-type").value,
-              p_at: new Date(document.getElementById("man-time").value).toISOString(),
-              p_reason: document.getElementById("man-reason").value.trim(),
-              p_selfie: null
-            }).then(function (saved) {
-              if (saved.error) return flash(errText(saved.error));
-              flash("Manual punch saved.", true);
-              show();
-            });
-          };
-          document.getElementById("day-form").onsubmit = function (event) {
-            event.preventDefault();
-            db.rpc("save_attendance_day", {
-              p_employee: id,
-              p_date: document.getElementById("day-date").value,
-              p_half: document.getElementById("day-half").checked,
-              p_half_reason: document.getElementById("day-reason").value.trim(),
-              p_ot_hours: Number(document.getElementById("day-ot").value || 0),
-              p_approve: document.getElementById("day-approve").checked
-            }).then(function (saved) {
-              if (saved.error) return flash(errText(saved.error));
-              flash("Day saved.", true);
-              show();
-            });
-          };
-          document.getElementById("dtr-out").querySelectorAll("[data-selfie]").forEach(function (button) {
-            button.onclick = function () {
-              db.from("attendance_photos").select("content_type, image_base64, created_at").eq("punch_id", button.getAttribute("data-selfie")).order("created_at").limit(5).then(function (photo) {
-                if (photo.error) return flash(errText(photo.error));
-                var rows = photo.data || [];
-                if (!rows.length) return flash("No selfie stored.");
-                var html = rows.map(function (item) {
-                  var ct = /^image\/(jpeg|png|webp)$/.test(item.content_type || "") ? item.content_type : "image/jpeg";
-                  var b64 = item.image_base64 || "";
-                  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return "";
-                  var src = "data:" + ct + ";base64," + b64;
-                  return "<img alt=\"Punch photo\" src=\"" + esc(src) + "\" width=\"96\" height=\"96\" style=\"object-fit:cover;margin:0.25rem;border-radius:8px\">";
-                }).join("");
-                if (!html) return flash("No selfie stored.");
-                document.getElementById("photo-strip").innerHTML = html;
-              });
-            };
-          });
-        });
-      }
-      document.getElementById("dtr-form").onsubmit = function (event) { event.preventDefault(); show(); };
-      if (people.length) show();
+      state.people = parts[0].data || [];
+      (parts[1] || []).forEach(function (face) { state.faces[face.employee_id] = face; });
+      shell("<section class=\"panel\"><h1>Time IN / OUT</h1><p class=\"muted\">Daily view for the office. Face punches still happen on the kiosk.</p>" +
+        "<form id=\"dtr-day\" class=\"grid two\">" +
+        "<div class=\"field\"><label>Date</label><input id=\"dtr-date\" type=\"date\" value=\"" + esc(state.date) + "\"></div>" +
+        "<div class=\"field\"><label>Search name</label><input id=\"dtr-q\" placeholder=\"Name\"></div></form>" +
+        "<div id=\"dtr-summary\" class=\"dash-grid\"></div><p id=\"dtr-note\" class=\"muted\"></p></section>" +
+        "<div class=\"dtr-split\" id=\"dtr-split\"><div id=\"dtr-deck\"></div><div id=\"dtr-detail\"></div></div>");
+      document.getElementById("dtr-day").onsubmit = function (event) { event.preventDefault(); };
+      document.getElementById("dtr-date").onchange = function () {
+        state.date = this.value || manilaDate();
+        state.day = null;
+        loadPunches();
+      };
+      document.getElementById("dtr-q").oninput = function () {
+        state.q = this.value;
+        paintDeck();
+      };
+      document.getElementById("dtr-deck").onclick = function (event) {
+        var cardEl = event.target.closest("[data-dtr]");
+        if (!cardEl) return;
+        openPerson(cardEl.getAttribute("data-dtr"));
+      };
+      loadPunches();
     });
   }
 
