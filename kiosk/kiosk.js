@@ -291,6 +291,31 @@
     });
   }
 
+  function punchLabel(type) {
+    var labels = { clock_in: "Clock in", lunch_out: "Lunch out", lunch_in: "Lunch in", clock_out: "Clock out" };
+    if (labels[type]) return labels[type];
+    var text = String(type || "").replace(/[_-]+/g, " ").trim();
+    if (!text) return "Punch";
+    return text.replace(/\b[a-z]/g, function (ch) { return ch.toUpperCase(); });
+  }
+
+  function showPunchOk(name, type) {
+    var existing = document.getElementById("kiosk-done");
+    if (existing) existing.remove();
+    var overlay = document.createElement("div");
+    overlay.id = "kiosk-done";
+    overlay.className = "kiosk-done";
+    overlay.innerHTML = "<div class=\"kiosk-done-card\" role=\"status\"><p class=\"kiosk-done-title\">Punch successful</p><p class=\"kiosk-done-name\">" +
+      esc(name || "") + "</p><p class=\"kiosk-done-type\">" + esc(punchLabel(type)) + "</p></div>";
+    var timer = setTimeout(close, 4000);
+    function close() {
+      clearTimeout(timer);
+      if (overlay.parentNode) overlay.remove();
+    }
+    overlay.addEventListener("click", close);
+    document.body.appendChild(overlay);
+  }
+
   function openCamera() {
     if (!token()) return askToken();
     app.innerHTML = "<section class=\"panel kiosk-card\"><h1>Punch</h1><p class=\"muted\" id=\"kiosk-status\">Opening camera…</p>" +
@@ -300,7 +325,7 @@
       "<p id=\"kiosk-checks\" class=\"kiosk-checks\"></p></div>" +
       "<div class=\"actions kiosk-actions\"><button type=\"button\" class=\"btn\" id=\"punch\">Match and punch</button></div>" +
       "<p id=\"kiosk-msg\" class=\"kiosk-msg\"></p>" +
-      "<p class=\"kiosk-ver\" id=\"kiosk-ver\">20261128ae</p></section>";
+      "<p class=\"kiosk-ver\" id=\"kiosk-ver\">20261128af</p></section>";
     var video = document.getElementById("cam");
     var mark = document.getElementById("kiosk-ver");
     var hold = null;
@@ -391,9 +416,11 @@
           }
         }).then(function (saved) {
           if (saved.error) throw saved.error;
-          status.textContent = passed.person.name + " · " + ((saved.data && saved.data.punch_type) || "punched");
+          var punchType = (saved.data && saved.data.punch_type) || "";
+          status.textContent = passed.person.name + " · " + (punchType || "punched");
           var prompt = document.getElementById("kiosk-prompt");
           if (prompt) prompt.hidden = true;
+          showPunchOk(passed.person.name, punchType);
         });
       }).catch(function (error) {
         status.textContent = text(error);

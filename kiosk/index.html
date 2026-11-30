@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="manifest" href="/kiosk/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
-  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128ae" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="/admin/admin.css?v=20261128ae">
+  <link rel="icon" href="/assets/img/favicon-32.png?v=20261128af" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="/admin/admin.css?v=20261128af">
   <style>
     body.kiosk-page { min-height: 100vh; min-height: 100dvh; }
     body.kiosk-page .wrap {
@@ -133,6 +133,28 @@
     }
     body.kiosk-page .field input { min-height: 48px; border-radius: 12px; font-size: 1rem; }
     body.kiosk-page .kiosk-card > p { color: rgba(255, 255, 255, 0.78); }
+    .kiosk-done {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      background: rgba(8, 4, 6, 0.86);
+    }
+    .kiosk-done-card {
+      width: min(440px, 100%);
+      text-align: center;
+      padding: 1.7rem 1.15rem 1.5rem;
+      border-radius: 28px;
+      color: #fff;
+      background: linear-gradient(155deg, #ff1a1a, #b87333);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    }
+    .kiosk-done-title { margin: 0 0 0.55rem; font-size: 1.35rem; font-weight: 800; letter-spacing: 0.02em; }
+    .kiosk-done-name { margin: 0 0 0.4rem; font-size: clamp(2.1rem, 9vw, 3rem); font-weight: 800; line-height: 1.05; }
+    .kiosk-done-type { margin: 0; font-size: 1.7rem; font-weight: 700; }
     body.kiosk-page .kiosk-card > p.kiosk-ver {
       margin: 0.9rem 0 0;
       text-align: center;
@@ -151,8 +173,8 @@
   <main class="wrap" id="app">
     <section class="panel kiosk-card"><h1>Office kiosk</h1><p class="muted">Loading…</p></section>
   </main>
-  <script src="/admin/config.js?v=20261128ae"></script>
-  <script src="/kiosk/kiosk.js?v=20261128ae"></script>
+  <script src="/admin/config.js?v=20261128af"></script>
+  <script src="/kiosk/kiosk.js?v=20261128af"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/kiosk/sw.js", { scope: "/kiosk/" }).catch(function () {});
