@@ -4385,18 +4385,38 @@
   function renderEmployees() {
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Employees</h1><p class=\"muted\">Loading…</p></section>");
+    function loadFaces() {
+      return db.from("employee_faces").select("employee_id, updated_at, photo_content_type, photo_base64").then(function (res) {
+        if (!res.error) return res.data || [];
+        return db.from("employee_faces").select("employee_id, updated_at").then(function (fallback) {
+          return fallback.error ? [] : (fallback.data || []);
+        });
+      });
+    }
     Promise.all([
       db.from("employees").select("*").order("name"),
-      db.from("staff").select("id, name, email, role").eq("active", true).order("name")
+      db.from("staff").select("id, name, email, role").eq("active", true).order("name"),
+      loadFaces()
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash("Employees are not ready. Apply supabase/migrations/20261122_phase3_payroll.sql. " + errText(parts[0].error));
       var rows = parts[0].data || [];
       var staff = parts[1].error ? [] : (parts[1].data || []);
+      var faces = {};
+      (parts[2] || []).forEach(function (face) { faces[face.employee_id] = face; });
+      function faceCell(row) {
+        var face = faces[row.id];
+        if (!face) return "<span class=\"muted\">No face</span>";
+        if (face.photo_base64) {
+          return "<button type=\"button\" class=\"btn secondary\" data-face=\"" + esc(row.id) + "\"><img alt=\"Saved face\" width=\"64\" height=\"64\" style=\"width:64px;height:64px;object-fit:cover;border-radius:8px;display:block\" src=\"data:" + esc(face.photo_content_type || "image/jpeg") + ";base64," + esc(face.photo_base64) + "\"></button>";
+        }
+        var when = face.updated_at ? new Date(face.updated_at).toLocaleDateString() : "";
+        return "<span class=\"tone-chip tone-assigned\">Enrolled</span> <span class=\"muted\">" + esc(when) + "</span>";
+      }
       var body = rows.map(function (row) {
-        return "<tr><td>" + esc(row.name) + "</td><td>" + esc(row.position || "") + "</td><td>" + esc(row.rate_type) + "</td><td>" + esc(money(row.monthly_rate)) + "</td><td>" + esc(String(row.shift_start).slice(0, 5)) + "–" + esc(String(row.shift_end).slice(0, 5)) + "</td><td>" + (row.active ? "Yes" : "No") + "</td></tr>";
+        return "<tr><td>" + esc(row.name) + "</td><td>" + esc(row.position || "") + "</td><td>" + esc(row.rate_type) + "</td><td>" + esc(money(row.monthly_rate)) + "</td><td>" + esc(String(row.shift_start).slice(0, 5)) + "–" + esc(String(row.shift_end).slice(0, 5)) + "</td><td>" + (row.active ? "Yes" : "No") + "</td><td data-label=\"Face\">" + faceCell(row) + "</td></tr>";
       }).join("");
-      shell("<section class=\"panel\"><h1>Employees</h1><p class=\"muted\">Daily rate is monthly ÷ 26. Shift default is 9:00–18:00. Rest day 0 is Sunday. Enroll the face on this page, then the office phone uses <a href=\"/kiosk/\">/kiosk/</a>.</p>" +
+      shell("<section class=\"panel\"><h1>Employees</h1><p class=\"muted\">Daily rate is monthly ÷ 26. Shift default is 9:00–18:00. Rest day 0 is Sunday. Enroll the face on this page, then the office phone uses <a href=\"/kiosk/\">/kiosk/</a>. Older enrollments may show Enrolled without a photo until Save face is done again.</p>" +
         "<form id=\"emp-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Name</label><input id=\"emp-name\" required></div>" +
         "<div class=\"field\"><label>Position</label><input id=\"emp-position\"></div>" +
@@ -4411,12 +4431,14 @@
         "<button class=\"btn\" type=\"submit\">Save employee</button></form>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"kiosk-reg\">Register office phone</button></div>" +
         "<p id=\"kiosk-token\" class=\"muted\"></p></section>" +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Position</th><th>Rate</th><th>Monthly</th><th>Shift</th><th>Active</th></tr></thead><tbody>" +
-        (body || "<tr><td colspan=\"6\">No employees yet.</td></tr>") + "</tbody></table></div>" +
+        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Position</th><th>Rate</th><th>Monthly</th><th>Shift</th><th>Active</th><th>Face</th></tr></thead><tbody>" +
+        (body || "<tr><td colspan=\"7\">No employees yet.</td></tr>") + "</tbody></table></div>" +
         "<section class=\"panel\"><h2>Enroll face</h2><form id=\"face-form\" class=\"grid\">" +
         "<div class=\"field\"><label>Employee</label><select id=\"face-emp\">" + rows.map(function (row) { return "<option value=\"" + row.id + "\">" + esc(row.name) + "</option>"; }).join("") + "</select></div>" +
         "<video id=\"face-video\" autoplay playsinline width=\"320\" hidden></video>" +
-        "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"face-cam\">Open camera</button><button class=\"btn\" type=\"submit\">Save face</button></div></form></section>");
+        "<p id=\"face-saved\"></p><p id=\"face-status\"></p>" +
+        "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"face-cam\">Open camera</button><button class=\"btn\" id=\"face-save\" type=\"submit\">Save face</button></div></form></section>" +
+        "<div id=\"face-modal\" class=\"modal\" hidden><div class=\"modal-card\"><img id=\"face-large\" alt=\"Enrolled face\" style=\"width:100%;height:auto;border-radius:12px\"><button type=\"button\" class=\"btn secondary\" id=\"face-close\">Close</button></div></div>");
       document.getElementById("emp-form").onsubmit = function (event) {
         event.preventDefault();
         db.rpc("save_employee", {
@@ -4449,9 +4471,42 @@
           video.srcObject = stream;
         }).catch(function (error) { flash(errText(error)); });
       };
+      var statusLine = document.getElementById("face-status");
+      var savedLine = document.getElementById("face-saved");
+      function showSaved() {
+        var face = faces[document.getElementById("face-emp").value];
+        if (!savedLine) return;
+        if (face && face.photo_base64) {
+          savedLine.innerHTML = "<img alt=\"Saved face\" width=\"64\" height=\"64\" style=\"width:64px;height:64px;object-fit:cover;border-radius:8px\" src=\"data:" + esc(face.photo_content_type || "image/jpeg") + ";base64," + esc(face.photo_base64) + "\">";
+        } else if (face) {
+          savedLine.textContent = "Enrolled, no photo yet.";
+        } else {
+          savedLine.textContent = "No face saved.";
+        }
+      }
+      document.getElementById("face-emp").onchange = showSaved;
+      showSaved();
+      app.querySelectorAll("[data-face]").forEach(function (button) {
+        button.onclick = function () {
+          var face = faces[button.getAttribute("data-face")];
+          if (!face || !face.photo_base64) return;
+          document.getElementById("face-large").src = "data:" + (face.photo_content_type || "image/jpeg") + ";base64," + face.photo_base64;
+          document.getElementById("face-modal").hidden = false;
+        };
+      });
+      document.getElementById("face-close").onclick = function () { document.getElementById("face-modal").hidden = true; };
       document.getElementById("face-form").onsubmit = function (event) {
         event.preventDefault();
-        if (!video.srcObject) return flash("Open the camera first.");
+        var saveBtn = document.getElementById("face-save");
+        function say(message, ok) {
+          if (statusLine) {
+            statusLine.textContent = message;
+            statusLine.className = ok ? "muted" : "";
+          }
+          flash(message, !!ok);
+        }
+        if (!video.srcObject) return say("Open the camera first.");
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Saving…"; }
         loadScript("https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js").then(function () {
           var weights = "https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights";
           var api = window.faceapi;
@@ -4464,16 +4519,31 @@
         }).then(function (api) {
           return api.detectSingleFace(video, new api.TinyFaceDetectorOptions()).withFaceLandmarks(true).withFaceDescriptor();
         }).then(function (found) {
-          if (!found) return flash("No face in the camera.");
+          if (!found) { say("No face in the camera."); return null; }
+          var canvas = document.createElement("canvas");
+          var width = video.videoWidth || 320;
+          var height = video.videoHeight || 240;
+          var scale = Math.min(1, 320 / width);
+          canvas.width = Math.max(1, Math.round(width * scale));
+          canvas.height = Math.max(1, Math.round(height * scale));
+          canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+          var dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+          var comma = dataUrl.indexOf(",");
           return db.rpc("enroll_employee_face", {
             p_employee: document.getElementById("face-emp").value,
-            p_descriptor: Array.from(found.descriptor)
+            p_descriptor: Array.from(found.descriptor),
+            p_photo: comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl,
+            p_content_type: "image/jpeg"
           });
         }).then(function (result) {
           if (!result) return;
-          if (result.error) return flash(errText(result.error));
-          flash("Face enrolled.", true);
-        }).catch(function (error) { flash(errText(error)); });
+          if (result.error) return say(errText(result.error));
+          say("Face enrolled.", true);
+          renderEmployees();
+        }).catch(function (error) { say(errText(error)); })
+          .then(function () {
+            if (saveBtn && saveBtn.isConnected) { saveBtn.disabled = false; saveBtn.textContent = "Save face"; }
+          });
       };
     });
   }
