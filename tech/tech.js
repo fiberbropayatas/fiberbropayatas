@@ -40,9 +40,22 @@
     var found = TYPES.filter(function (item) { return item[0] === code; })[0];
     return found ? found[1] : (code || "Ticket");
   }
-  function badge(status) {
-    var cls = status === "In Progress" ? "amber" : (status === "Closed - Resolved" ? "green" : "red");
-    return "<span class=\"tech-badge " + cls + "\">" + esc(status || "Open") + "</span>";
+  function jobTone(row) {
+    if (row.status === "Closed - Resolved") return ["resolved", "Resolved"];
+    if (row.status === "In Progress") return ["progress", "In Progress"];
+    if (!row.assigned_to) return ["unassigned", "Unassigned"];
+    return ["assigned", "Assigned"];
+  }
+  function badge(row) {
+    var tone = jobTone(row);
+    return "<span class=\"tone-chip tone-" + tone[0] + "\">" + esc(tone[1]) + "</span>";
+  }
+  function legend() {
+    return "<p class=\"tone-legend\">" +
+      "<span class=\"tone-chip tone-unassigned\">Unassigned</span> " +
+      "<span class=\"tone-chip tone-assigned\">Assigned</span> " +
+      "<span class=\"tone-chip tone-progress\">In Progress</span> " +
+      "<span class=\"tone-chip tone-resolved\">Resolved</span></p>";
   }
   function age(value) {
     if (!value) return "—";
@@ -152,7 +165,8 @@
   }
 
   function card(row, claim) {
-    return "<article class=\"panel tech-card\" data-open=\"" + esc(row.id) + "\"><div class=\"tech-card-top\"><strong>" + esc(row.ticket_no || typeLabel(row.ticket_type)) + "</strong>" + badge(row.status) + "</div>" +
+    var tone = jobTone(row);
+    return "<article class=\"panel tech-card tone-row tone-" + tone[0] + "\" data-open=\"" + esc(row.id) + "\"><div class=\"tech-card-top\"><strong>" + esc(row.ticket_no || typeLabel(row.ticket_type)) + "</strong>" + badge(row) + "</div>" +
       "<p>" + esc(row.customer_name || "No customer") + (row.account_number ? " · " + esc(row.account_number) : "") + "</p>" +
       "<p class=\"muted\">" + esc(typeLabel(row.ticket_type)) + " · " + esc(row.area || "No area") + " · " + esc(row.issue || "") + "</p>" +
       (claim ? "<button type=\"button\" class=\"btn\" data-claim=\"" + esc(row.id) + "\">Claim</button>" : "") + "</article>";
@@ -190,14 +204,15 @@
         if (!list.length) return "";
         return "<h2>" + esc(type[1]) + " <span class=\"chip-count\">" + list.length + "</span></h2>" + list.map(function (row) {
           var helpers = (row.helpers || []).map(function (item) { return item.name || item; }).join(", ");
-          return "<article class=\"panel tech-card\" data-open=\"" + esc(row.id) + "\"><div class=\"tech-card-top\"><strong>" + esc(row.ticket_no || typeLabel(row.ticket_type)) + "</strong>" + badge(row.status) + "</div>" +
+          var tone = jobTone(row);
+          return "<article class=\"panel tech-card tone-row tone-" + tone[0] + "\" data-open=\"" + esc(row.id) + "\"><div class=\"tech-card-top\"><strong>" + esc(row.ticket_no || typeLabel(row.ticket_type)) + "</strong>" + badge(row) + "</div>" +
             "<p>" + esc(row.customer_name || "No customer") + " · " + esc(row.area || "No area") + "</p>" +
             "<p class=\"muted\">LP " + esc(row.lp || "—") + " · NAP " + esc(row.nap || "—") + " · Port " + esc(row.port || "—") + " · " + esc(age(row.created_at)) + "</p>" +
             "<p class=\"muted\">" + esc(row.issue || "") + (helpers ? " · helpers " + esc(helpers) : "") + "</p></article>";
         }).join("");
       }).join("") || "<p class=\"muted\">No open tickets.</p>";
     }
-    shell("<section class=\"tech-list\">" + html + "</section>");
+    shell("<section class=\"tech-list\">" + legend() + html + "</section>");
     app.querySelectorAll("[data-open]").forEach(function (node) {
       node.onclick = function (event) {
         if (event.target.closest && event.target.closest("[data-claim]")) return;
@@ -234,7 +249,7 @@
     });
     var install = row.ticket_type === "INSTALLATION" && !closed;
     var body = "<button type=\"button\" class=\"btn secondary\" id=\"back\">Back</button>" +
-      "<section class=\"panel\"><h1>" + esc(row.ticket_no || typeLabel(row.ticket_type)) + "</h1>" + badge(row.status) +
+      "<section class=\"panel\"><h1>" + esc(row.ticket_no || typeLabel(row.ticket_type)) + "</h1>" + badge(row) +
       "<p>" + esc(row.customer_name || "No customer") + (row.account_number ? " · " + esc(row.account_number) : "") + "</p>" +
       "<p class=\"muted\">PPPoE " + esc(row.pppoe || "—") + " · " + esc(row.area || "No area") + (row.landmark ? " · " + esc(row.landmark) : "") + "</p>" +
       "<p class=\"muted\">LP " + esc(row.lp || "—") + " · NAP " + esc(row.nap || "—") + " · Port " + esc(row.port || "—") + "</p>" +

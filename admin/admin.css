@@ -1104,6 +1104,17 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.05); }
 .stage-ticketed { background: rgba(170, 90, 210, 0.35); color: #f3d9ff; }
 .stage-installing { background: rgba(40, 170, 120, 0.35); color: #c9ffe6; }
 .stage-active { background: rgba(255, 60, 60, 0.32); color: #ffd6d6; }
+.tone-chip { display: inline-block; border-radius: 999px; padding: 0.12rem 0.5rem; font-size: 0.75rem; font-weight: 700; }
+.tone-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 0.4rem 0 0.7rem; }
+.tone-paid, .tone-row.tone-paid { background: rgba(40, 170, 120, 0.22); color: #d8ffe9; }
+.tone-due, .tone-row.tone-due { background: rgba(224, 160, 60, 0.24); color: #ffe7c2; }
+.tone-disconnected, .tone-row.tone-disconnected { background: rgba(150, 150, 160, 0.28); color: #f1f1f4; }
+.tone-unassigned, .tone-row.tone-unassigned { background: rgba(120, 140, 170, 0.28); color: #e4eeff; }
+.tone-assigned, .tone-row.tone-assigned { background: rgba(70, 130, 210, 0.3); color: #d7e7ff; }
+.tone-progress, .tone-row.tone-progress { background: rgba(224, 140, 40, 0.3); color: #ffe4c2; }
+.tone-resolved, .tone-row.tone-resolved { background: rgba(40, 170, 120, 0.28); color: #d8ffe9; }
+tr.tone-row { box-shadow: inset 4px 0 0 currentColor; }
+.tone-focus { outline: 2px solid #ffb4a8; }
 .cust-row:hover { background: rgba(255, 255, 255, 0.06); }
 .cust-head h1 { color: #fff; }
 .dash-section h2 { margin-bottom: 0.15rem; }

@@ -250,6 +250,32 @@
     });
   }
 
+  function toneChip(kind, label) {
+    return "<span class=\"tone-chip tone-" + kind + "\">" + esc(label) + "</span>";
+  }
+  function toneLegend(items) {
+    return "<p class=\"tone-legend\">" + items.map(function (item) { return toneChip(item[0], item[1]); }).join(" ") + "</p>";
+  }
+  function ticketTone(row) {
+    if (!row) return ["unassigned", "Unassigned"];
+    if (row.status === "Closed - Resolved" || row.status === "resolved") return ["resolved", "Resolved"];
+    if (row.status === "In Progress" || row.status === "ongoing") return ["progress", "In Progress"];
+    if (!row.assigned_to && !row.technician_id) return ["unassigned", "Unassigned"];
+    return ["assigned", "Assigned"];
+  }
+  function customerPayTone(row) {
+    if (!row) return null;
+    if (row.for_disconnection) return ["disconnected", "Disconnected"];
+    var acct = String(row.account_status || "").toLowerCase();
+    if (acct.indexOf("disconnect") !== -1) return ["disconnected", row.account_status];
+    if (row.stage && row.stage !== "active") return null;
+    var cleared = String(row.balance_status || "") === "Cleared";
+    var bal = row.total_balance;
+    var hasBal = bal != null && bal !== "" && !isNaN(Number(bal));
+    if (cleared || (hasBal && Number(bal) <= 0)) return ["paid", "No balance"];
+    if ((row.balance_status && !cleared) || (hasBal && Number(bal) > 0)) return ["due", "May balance"];
+    return null;
+  }
   function errText(error) {
     if (!error) return "Something went wrong.";
     return error.message || error.details || "Something went wrong.";
@@ -403,35 +429,41 @@
   var PERM_MODULES = ["customers", "billing", "payments", "tickets", "installations", "payroll_dtr", "investors", "network", "inventory", "reports", "settings", "users"];
   var PERM_ACTIONS = ["view", "create", "edit", "approve", "delete", "export", "print"];
   var NAV_GROUPS = [
-    ["Today", [
-      ["dashboard", "Dashboard", "dashboard"],
+    ["", [["dashboard", "Dashboard", "dashboard"]]],
+    ["Installation", [
       ["customers", "Customers", "customers"],
-      ["tickets", "Install tickets", "tickets"],
-      ["repairs", "Repairs", "repairs"]
+      ["tickets", "Install tickets", "tickets"]
     ]],
-    ["Money", [
+    ["Masterlist", [
       ["billing", "Billing", "billing"],
       ["payments", "Payments", "payments"],
       ["gcash", "GCash refs", "payments"],
-      ["finance", "Finance", "billing"],
-      ["logbook", "Logbook", "tickets"]
+      ["logbook", "Logbook", "tickets"],
+      ["finance", "Finance", "billing"]
     ]],
-    ["More", [
-      ["exec", "Executive", "dashboard"],
+    ["Tickets", [
+      ["repairs", "Repairs", "repairs"],
       ["ops", "Tickets", "tickets"],
-      ["dispatch", "Dispatch", "technicians"],
-      ["inventory", "Inventory", "repairs"],
-      ["staff", "Staff", "technicians"],
-      ["modems", "Modems", "repairs"],
-      ["map", "Map", "map"],
-      ["investors", "Investors", "investors"],
-      ["accounts", "Account splits", "investors"],
-      ["commission", "Commission", "billing"],
-      ["technicians", "Technicians", "technicians"],
+      ["dispatch", "Dispatch", "technicians"]
+    ]],
+    ["Payroll", [
       ["employees", "Employees", "technicians"],
       ["dtr", "DTR", "tickets"],
       ["adjustments", "Adjustments", "billing"],
-      ["payroll", "Payroll", "payments"],
+      ["payroll", "Payroll", "payments"]
+    ]],
+    ["Investors", [
+      ["investors", "Investors", "investors"],
+      ["accounts", "Account splits", "investors"],
+      ["commission", "Commission", "billing"]
+    ]],
+    ["More", [
+      ["exec", "Executive", "dashboard"],
+      ["map", "Map", "map"],
+      ["inventory", "Inventory", "repairs"],
+      ["modems", "Modems", "repairs"],
+      ["staff", "Staff", "technicians"],
+      ["technicians", "Technicians", "technicians"],
       ["settings", "Settings", "settings"],
       ["admins", "Admins", "admins"],
       ["roles", "Roles", "admins"],
@@ -593,7 +625,7 @@
           iconSvg(item[2], "nav-icon") + "<span>" + item[1] + "</span></a>";
       }).join("");
       if (!links) return "";
-      return "<p class=\"nav-label\">" + group[0] + "</p>" + links;
+      return (group[0] ? "<p class=\"nav-label\">" + group[0] + "</p>" : "") + links;
     }).join("");
   }
 
@@ -702,12 +734,15 @@
       var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
       var key = flowKey(row);
       var chip = FLOW_CHIPS.filter(function (item) { return item.id === key; })[0] || { label: "" };
-      return "<tr class=\"cust-row\" data-go=\"customer/" + esc(row.id) + "\">" +
+      var pay = customerPayTone(row);
+      var tone = pay ? pay[0] : key;
+      var stageLabelText = pay ? pay[1] : chip.label;
+      return "<tr class=\"cust-row tone-row tone-" + esc(tone) + "\" data-go=\"customer/" + esc(row.id) + "\">" +
         "<td data-label=\"Name\" data-col=\"name\">" + esc(title) + "</td>" +
         "<td data-label=\"Account\" data-col=\"account\">" + esc(row.account_number || "—") + "</td>" +
         "<td data-label=\"Mobile\" data-col=\"mobile\">" + esc(row.mobile || row.contact_number || "—") + "</td>" +
         "<td data-label=\"Area\" data-col=\"area\">" + esc(row.area || "—") + "</td>" +
-        "<td data-label=\"Stage\" data-col=\"stage\"><span class=\"stage-badge stage-" + esc(key) + "\">" + esc(chip.label) + "</span></td>" +
+        "<td data-label=\"Stage\" data-col=\"stage\">" + (pay ? toneChip(pay[0], stageLabelText) : "<span class=\"stage-badge stage-" + esc(key) + "\">" + esc(chip.label) + "</span>") + "</td>" +
         "<td data-label=\"\" data-col=\"next\"><a class=\"btn secondary next-step\" href=\"#customer/" + esc(row.id) + "\">Next step →</a></td></tr>";
     }).join("");
     shell(
@@ -715,6 +750,7 @@
       tabs +
       "<div class=\"filters cust-filters\"><input id=\"q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.q) + "\">" +
       "<select id=\"area\">" + areaOptions + "</select></div>" +
+      toneLegend([["paid", "No balance"], ["due", "May balance"], ["disconnected", "Disconnected"]]) +
       "<div class=\"table-card cust-table\"><table><thead><tr><th>Name</th><th>Account</th><th>Mobile</th><th>Area</th><th>Stage</th><th></th></tr></thead><tbody>" +
       (rows || "<tr><td colspan=\"6\">No customers in this view.</td></tr>") + "</tbody></table></div>"
     );
@@ -1425,15 +1461,17 @@
           }).join("");
           if (row.assigned_to && !known) options += "<option value=\"" + esc(row.assigned_to) + "\" selected>" + esc(row.assigned_to) + "</option>";
           var when = row.created_at ? new Date(row.created_at).toLocaleString() : "";
-          var mark = row.id === focusId ? " style=\"background:#fff4e8\"" : "";
-          return "<tr id=\"install-" + esc(row.id) + "\"" + mark + "><td data-label=\"Ticket\">" + esc(row.ticket_no || "") + "</td>" +
+          var job = ticketTone(row);
+          var mark = row.id === focusId ? " tone-focus" : "";
+          return "<tr id=\"install-" + esc(row.id) + "\" class=\"tone-row tone-" + job[0] + mark + "\"><td data-label=\"Ticket\">" + esc(row.ticket_no || "") + "</td>" +
             "<td data-label=\"Customer\"><a href=\"#customer/" + esc(row.customer_id || "") + "\">" + esc(title) + "</a>" +
             (person.account_number ? "<br><span class=\"muted\">" + esc(person.account_number) + "</span>" : "") + "</td>" +
-            "<td data-label=\"Status\">" + esc(row.status || "") + "</td>" +
+            "<td data-label=\"Status\">" + toneChip(job[0], job[1]) + "</td>" +
             "<td data-label=\"Technician\"><select data-assign=\"" + esc(row.id) + "\">" + options + "</select></td>" +
             "<td data-label=\"Created\">" + esc(when) + "</td></tr>";
         }).join("");
         shell("<section class=\"panel\"><h1>Install tickets</h1><p class=\"muted\">Installation tickets created from the customer workflow (step 4). Technicians claim them in the tech portal.</p>" +
+          toneLegend([["unassigned", "Unassigned"], ["assigned", "Assigned"], ["progress", "In Progress"], ["resolved", "Resolved"]]) +
           "<label>Status <select id=\"install-filter\">" +
           "<option value=\"active\"" + (filter === "active" ? " selected" : "") + ">Not resolved</option>" +
           "<option value=\"open\"" + (filter === "open" ? " selected" : "") + ">Open</option>" +
@@ -1939,7 +1977,7 @@
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Billing</h1><p class=\"muted\">Loading bills…</p></section>");
     Promise.all([
-      db.from("invoices").select("*, customers(id, name, account_number, plan, plan_speed, address, monthly_bill, price)").order("due_date", { ascending: true }),
+      db.from("invoices").select("*, customers(id, name, account_number, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
       db.from("payments").select("*, customers(name, account_number), invoices(period, id)").order("submitted_at", { ascending: false }),
       db.from("app_settings").select("key, value").in("key", ["grace_days"])
     ]).then(function (parts) {
@@ -1976,12 +2014,20 @@
         var person = row.customers || {};
         return ((person.name || "") + " " + (person.account_number || "") + " " + (row.period || "") + " " + (row.id || "")).toLowerCase();
       }
+      function billTone(row) {
+        var person = row.customers || {};
+        if (person.for_disconnection) return ["disconnected", "Disconnected"];
+        if (row.status === "paid") return ["paid", "Paid"];
+        if (row.status === "void") return ["unassigned", "Void"];
+        return ["due", "May balance"];
+      }
       function billRow(row) {
         var person = row.customers || {};
-        return "<tr data-search=\"" + esc(searchBlob(row)) + "\" data-status=\"" + esc(row.status) + "\" data-period=\"" + esc(row.period) + "\" data-month=\"" + esc(String(row.period || row.due_date || "").slice(5, 7)) + "\" data-year=\"" + esc(String(row.period || row.due_date || "").slice(0, 4)) + "\" data-bucket=\"" + esc(row._bucket) + "\">" +
+        var tone = billTone(row);
+        return "<tr class=\"tone-row tone-" + tone[0] + "\" data-search=\"" + esc(searchBlob(row)) + "\" data-status=\"" + esc(row.status) + "\" data-period=\"" + esc(row.period) + "\" data-month=\"" + esc(String(row.period || row.due_date || "").slice(5, 7)) + "\" data-year=\"" + esc(String(row.period || row.due_date || "").slice(0, 4)) + "\" data-bucket=\"" + esc(row._bucket) + "\">" +
           "<td data-label=\"Customer\">" + esc(person.name || "") + "<br><span class=\"muted\">" + esc(person.account_number || "") + "</span></td>" +
           "<td data-label=\"Period\">" + esc(row.period) + "</td><td data-label=\"Amount\">" + esc(money(row.amount)) + "</td>" +
-          "<td data-label=\"Due\">" + esc(row.due_date || "—") + "</td><td data-label=\"Status\">" + statusPill(row._bucket === "grace" || row._bucket === "overdue" ? row._bucket : row.status) + "</td>" +
+          "<td data-label=\"Due\">" + esc(row.due_date || "—") + "</td><td data-label=\"Status\">" + toneChip(tone[0], tone[1]) + " " + statusPill(row._bucket === "grace" || row._bucket === "overdue" ? row._bucket : row.status) + "</td>" +
           "<td data-label=\"\">" +
           "<button type=\"button\" class=\"btn secondary\" data-soa=\"" + esc(person.id || row.customer_id) + "\" data-invoice=\"" + row.id + "\">Download SOA</button> " +
           "<button type=\"button\" class=\"btn secondary\" data-rcpt=\"" + esc(person.id || row.customer_id) + "\" data-invoice=\"" + row.id + "\">Receipt</button> " +
@@ -2028,6 +2074,7 @@
         "<select id=\"bill-status\"><option value=\"\">All statuses</option><option>unpaid</option><option>pending</option><option>paid</option><option>void</option><option>grace</option><option>overdue</option></select>" +
         "<select id=\"bill-month\"><option value=\"\">All months</option>" + ["01","02","03","04","05","06","07","08","09","10","11","12"].map(function (month) { return "<option value=\"" + month + "\">" + month + "</option>"; }).join("") + "</select>" +
         "<select id=\"bill-year\"><option value=\"\">All years</option>" + years.map(function (year) { return "<option>" + esc(year) + "</option>"; }).join("") + "</select></div>" +
+        toneLegend([["paid", "Paid"], ["due", "May balance"], ["disconnected", "Disconnected"]]) +
         "<div class=\"table-card\" id=\"pane-bills\"" + (billingTab === "bills" ? "" : " hidden") + "><table id=\"bill-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
         (invoices.map(billRow).join("") || "<tr><td colspan=\"6\">No bills yet.</td></tr>") + "</tbody></table></div>" +
         "<div class=\"table-card\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
@@ -2534,9 +2581,12 @@
         if (!box) return;
         if (res.error) { box.innerHTML = "<p>" + esc(errText(res.error)) + "</p>"; return; }
         var rows = res.data || [];
-        box.innerHTML = rows.length ? "<table><thead><tr><th>Technician</th><th>Status</th></tr></thead><tbody>" + rows.map(function (row) {
-          return "<tr><td>" + esc(row.name || "") + "</td><td>" + esc(labels[row.status] || row.status || "") + "</td></tr>";
-        }).join("") + "</tbody></table>" : "<p>No active technicians.</p>";
+        var legend = toneLegend([["unassigned", "Unassigned"], ["assigned", "Assigned"], ["progress", "In Progress"], ["resolved", "Resolved"]]);
+        box.innerHTML = legend + (rows.length ? "<table><thead><tr><th>Technician</th><th>Status</th></tr></thead><tbody>" + rows.map(function (row) {
+          var kind = (row.status === "working") ? "progress" : ((row.status === "assigned" || row.status === "on_the_way") ? "assigned" : "unassigned");
+          var label = kind === "progress" ? "In Progress" : (kind === "assigned" ? "Assigned" : "Unassigned");
+          return "<tr class=\"tone-row tone-" + kind + "\"><td data-label=\"Technician\">" + esc(row.name || "") + "</td><td data-label=\"Status\">" + toneChip(kind, label) + " <span class=\"muted\">" + esc(labels[row.status] || row.status || "") + "</span></td></tr>";
+        }).join("") + "</tbody></table>" : "<p>No active technicians.</p>");
       });
     }
     pull();
@@ -3365,8 +3415,9 @@
           var person = row.customers || {};
           var next = status === "pending" ? "ongoing" : (status === "ongoing" ? "resolved" : "");
           var prev = status === "resolved" ? "ongoing" : (status === "ongoing" ? "pending" : "");
-          return "<article class=\"row-card\"><strong>" + esc(row.title) + "</strong><p class=\"meta\">" +
-            esc(person.name || "No customer") + " · " + esc(row.priority) + (row.technicians ? " · " + esc(row.technicians.name) : "") + "</p>" +
+          var job = ticketTone({ status: row.status === "resolved" ? "Closed - Resolved" : (row.status === "ongoing" ? "In Progress" : row.status), technician_id: row.technician_id, assigned_to: row.technician_id });
+          return "<article class=\"row-card tone-row tone-" + job[0] + "\"><strong>" + esc(row.title) + "</strong><p class=\"meta\">" +
+            esc(person.name || "No customer") + " · " + esc(row.priority) + " · " + toneChip(job[0], row.technician_id ? (job[1] + (row.technicians ? " · " + row.technicians.name : "")) : "Unassigned") + "</p>" +
             "<p>" + esc(row.description || "") + "</p>" +
             "<div class=\"actions\">" +
             (prev ? "<button type=\"button\" class=\"btn secondary\" data-repair=\"" + row.id + "\" data-status=\"" + prev + "\">Move to " + titles[prev] + "</button>" : "") +
@@ -3383,7 +3434,9 @@
         "<div class=\"field\"><label>Title</label><input id=\"repair-title\" required></div>" +
         "<div class=\"field\"><label>Priority</label><select id=\"repair-priority\"><option>low</option><option selected>normal</option><option>high</option></select></div>" +
         "<div class=\"field\"><label>Description</label><textarea id=\"repair-desc\"></textarea></div>" +
-        "<button class=\"btn\" type=\"submit\">Create ticket</button></form></section><div class=\"kanban\">" + columns + "</div>");
+        "<button class=\"btn\" type=\"submit\">Create ticket</button></form>" +
+        toneLegend([["unassigned", "Unassigned"], ["assigned", "Assigned"], ["progress", "In Progress"], ["resolved", "Resolved"]]) +
+        "</section><div class=\"kanban\">" + columns + "</div>");
       document.getElementById("repair-form").onsubmit = function (event) {
         event.preventDefault();
         db.from("repair_tickets").insert({
@@ -3676,7 +3729,7 @@
     shell("<section class=\"panel\"><h1>GCash refs</h1><p class=\"muted\">Loading…</p></section>");
     Promise.all([
       db.from("gcash_accounts").select("*").order("name"),
-      db.from("gcash_refs").select("*, gcash_accounts(name)").order("txn_date", { ascending: false })
+      db.from("gcash_refs").select("*, gcash_accounts(name), payments(customer_id, customers(name, account_number))").order("txn_date", { ascending: false })
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash("GCash refs are not ready. Apply supabase/migrations/20261120_phase1_payments.sql. " + errText(parts[0].error));
@@ -3687,10 +3740,17 @@
       }).join("");
       var body = refs.map(function (row) {
         var acct = (row.gcash_accounts && row.gcash_accounts.name) || "";
-        return "<tr data-account=\"" + esc(row.gcash_account_id || "") + "\" data-date=\"" + esc(row.txn_date || "") + "\">" +
+        var pay = row.payments || {};
+        var person = pay.customers || {};
+        var client = (person.name || person.account_number) ? ((person.name || "") + (person.account_number ? " · " + person.account_number : "")) : "";
+        var showClient = row.status === "processed" || (row.status === "matched" && row.payment_id);
+        var kind = row.duplicate_flag ? "disconnected" : (row.status === "processed" ? "paid" : (row.status === "matched" ? "assigned" : "due"));
+        var label = row.duplicate_flag ? "duplicate" : (row.status || "unmatched");
+        return "<tr class=\"tone-row tone-" + kind + "\" data-account=\"" + esc(row.gcash_account_id || "") + "\" data-date=\"" + esc(row.txn_date || "") + "\">" +
           "<td data-label=\"Account\">" + esc(acct) + "</td><td data-label=\"Date\">" + esc(row.txn_date || "") + "</td>" +
-          "<td data-label=\"Ref\">" + esc(row.ref_number) + (row.duplicate_flag ? " <span class=\"tag\">duplicate</span>" : "") + "</td>" +
-          "<td data-label=\"Amount\">" + esc(money(row.amount)) + "</td><td data-label=\"Status\">" + statusPill(row.status) + "</td></tr>";
+          "<td data-label=\"Ref\">" + esc(row.ref_number) + "</td>" +
+          "<td data-label=\"Client\">" + esc(showClient ? (client || "—") : "—") + "</td>" +
+          "<td data-label=\"Amount\">" + esc(money(row.amount)) + "</td><td data-label=\"Status\">" + toneChip(kind, label) + "</td></tr>";
       }).join("");
       shell("<section class=\"panel\"><h1>GCash refs</h1>" +
         "<p class=\"muted\">Paste lines like 2026-11-16 3047334127750 500.00. Spaces in the ref are removed. A repeated ref is saved with a duplicate flag and is not used for matching.</p>" +
@@ -3704,8 +3764,9 @@
         "<form id=\"gcash-bulk\" class=\"grid\"><div class=\"field\"><label for=\"gcash-lines\">Bulk paste</label><textarea id=\"gcash-lines\" placeholder=\"One payment per line\"></textarea></div>" +
         "<button class=\"btn secondary\" type=\"submit\">Save pasted lines</button></form></section>" +
         "<div class=\"filters\"><select id=\"gcash-filter-account\"><option value=\"\">All accounts</option>" + options + "</select><input id=\"gcash-filter-date\" type=\"date\"><strong id=\"gcash-total\"></strong></div>" +
-        "<div class=\"table-card\"><table id=\"gcash-table\"><thead><tr><th>Account</th><th>Date</th><th>Ref</th><th>Amount</th><th>Status</th></tr></thead><tbody>" +
-        (body || "<tr><td colspan=\"5\">No refs yet.</td></tr>") + "</tbody></table></div>");
+        toneLegend([["due", "Unmatched"], ["assigned", "Matched"], ["paid", "Processed"], ["disconnected", "Duplicate"]]) +
+        "<div class=\"table-card\"><table id=\"gcash-table\"><thead><tr><th>Account</th><th>Date</th><th>Ref</th><th>Client</th><th>Amount</th><th>Status</th></tr></thead><tbody>" +
+        (body || "<tr><td colspan=\"6\">No refs yet.</td></tr>") + "</tbody></table></div>");
       function totalVisible() {
         var account = document.getElementById("gcash-filter-account").value;
         var date = document.getElementById("gcash-filter-date").value;
@@ -3717,7 +3778,7 @@
           row.hidden = !show;
           if (show) {
             count += 1;
-            var amount = row.children[3] ? row.children[3].textContent : "";
+            var amount = row.children[4] ? row.children[4].textContent : "";
             sum += Number(String(amount).replace(/[^0-9.]/g, "")) || 0;
           }
         });
@@ -3798,12 +3859,14 @@
         return "<option value=\"" + row.id + "\">" + esc((row.account_number ? row.account_number + " · " : "") + (row.name || "Customer")) + "</option>";
       }).join("");
       var body = rows.map(function (row) {
-        return "<tr><td data-label=\"Date\">" + esc(row.collection_date || "") + "</td>" +
+        var kind = row.status === "processed" ? "paid" : (row.status === "unmatched" ? "due" : "unassigned");
+        var when = row.status === "processed" && row.processed_at ? " · " + row.processed_at : "";
+        return "<tr class=\"tone-row tone-" + kind + "\"><td data-label=\"Date\">" + esc(row.collection_date || "") + "</td>" +
           "<td data-label=\"Client\">" + esc(row.client_name || "") + "</td>" +
           "<td data-label=\"Ref\">" + esc(row.gcash_ref || "") + "</td>" +
           "<td data-label=\"Amount\">" + esc(money(row.amount)) + "</td>" +
           "<td data-label=\"Cut-off\">" + esc(row.cutoff || "") + "</td>" +
-          "<td data-label=\"Status\">" + esc(row.status) + (row.match_reason ? "<br><span class=\"muted\">" + esc(row.match_reason) + "</span>" : "") + "</td>" +
+          "<td data-label=\"Status\">" + toneChip(kind, row.status || "") + esc(when) + (row.match_reason ? "<br><span class=\"muted\">" + esc(row.match_reason) + "</span>" : "") + "</td>" +
           "<td data-label=\"\"><button type=\"button\" class=\"btn secondary\" data-log=\"" + row.id + "\">Open</button></td></tr>";
       }).join("");
       shell("<section class=\"panel\"><h1>Virtual logbook</h1>" +
@@ -3816,6 +3879,7 @@
         "<div class=\"field\"><label for=\"log-month\">Month / remarks</label><input id=\"log-month\" placeholder=\"Nov_2026\"></div>" +
         "<div class=\"field\"><label for=\"log-file\">Screenshot from Messenger</label><input id=\"log-file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"><a id=\"log-preview-link\" target=\"_blank\" rel=\"noopener\" hidden><img id=\"log-preview\" alt=\"Screenshot preview\" style=\"display:block;margin-top:8px;max-width:100%;max-height:480px;border-radius:8px;border:1px solid #444\"></a></div>" +
         "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save to queue</button><button type=\"button\" class=\"btn secondary\" id=\"log-ocr\">Read screenshot</button></div></form></section>" +
+        toneLegend([["paid", "Processed"], ["due", "Unmatched"]]) +
         "<div class=\"table-card\"><table><thead><tr><th>Date</th><th>Client</th><th>Ref</th><th>Amount</th><th>Cut-off</th><th>Status</th><th></th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"7\">Queue is empty.</td></tr>") + "</tbody></table></div>" +
         "<section class=\"panel\" id=\"log-detail\" hidden><h2>Review</h2><div id=\"log-detail-body\"></div></section>");
@@ -4088,9 +4152,11 @@
       var body = rows.map(function (row) {
         var person = row.customers || {};
         var tech = staff.filter(function (item) { return item.id === row.assigned_to; })[0] || {};
-        return "<tr><td data-label=\"Ticket\"><a href=\"#ops/" + row.id + "\">" + esc(row.ticket_no) + "</a></td><td data-label=\"Type\">" + esc(opsTypeLabel(row.ticket_type)) + "</td><td data-label=\"Customer\">" + esc(person.name || "—") + "</td><td data-label=\"Issue\">" + esc(row.issue || "") + "</td><td data-label=\"Status\">" + esc(row.status) + "</td><td data-label=\"Tech\">" + esc(tech.name || "—") + "</td></tr>";
+        var job = ticketTone(row);
+        return "<tr class=\"tone-row tone-" + job[0] + "\"><td data-label=\"Ticket\"><a href=\"#ops/" + row.id + "\">" + esc(row.ticket_no) + "</a></td><td data-label=\"Type\">" + esc(opsTypeLabel(row.ticket_type)) + "</td><td data-label=\"Customer\">" + esc(person.name || "—") + "</td><td data-label=\"Issue\">" + esc(row.issue || "") + "</td><td data-label=\"Status\">" + toneChip(job[0], job[1]) + "</td><td data-label=\"Tech\">" + esc(tech.name || "Unassigned") + "</td></tr>";
       }).join("");
       shell("<section class=\"panel\"><h1>Tickets</h1><p class=\"muted\">Repair, installation, pullout, change plan, change modem, relocation, and rewiring. The old Install tickets list is unchanged.</p>" +
+        toneLegend([["unassigned", "Unassigned"], ["assigned", "Assigned"], ["progress", "In Progress"], ["resolved", "Resolved"]]) +
         "<form id=\"ops-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Type</label><select id=\"ops-type\">" + OPS_TYPES.map(function (item) { return "<option value=\"" + item[0] + "\">" + esc(item[1]) + "</option>"; }).join("") + "</select></div>" +
         "<div class=\"field\"><label>Customer</label><select id=\"ops-customer\"><option value=\"\">None yet</option>" + customerChoices() + "</select></div>" +
