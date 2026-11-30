@@ -1643,7 +1643,7 @@
 
   function renderDashboard() {
     var gen = viewGen;
-    shell("<section class=\"panel\"><h1>Dashboard</h1><p class=\"muted\">Loading…</p></section>");
+    shell("<section class=\"panel\"><h1>Dashboard</h1><p class=\"muted is-loading\">Loading…</p></section>");
     var month = manilaPeriod();
     maybeGenerateBills().then(function () {
     return Promise.all([
