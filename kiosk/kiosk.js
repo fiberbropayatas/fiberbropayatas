@@ -7,12 +7,12 @@
   var punching = false;
   var TOKEN_KEY = "fiberbro_kiosk_token";
   var MATCH_MAX = 0.45;
-  var LIMIT_MS = 5000;
+  var LIMIT_MS = 12000;
   var TICK_MS = 130;
-  var LOST_MS = 700;
-  var YAW_TURN = 0.18;
-  var NOD_DOWN = 0.15;
-  var NOD_BACK = 0.06;
+  var LOST_MS = 1200;
+  var YAW_TURN = 0.14;
+  var NOD_DOWN = 0.12;
+  var NOD_BACK = 0.08;
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -119,6 +119,33 @@
     };
   }
 
+  function waitForVideo(video) {
+    return new Promise(function (resolve, reject) {
+      if (video.videoWidth > 0) return resolve();
+      var done = false;
+      function ok() {
+        if (done || video.videoWidth <= 0) return;
+        done = true;
+        resolve();
+      }
+      video.addEventListener("loadedmetadata", ok);
+      video.addEventListener("playing", ok);
+      setTimeout(function () {
+        if (done) return;
+        done = true;
+        if (video.videoWidth > 0) resolve();
+        else reject(new Error("Hindi pa handa ang camera. Subukan ulit."));
+      }, 2500);
+    });
+  }
+
+  function promptFail(message) {
+    var prompt = document.getElementById("kiosk-prompt");
+    if (!prompt) return;
+    prompt.hidden = false;
+    prompt.textContent = message;
+  }
+
   function paintChallenge(state) {
     var prompt = document.getElementById("kiosk-prompt");
     var count = document.getElementById("kiosk-count");
@@ -129,6 +156,7 @@
     if (!state.blinkDone) prompt.textContent = "Kumurap ka";
     else if (!state.moveDone) prompt.textContent = labels[state.move];
     else prompt.textContent = "Ayos na";
+    prompt.hidden = false;
     var left = Math.max(0, Math.ceil((LIMIT_MS - (Date.now() - state.started)) / 1000));
     if (count) count.textContent = left + "s";
     if (checks) checks.textContent = (state.blinkDone ? "✓ Kurap" : "○ Kurap") + "   " + (state.moveDone ? "✓ Ulo" : "○ Ulo");
@@ -154,7 +182,7 @@
         frames: []
       };
       var stopped = false;
-      var opts = new api.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.4 });
+      var opts = new api.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.3 });
 
       function finish(error, result) {
         if (stopped) return;
@@ -172,7 +200,12 @@
       function step() {
         if (stopped) return;
         if (Date.now() - state.started > LIMIT_MS) {
-          finish(new Error("Hindi pumasa ang liveness check, subukan ulit"));
+          var missing = [];
+          if (!state.blinkDone) missing.push("Kurap");
+          if (!state.moveDone) missing.push("Ulo");
+          var failText = "Kulang pa: " + (missing.join(" at ") || "liveness") + ". Subukan ulit.";
+          promptFail(failText);
+          finish(new Error(failText));
           return;
         }
         paintChallenge(state);
@@ -224,9 +257,9 @@
             }
           }
           var base = state.baseline;
-          var closedAt = Math.min(0.21, base.ear * 0.72);
+          var closedAt = Math.min(0.25, base.ear * 0.8);
           if (!state.blinkClosed && pose.ear < closedAt) state.blinkClosed = true;
-          if (state.blinkClosed && !state.blinkDone && pose.ear > base.ear * 0.9) {
+          if (state.blinkClosed && !state.blinkDone && pose.ear > base.ear * 0.84) {
             state.blinkDone = true;
             keepFrame();
           }
@@ -261,8 +294,8 @@
   function openCamera() {
     if (!token()) return askToken();
     app.innerHTML = "<section class=\"panel\"><h1>Punch</h1><p class=\"muted\" id=\"kiosk-status\">Opening camera…</p>" +
+      "<p id=\"kiosk-prompt\" class=\"kiosk-prompt\">Tumingin sa camera</p>" +
       "<video id=\"cam\" autoplay playsinline muted width=\"320\"></video>" +
-      "<p id=\"kiosk-prompt\" class=\"kiosk-prompt\" hidden></p>" +
       "<p id=\"kiosk-count\" class=\"kiosk-count\"></p>" +
       "<p id=\"kiosk-checks\" class=\"kiosk-checks\"></p>" +
       "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"punch\">Match and punch</button>" +
@@ -305,7 +338,9 @@
       punching = true;
       button.disabled = true;
       status.textContent = "";
-      db.rpc("kiosk_roster", { p_token: token() }).then(function (roster) {
+      waitForVideo(video).then(function () {
+        return db.rpc("kiosk_roster", { p_token: token() });
+      }).then(function (roster) {
         if (roster.error) throw roster.error;
         return runLiveness(video, api, roster.data || []);
       }).then(function (passed) {
@@ -332,7 +367,10 @@
       }).catch(function (error) {
         status.textContent = text(error);
         var prompt = document.getElementById("kiosk-prompt");
-        if (prompt) prompt.hidden = true;
+        if (prompt) {
+          prompt.hidden = false;
+          prompt.textContent = text(error);
+        }
       }).then(function () {
         punching = false;
         if (button) button.disabled = false;

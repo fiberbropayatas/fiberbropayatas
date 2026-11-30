@@ -4548,15 +4548,57 @@
     });
   }
 
+  function manilaWeekday() {
+    var name = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "short" }).format(new Date());
+    return { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[name];
+  }
+  function punchTodayStatus(list) {
+    if (!list || !list.length) return "not yet";
+    var last = list.slice().sort(function (a, b) { return String(a.punched_at || "").localeCompare(String(b.punched_at || "")); })[list.length - 1];
+    if (!last) return "not yet";
+    if (last.punch_type === "clock_out") return "Out";
+    if (last.punch_type === "clock_in" || last.punch_type === "lunch_in" || last.punch_type === "lunch_out") return "In";
+    return last.punch_type || "not yet";
+  }
   function renderDtr() {
     var gen = viewGen;
     var range = cutoffRange(manilaToday());
+    var today = manilaDate();
+    var weekday = manilaWeekday();
     shell("<section class=\"panel\"><h1>DTR</h1><p class=\"muted\">Loading…</p></section>");
-    db.from("employees").select("id, name").eq("active", true).order("name").then(function (result) {
+    Promise.all([
+      db.from("employees").select("id, name, position, rest_day, shift_start, shift_end, active").order("name"),
+      db.from("attendance_punches").select("employee_id, punch_type, punched_at, work_date").eq("work_date", today)
+    ]).then(function (parts) {
       if (gen !== viewGen) return;
-      if (result.error) return flash(errText(result.error));
-      var people = result.data || [];
-      shell("<section class=\"panel\"><h1>DTR</h1><form id=\"dtr-form\" class=\"grid two\">" +
+      if (parts[0].error) return flash(errText(parts[0].error));
+      var everyone = parts[0].data || [];
+      var punches = parts[1].error ? [] : (parts[1].data || []);
+      var byEmp = {};
+      punches.forEach(function (row) {
+        if (!byEmp[row.employee_id]) byEmp[row.employee_id] = [];
+        byEmp[row.employee_id].push(row);
+      });
+      var active = everyone.filter(function (row) { return row.active !== false; });
+      var inactive = everyone.length - active.length;
+      var expected = active.filter(function (row) { return Number(row.rest_day) !== weekday; });
+      var off = active.filter(function (row) { return Number(row.rest_day) === weekday; });
+      function shiftText(row) {
+        return String(row.shift_start || "").slice(0, 5) + "–" + String(row.shift_end || "").slice(0, 5);
+      }
+      var expectRows = expected.map(function (row) {
+        return "<tr class=\"tone-row tone-paid\"><td>" + esc(row.name) + "</td><td>" + esc(row.position || "—") + "</td><td>" + esc(shiftText(row)) + "</td><td>" + esc(punchTodayStatus(byEmp[row.id])) + "</td></tr>";
+      }).join("");
+      var offRows = off.map(function (row) {
+        return "<tr class=\"tone-row tone-unassigned\"><td>" + esc(row.name) + "</td><td>" + esc(row.position || "—") + "</td></tr>";
+      }).join("");
+      var schedule = "<section class=\"panel\"><h2>Schedule today</h2><p class=\"muted\">" + esc(today) + " · Manila. Expected " + expected.length + " · Day off " + off.length + (inactive ? " · " + inactive + " inactive not listed" : "") + ".</p>" +
+        "<h3>Expected in today (" + expected.length + ")</h3><div class=\"table-card\"><table><thead><tr><th>Name</th><th>Position</th><th>Shift</th><th>Status</th></tr></thead><tbody>" +
+        (expectRows || "<tr><td colspan=\"4\">None</td></tr>") + "</tbody></table></div>" +
+        "<h3>Day off today (" + off.length + ")</h3><div class=\"table-card\"><table><thead><tr><th>Name</th><th>Position</th></tr></thead><tbody>" +
+        (offRows || "<tr><td colspan=\"2\">None</td></tr>") + "</tbody></table></div></section>";
+      var people = active;
+      shell(schedule + "<section class=\"panel\"><h1>DTR</h1><form id=\"dtr-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Employee</label><select id=\"dtr-emp\">" + people.map(function (row) { return "<option value=\"" + row.id + "\">" + esc(row.name) + "</option>"; }).join("") + "</select></div>" +
         "<div class=\"field\"><label>From</label><input id=\"dtr-start\" type=\"date\" value=\"" + range.start + "\"></div>" +
         "<div class=\"field\"><label>To</label><input id=\"dtr-end\" type=\"date\" value=\"" + range.end + "\"></div>" +
