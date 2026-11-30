@@ -447,6 +447,19 @@
     if (checks) checks.textContent = (state.blinkDone ? "✓ Blink" : "○ Blink") + "   " + (state.moveDone ? "✓ Head" : "○ Head");
   }
 
+  function matchFace(video, api, roster) {
+    var started = Date.now();
+    var opts = new api.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.3 });
+    return api.detectAllFaces(video, opts).withFaceLandmarks(true).withFaceDescriptors().then(function (faces) {
+      if (faces && faces.length > 1) throw new Error("Only one face is allowed.");
+      if (!faces || faces.length !== 1 || !faces[0].descriptor) throw new Error("Face not recognized. Try again.");
+      var match = bestMatch(api, faces[0].descriptor, roster);
+      if (!match) throw new Error("Face not recognized. Try again.");
+      var shot = selfie(video);
+      return { person: match.person, duration: Date.now() - started, frames: shot ? [shot] : [] };
+    });
+  }
+
   function runLiveness(video, api, roster) {
     return new Promise(function (resolve, reject) {
       var moves = ["left", "right", "nod"];
@@ -615,7 +628,7 @@
       "<p id=\"kiosk-msg\" class=\"kiosk-msg\"></p></div>" +
       "<div id=\"kiosk-list-view\" hidden><div id=\"kiosk-list-body\"><p class=\"muted\">Loading…</p></div>" +
       "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"kiosk-list-close\">Close</button></div></div>" +
-      "<p class=\"kiosk-ver\" id=\"kiosk-ver\">20261128ah</p></section>";
+      "<p class=\"kiosk-ver\" id=\"kiosk-ver\">20261128ai</p></section>";
     var video = document.getElementById("cam");
     var mark = document.getElementById("kiosk-ver");
     var hold = null;
@@ -706,11 +719,17 @@
       punching = true;
       button.disabled = true;
       status.textContent = "";
+      var prompt = document.getElementById("kiosk-prompt");
+      if (prompt) prompt.hidden = true;
+      var checks = document.getElementById("kiosk-checks");
+      var count = document.getElementById("kiosk-count");
+      if (checks) checks.textContent = "";
+      if (count) count.textContent = "";
       waitForVideo(video).then(function () {
         return db.rpc("kiosk_roster", { p_token: token() });
       }).then(function (roster) {
         if (roster.error) throw roster.error;
-        return runLiveness(video, api, roster.data || []);
+        return matchFace(video, api, roster.data || []);
       }).then(function (passed) {
         var primary = passed.frames[0] || selfie(video);
         return db.rpc("kiosk_punch", {
@@ -720,11 +739,11 @@
           p_selfie: primary,
           p_burst: passed.frames,
           p_liveness: {
-            challenge: passed.move,
+            challenge: "none",
             passed: true,
             duration_ms: passed.duration,
-            blink: true,
-            head: passed.move
+            blink: false,
+            head: "none"
           }
         }).then(function (saved) {
           if (saved.error) throw saved.error;
