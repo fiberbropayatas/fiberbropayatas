@@ -81,10 +81,10 @@ export async function onRequestGet(context) {
   var token = env.FACEBOOK_PAGE_TOKEN || "";
   var pageId = String(env.FACEBOOK_PAGE_ID || DEFAULT_PAGE_ID).trim();
   if (!/^\d+$/.test(pageId)) return json({ error: "Page id is not valid." }, 500);
-  if (!token) return json({ error: "Messenger is not configured." }, 503);
   try {
     var admin = await requireAdmin(context.request);
     if (!admin.ok) return json({ error: admin.error }, admin.status);
+    if (!token) return json({ error: "Messenger is not configured." }, 503);
     var fields = "participants,updated_time,link,messages.limit(5){id,created_time,from,message}";
     var next = "https://graph.facebook.com/v23.0/" + pageId + "/conversations?platform=messenger&limit=50&fields=" + encodeURIComponent(fields);
     var threads = [];
