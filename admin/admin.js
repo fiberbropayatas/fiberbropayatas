@@ -4413,11 +4413,15 @@
         var when = face.updated_at ? new Date(face.updated_at).toLocaleDateString() : "";
         return "<span class=\"tone-chip tone-assigned\">Enrolled</span> <span class=\"muted\">" + esc(when) + "</span>";
       }
+      var dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
       var body = rows.map(function (row) {
-        return "<tr><td>" + esc(row.name) + "</td><td>" + esc(row.position || "") + "</td><td>" + esc(row.rate_type) + "</td><td>" + esc(money(row.monthly_rate)) + "</td><td>" + esc(String(row.shift_start).slice(0, 5)) + "–" + esc(String(row.shift_end).slice(0, 5)) + "</td><td>" + (row.active ? "Yes" : "No") + "</td><td data-label=\"Face\">" + faceCell(row) + "</td></tr>";
+        var rest = dayNames[Number(row.rest_day)] || "";
+        return "<tr class=\"emp-row\" data-emp=\"" + esc(row.id) + "\"><td>" + esc(row.name) + "</td><td>" + esc(row.position || "") + "</td><td>" + esc(row.rate_type) + "</td><td>" + esc(money(row.monthly_rate)) + "</td><td>" + esc(String(row.shift_start).slice(0, 5)) + "–" + esc(String(row.shift_end).slice(0, 5)) + "</td><td>" + esc(rest) + "</td><td>" + (row.active ? "Yes" : "No") + "</td><td data-label=\"Face\">" + faceCell(row) + "</td></tr>";
       }).join("");
-      shell("<section class=\"panel\"><h1>Employees</h1><p class=\"muted\">Daily rate is monthly ÷ 26. Shift default is 9:00–18:00. Rest day 0 is Sunday. Enroll the face on this page, then the office phone uses <a href=\"/kiosk/\">/kiosk/</a>. Older enrollments may show Enrolled without a photo until Save face is done again.</p>" +
+      shell("<section class=\"panel\"><h1>Employees</h1><p class=\"muted\">Daily rate is monthly ÷ 26. Shift default is 9:00–18:00. Rest day 0 is Sunday. Click a row to edit. Enroll the face on this page, then the office phone uses <a href=\"/kiosk/\">/kiosk/</a>. Older enrollments may show Enrolled without a photo until Save face is done again.</p>" +
+        "<p id=\"emp-editing\" class=\"muted\"></p>" +
         "<form id=\"emp-form\" class=\"grid two\">" +
+        "<input type=\"hidden\" id=\"emp-id\" value=\"\">" +
         "<div class=\"field\"><label>Name</label><input id=\"emp-name\" required></div>" +
         "<div class=\"field\"><label>Position</label><input id=\"emp-position\"></div>" +
         "<div class=\"field\"><label>Rate</label><select id=\"emp-rate\"><option value=\"regular\">regular</option><option value=\"fixed\">fixed</option></select></div>" +
@@ -4428,21 +4432,54 @@
         "<div class=\"field\"><label>Staff link</label><select id=\"emp-staff\"><option value=\"\">None</option>" + staff.map(function (row) {
           return "<option value=\"" + row.id + "\">" + esc(row.name) + " · " + esc(row.role) + "</option>";
         }).join("") + "</select></div>" +
-        "<button class=\"btn\" type=\"submit\">Save employee</button></form>" +
+        "<div class=\"field check\"><input id=\"emp-active\" type=\"checkbox\" checked><label for=\"emp-active\">Active</label></div>" +
+        "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save employee</button><button type=\"button\" class=\"btn secondary\" id=\"emp-new\">New employee</button></div></form>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"kiosk-reg\">Register office phone</button></div>" +
         "<p id=\"kiosk-token\" class=\"muted\"></p></section>" +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Position</th><th>Rate</th><th>Monthly</th><th>Shift</th><th>Active</th><th>Face</th></tr></thead><tbody>" +
-        (body || "<tr><td colspan=\"7\">No employees yet.</td></tr>") + "</tbody></table></div>" +
+        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Position</th><th>Rate</th><th>Monthly</th><th>Shift</th><th>Rest day</th><th>Active</th><th>Face</th></tr></thead><tbody>" +
+        (body || "<tr><td colspan=\"8\">No employees yet.</td></tr>") + "</tbody></table></div>" +
         "<section class=\"panel\"><h2>Enroll face</h2><form id=\"face-form\" class=\"grid\">" +
         "<div class=\"field\"><label>Employee</label><select id=\"face-emp\">" + rows.map(function (row) { return "<option value=\"" + row.id + "\">" + esc(row.name) + "</option>"; }).join("") + "</select></div>" +
         "<video id=\"face-video\" autoplay playsinline width=\"320\" hidden></video>" +
         "<p id=\"face-saved\"></p><p id=\"face-status\"></p>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"face-cam\">Open camera</button><button class=\"btn\" id=\"face-save\" type=\"submit\">Save face</button></div></form></section>" +
         "<div id=\"face-modal\" class=\"modal\" hidden><div class=\"modal-card\"><img id=\"face-large\" alt=\"Enrolled face\" style=\"width:100%;height:auto;border-radius:12px\"><button type=\"button\" class=\"btn secondary\" id=\"face-close\">Close</button></div></div>");
+      function clearEmployee() {
+        document.getElementById("emp-id").value = "";
+        document.getElementById("emp-name").value = "";
+        document.getElementById("emp-position").value = "";
+        document.getElementById("emp-rate").value = "regular";
+        document.getElementById("emp-monthly").value = "";
+        document.getElementById("emp-start").value = "09:00";
+        document.getElementById("emp-end").value = "18:00";
+        document.getElementById("emp-rest").value = "0";
+        document.getElementById("emp-staff").value = "";
+        document.getElementById("emp-active").checked = true;
+        document.getElementById("emp-editing").textContent = "";
+      }
+      document.getElementById("emp-new").onclick = clearEmployee;
+      app.querySelectorAll("tr.emp-row").forEach(function (tr) {
+        tr.onclick = function () {
+          var row = rows.filter(function (item) { return item.id === tr.getAttribute("data-emp"); })[0];
+          if (!row) return;
+          document.getElementById("emp-id").value = row.id;
+          document.getElementById("emp-name").value = row.name || "";
+          document.getElementById("emp-position").value = row.position || "";
+          document.getElementById("emp-rate").value = row.rate_type || "regular";
+          document.getElementById("emp-monthly").value = row.monthly_rate == null ? "" : row.monthly_rate;
+          document.getElementById("emp-start").value = String(row.shift_start || "09:00").slice(0, 5);
+          document.getElementById("emp-end").value = String(row.shift_end || "18:00").slice(0, 5);
+          document.getElementById("emp-rest").value = String(row.rest_day == null ? 0 : row.rest_day);
+          document.getElementById("emp-staff").value = row.staff_id || "";
+          document.getElementById("emp-active").checked = row.active !== false;
+          document.getElementById("emp-editing").textContent = "Editing " + (row.name || "");
+          document.getElementById("emp-form").scrollIntoView({ block: "start" });
+        };
+      });
       document.getElementById("emp-form").onsubmit = function (event) {
         event.preventDefault();
         db.rpc("save_employee", {
-          p_id: null,
+          p_id: document.getElementById("emp-id").value || null,
           p_name: document.getElementById("emp-name").value.trim(),
           p_position: document.getElementById("emp-position").value.trim(),
           p_rate_type: document.getElementById("emp-rate").value,
@@ -4451,7 +4488,7 @@
           p_shift_end: document.getElementById("emp-end").value,
           p_rest: Number(document.getElementById("emp-rest").value),
           p_staff: document.getElementById("emp-staff").value || null,
-          p_active: true
+          p_active: document.getElementById("emp-active").checked
         }).then(function (result) {
           if (result.error) return flash(errText(result.error));
           flash("Employee saved.", true);
@@ -4487,7 +4524,8 @@
       document.getElementById("face-emp").onchange = showSaved;
       showSaved();
       app.querySelectorAll("[data-face]").forEach(function (button) {
-        button.onclick = function () {
+        button.onclick = function (event) {
+          event.stopPropagation();
           var face = faces[button.getAttribute("data-face")];
           if (!face || !face.photo_base64) return;
           document.getElementById("face-large").src = "data:" + (face.photo_content_type || "image/jpeg") + ";base64," + face.photo_base64;

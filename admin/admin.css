@@ -906,6 +906,7 @@ body.is-entering .wrap > *:nth-child(n+4) { animation-delay: 90ms; }
 .inquiry-modal-card, .step-now, .step-done, .step-future { animation: pop-in 200ms ease; }
 .tech-list { animation: view-in 200ms ease both; }
 tbody tr:hover { background: rgba(255, 255, 255, 0.05); }
+tr.emp-row { cursor: pointer; }
 .is-loading { animation: soft-pulse 1.2s ease-in-out infinite; }
 @keyframes soft-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) {
