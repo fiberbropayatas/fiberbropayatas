@@ -110,7 +110,7 @@
   }
 
   function askToken() {
-    app.innerHTML = "<section class=\"panel\"><h1>Office kiosk</h1><p>Paste the device token from Employees → Register office phone. This phone keeps it.</p>" +
+    app.innerHTML = "<section class=\"panel kiosk-card\"><h1>Office kiosk</h1><p>Paste the device token from Employees → Register office phone. This phone keeps it.</p>" +
       "<form id=\"tok\"><div class=\"field\"><label>Device token</label><input id=\"token\" required></div><button class=\"btn\" type=\"submit\">Save this phone</button></form></section>";
     document.getElementById("tok").onsubmit = function (event) {
       event.preventDefault();
@@ -293,14 +293,14 @@
 
   function openCamera() {
     if (!token()) return askToken();
-    app.innerHTML = "<section class=\"panel\"><h1>Punch</h1><p class=\"muted\" id=\"kiosk-status\">Opening camera…</p>" +
+    app.innerHTML = "<section class=\"panel kiosk-card\"><h1>Punch</h1><p class=\"muted\" id=\"kiosk-status\">Opening camera…</p>" +
       "<p id=\"kiosk-prompt\" class=\"kiosk-prompt\">Look at the camera</p>" +
-      "<video id=\"cam\" autoplay playsinline muted width=\"320\"></video>" +
-      "<p id=\"kiosk-count\" class=\"kiosk-count\"></p>" +
-      "<p id=\"kiosk-checks\" class=\"kiosk-checks\"></p>" +
-      "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"punch\">Match and punch</button>" +
+      "<div class=\"kiosk-stage\"><video id=\"cam\" autoplay playsinline muted width=\"320\"></video></div>" +
+      "<div class=\"kiosk-meta\"><p id=\"kiosk-count\" class=\"kiosk-count\"></p>" +
+      "<p id=\"kiosk-checks\" class=\"kiosk-checks\"></p></div>" +
+      "<div class=\"actions kiosk-actions\"><button type=\"button\" class=\"btn\" id=\"punch\">Match and punch</button>" +
       "<button type=\"button\" class=\"btn secondary\" id=\"forget\">Forget this phone</button></div>" +
-      "<p id=\"kiosk-msg\"></p></section>";
+      "<p id=\"kiosk-msg\" class=\"kiosk-msg\"></p></section>";
     var video = document.getElementById("cam");
     document.getElementById("forget").onclick = function () {
       localStorage.removeItem(TOKEN_KEY);
@@ -380,13 +380,13 @@
 
   var cfg = window.FIBERBRO_SUPABASE;
   if (!cfg || typeof cfg.isConfigured !== "function" || !cfg.isConfigured()) {
-    app.innerHTML = "<section class=\"panel\"><h1>Not configured</h1></section>";
+    app.innerHTML = "<section class=\"panel kiosk-card\"><h1>Not configured</h1></section>";
     return;
   }
   import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm").then(function (mod) {
     db = mod.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: false, detectSessionInUrl: false, lock: function (name, acquireTimeout, fn) { return fn(); } } });
     openCamera();
   }).catch(function (error) {
-    app.innerHTML = "<section class=\"panel\"><h1>Could not load</h1><p>" + esc(text(error)) + "</p></section>";
+    app.innerHTML = "<section class=\"panel kiosk-card\"><h1>Could not load</h1><p>" + esc(text(error)) + "</p></section>";
   });
 })();
