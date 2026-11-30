@@ -132,6 +132,7 @@
   var cfg = window.FIBERBRO_SUPABASE;
   var db = null;
   var sessionEmail = "";
+  var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
   var ui = { q: "", stage: "all", area: "", dbStage: "" };
   var billingTab = "bills";
@@ -456,6 +457,7 @@
     ["Tickets", [
       ["repairs", "Repairs", "repairs"],
       ["ops", "Tickets", "tickets"],
+      ["inbox", "Unreplied Messenger", "tickets"],
       ["dispatch", "Dispatch", "technicians"]
     ]],
     ["Payroll", [
@@ -499,6 +501,7 @@
     technicians: "Technicians",
     tickets: "Install tickets",
     ops: "Tickets",
+    inbox: "Unreplied Messenger",
     staff: "Staff",
     modems: "Modems",
     employees: "Employees",
@@ -623,11 +626,12 @@
     if (!sideNav) return;
     var current = route().name;
     var active = current === "customer" ? "customers" : current;
-    var sig = active + "|" + (viewPerms ? viewPerms.join(",") : "*");
+    var sig = active + "|" + (allowlisted ? "1" : "0") + "|" + (viewPerms ? viewPerms.join(",") : "*");
     if (navPainted === sig && sideNav.childElementCount) return;
     navPainted = sig;
     sideNav.innerHTML = NAV_GROUPS.map(function (group) {
       var links = group[1].filter(function (item) {
+        if (item[0] === "inbox" && !allowlisted) return false;
         if (!viewPerms) return true;
         var mod = NAV_PERM[item[0]];
         return !mod || viewPerms.indexOf(mod) !== -1;
@@ -5264,6 +5268,38 @@ var names = { left: "left", right: "right", nod: "nod" };
   }
 
 
+  function renderInbox() {
+    var gen = viewGen;
+    shell("<section class=\"panel\"><h1>Unreplied Messenger</h1><p class=\"muted\">Loading…</p></section>");
+    function draw(message, rows) {
+      if (gen !== viewGen) return;
+      var body = (rows || []).map(function (row) {
+        var open = row.link ? " <a class=\"btn secondary\" href=\"" + esc(row.link) + "\" target=\"_blank\" rel=\"noopener\">Open</a>" : "";
+        return "<tr><td>" + esc(row.name || "Facebook user") + "</td><td>" + esc(row.preview || "—") + "</td><td>" + esc(row.time || "") + "</td><td>" + open + "</td></tr>";
+      }).join("");
+      shell("<section class=\"panel\"><h1>Unreplied Messenger</h1>" +
+        "<p class=\"muted\">Newest message is from the customer. Refresh to check again. This page does not send replies.</p>" +
+        "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"inbox-refresh\">Refresh</button></div>" +
+        (message ? "<p>" + esc(message) + "</p>" : "") +
+        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Last message</th><th>Time</th><th></th></tr></thead><tbody>" +
+        (body || "<tr><td colspan=\"4\">No unreplied conversations.</td></tr>") + "</tbody></table></div></section>");
+      document.getElementById("inbox-refresh").onclick = load;
+    }
+    function load() {
+      db.auth.getSession().then(function (result) {
+        var token = result && result.data && result.data.session && result.data.session.access_token;
+        if (!token) return draw("Sign in required.");
+        return fetch("/api/messenger/unreplied", { headers: { Authorization: "Bearer " + token } }).then(function (response) {
+          return response.json().then(function (payload) {
+            if (!response.ok) return draw((payload && payload.error) || "Could not load conversations.");
+            draw("", (payload && payload.threads) || []);
+          });
+        });
+      }).catch(function (error) { draw(errText(error)); });
+    }
+    load();
+  }
+
   function render() {
     viewGen += 1;
     if (dispatchTimer) { clearInterval(dispatchTimer); dispatchTimer = null; }
@@ -5295,6 +5331,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (current.name === "map") return renderMap();
     if (current.name === "repairs") return renderRepairs();
     if (current.name === "ops") return renderOps();
+    if (current.name === "inbox") return renderInbox();
     if (current.name === "staff") return renderStaff();
     if (current.name === "modems") return renderModems();
     if (current.name === "employees") return renderEmployees();
@@ -5344,6 +5381,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     bootedFor = sessionEmail.toLowerCase();
     who.innerHTML = "<span class=\"who-email\">" + esc(sessionEmail) + "</span><button type=\"button\" class=\"btn secondary\" id=\"sign-out\">Sign out</button>";
     document.getElementById("sign-out").onclick = signOut;
+    allowlisted = false;
     db.from("admins").select("email").eq("email", sessionEmail.toLowerCase()).maybeSingle().then(function (result) {
       if (result.error) {
         setChrome("guest");
@@ -5372,6 +5410,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         });
         return;
       }
+      allowlisted = true;
       db.rpc("my_view_perms").then(function (perms) {
         if (!perms.error && Array.isArray(perms.data)) viewPerms = perms.data;
         refresh().then(render).catch(function (error) {
@@ -5403,6 +5442,7 @@ var names = { left: "left", right: "right", nod: "nod" };
       if (event === "SIGNED_OUT") {
         bootedFor = "";
         sessionEmail = "";
+        allowlisted = false;
         renderSignedOut();
         return;
       }

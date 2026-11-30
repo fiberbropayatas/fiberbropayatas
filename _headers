@@ -28,3 +28,6 @@
 /kiosk/sw.js
   Content-Type: application/javascript; charset=utf-8
   Cache-Control: no-cache
+
+/api/*
+  Cache-Control: no-store
