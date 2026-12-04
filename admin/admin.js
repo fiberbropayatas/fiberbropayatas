@@ -5270,29 +5270,70 @@ var names = { left: "left", right: "right", nod: "nod" };
 
   function renderInbox() {
     var gen = viewGen;
+    var threads = [];
+    var handled = {};
+    var handledNote = "";
     shell("<section class=\"panel\"><h1>Unreplied Messenger</h1><p class=\"muted\">Loading…</p></section>");
-    function draw(message, rows) {
+    function stillOpen(row) {
+      if (!row.thread_key) return true;
+      var saved = handled[row.thread_key];
+      if (!saved || !saved.last_message_at || !row.at) return true;
+      var savedAt = new Date(saved.last_message_at).getTime();
+      var messageAt = new Date(row.at).getTime();
+      if (isNaN(savedAt) || isNaN(messageAt)) return true;
+      return savedAt < messageAt;
+    }
+    function draw(message) {
       if (gen !== viewGen) return;
-      var body = (rows || []).map(function (row) {
-        var open = row.link ? " <a class=\"btn secondary\" href=\"" + esc(row.link) + "\" target=\"_blank\" rel=\"noopener\">Open</a>" : "";
-        return "<tr><td>" + esc(row.name || "Facebook user") + "</td><td>" + esc(row.preview || "—") + "</td><td>" + esc(row.time || "") + "</td><td>" + open + "</td></tr>";
+      var rows = threads.filter(stillOpen);
+      var body = rows.map(function (row) {
+        var reply = row.link ? "<a class=\"btn secondary\" href=\"" + esc(row.link) + "\" target=\"_blank\" rel=\"noopener\">Reply</a>" : "";
+        var done = row.thread_key && row.at ? "<button type=\"button\" class=\"btn secondary\" data-done=\"" + esc(row.thread_key) + "\" data-at=\"" + esc(row.at) + "\">Done</button>" : "";
+        return "<tr><td>" + esc(row.name || "Facebook user") + "</td><td>" + esc(row.preview || "—") + "</td><td>" + esc(row.time || "") + "</td><td>" + reply + "</td><td>" + done + "</td></tr>";
       }).join("");
       shell("<section class=\"panel\"><h1>Unreplied Messenger</h1>" +
-        "<p class=\"muted\">Newest message is from the customer. Refresh to check again. This page does not send replies.</p>" +
+        "<p class=\"muted\">Newest message is from the customer. Automatic transfer notices are hidden. Refresh to check again. Reply opens Facebook. This page does not send replies.</p>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"inbox-refresh\">Refresh</button></div>" +
+        (handledNote ? "<p class=\"muted\">" + esc(handledNote) + "</p>" : "") +
         (message ? "<p>" + esc(message) + "</p>" : "") +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Last message</th><th>Time</th><th></th></tr></thead><tbody>" +
-        (body || "<tr><td colspan=\"4\">No unreplied conversations.</td></tr>") + "</tbody></table></div></section>");
+        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Last message</th><th>Time</th><th></th><th></th></tr></thead><tbody>" +
+        (body || "<tr><td colspan=\"5\">No unreplied conversations.</td></tr>") + "</tbody></table></div></section>");
       document.getElementById("inbox-refresh").onclick = load;
+      document.querySelectorAll("[data-done]").forEach(function (button) {
+        button.onclick = function () {
+          var key = button.getAttribute("data-done");
+          var at = button.getAttribute("data-at");
+          db.from("messenger_handled").upsert({
+            thread_key: key,
+            last_message_at: at,
+            handled_by: sessionEmail || null
+          }, { onConflict: "thread_key" }).then(function (saved) {
+            if (saved.error) return draw(errText(saved.error));
+            handled[key] = { thread_key: key, last_message_at: at };
+            draw("");
+          });
+        };
+      });
     }
     function load() {
       db.auth.getSession().then(function (result) {
         var token = result && result.data && result.data.session && result.data.session.access_token;
         if (!token) return draw("Sign in required.");
-        return fetch("/api/messenger/unreplied", { headers: { Authorization: "Bearer " + token } }).then(function (response) {
-          return response.json().then(function (payload) {
-            if (!response.ok) return draw((payload && payload.error) || "Could not load conversations.");
-            draw("", (payload && payload.threads) || []);
+        return Promise.all([
+          fetch("/api/messenger/unreplied", { headers: { Authorization: "Bearer " + token } }),
+          db.from("messenger_handled").select("thread_key,last_message_at")
+        ]).then(function (parts) {
+          return parts[0].json().then(function (payload) {
+            if (!parts[0].ok) return draw((payload && payload.error) || "Could not load conversations.");
+            threads = (payload && payload.threads) || [];
+            handled = {};
+            handledNote = "";
+            if (parts[1].error) {
+              handledNote = "Could not read which conversations were already handled. Showing the full list.";
+            } else {
+              (parts[1].data || []).forEach(function (row) { handled[row.thread_key] = row; });
+            }
+            draw("");
           });
         });
       }).catch(function (error) { draw(errText(error)); });
