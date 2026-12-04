@@ -28,11 +28,37 @@ function manila(value) {
   }).format(date);
 }
 
-function lastHuman(messages) {
-  var list = (messages && messages.data) || [];
-  var sorted = list.filter(function (row) { return row && row.from && row.from.id && row.created_time; });
-  sorted.sort(function (a, b) { return String(b.created_time).localeCompare(String(a.created_time)); });
-  return sorted[0] || null;
+function tagNames(tags) {
+  var list = Array.isArray(tags) ? tags : (tags && tags.data) || [];
+  if (typeof tags === "string") list = tags.split(",");
+  return list.map(function (tag) {
+    if (typeof tag === "string") return tag.trim();
+    return tag && tag.name ? String(tag.name) : "";
+  });
+}
+
+function isAutomatic(row) {
+  var text = String(row && row.message || "").trim();
+  var mark = "automatically created a transfer request.";
+  if (text.length >= mark.length && text.slice(-mark.length) === mark) return true;
+  return tagNames(row && row.tags).indexOf("admin_text") !== -1;
+}
+
+function newestReal(messages) {
+  var list = ((messages && messages.data) || []).filter(function (row) {
+    return row && row.from && row.from.id && row.created_time && !isAutomatic(row);
+  });
+  list.sort(function (a, b) { return String(b.created_time).localeCompare(String(a.created_time)); });
+  return list[0] || null;
+}
+
+function inboxLink(link, pageId) {
+  if (typeof link !== "string") return null;
+  var value = link.trim();
+  if (value.indexOf("://") !== -1 || value.indexOf("//") === 0 || value.indexOf("\\") !== -1 || value.indexOf("..") !== -1) return null;
+  var match = value.match(new RegExp("^/" + pageId + "/inbox/(\\d+)/(\\?[^#]*)?$"));
+  if (!match) return null;
+  return { url: "https://www.facebook.com" + value.split("#")[0], threadKey: match[1] };
 }
 
 function customerName(conversation, pageId) {
@@ -85,7 +111,7 @@ export async function onRequestGet(context) {
     var admin = await requireAdmin(context.request);
     if (!admin.ok) return json({ error: admin.error }, admin.status);
     if (!token) return json({ error: "Messenger is not configured." }, 503);
-    var fields = "participants,updated_time,link,messages.limit(5){id,created_time,from,message}";
+    var fields = "participants,updated_time,link,messages.limit(20){id,created_time,from,message,tags}";
     var next = "https://graph.facebook.com/v23.0/" + pageId + "/conversations?platform=messenger&limit=50&fields=" + encodeURIComponent(fields);
     var threads = [];
     var pages = 0;
@@ -93,15 +119,16 @@ export async function onRequestGet(context) {
       var payload = await graphGet(next, token);
       var rows = payload.data || [];
       rows.forEach(function (conversation) {
-        var last = lastHuman(conversation.messages);
+        var last = newestReal(conversation.messages);
         if (!last || String(last.from.id) === pageId) return;
-        var link = typeof conversation.link === "string" && /^https:\/\//.test(conversation.link) ? conversation.link : null;
+        var inbox = inboxLink(conversation.link, pageId);
         threads.push({
           name: customerName(conversation, pageId),
           preview: preview(last.message),
           time: manila(last.created_time),
           at: last.created_time,
-          link: link
+          thread_key: inbox ? inbox.threadKey : "",
+          link: inbox ? inbox.url : null
         });
       });
       next = payload.paging && payload.paging.next ? payload.paging.next : "";
@@ -111,7 +138,7 @@ export async function onRequestGet(context) {
     threads.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
     return json({
       threads: threads.map(function (row) {
-        return { name: row.name, preview: row.preview, time: row.time, link: row.link };
+        return { name: row.name, preview: row.preview, time: row.time, at: row.at, thread_key: row.thread_key, link: row.link };
       })
     });
   } catch (error) {
