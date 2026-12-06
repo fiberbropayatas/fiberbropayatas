@@ -72,21 +72,8 @@ function customerName(conversation, pageId) {
   return names.join(", ") || "Facebook user";
 }
 
-function customerPsid(conversation, pageId) {
-  var people = participants(conversation);
-  var i;
-  for (i = 0; i < people.length; i++) {
-    var id = people[i] && people[i].id ? String(people[i].id) : "";
-    if (id && id !== String(pageId) && /^\d+$/.test(id)) return id;
-  }
-  return "";
-}
-
-function businessReplyLink(pageId, psid) {
-  return "https://business.facebook.com/latest/inbox/all?asset_id=" + pageId +
-    "&mailbox_id=" + pageId +
-    "&selected_item_id=" + psid +
-    "&thread_type=FB_MESSAGE";
+function messengerInboxLink(pageId) {
+  return "https://business.facebook.com/latest/inbox/messenger?asset_id=" + pageId;
 }
 
 function preview(text) {
@@ -144,14 +131,14 @@ export async function onRequestGet(context) {
         var last = newestReal(conversation.messages);
         if (!last || String(last.from.id) === pageId) return;
         var inbox = inboxLink(conversation.link, pageId);
-        var psid = customerPsid(conversation, pageId);
+        var name = customerName(conversation, pageId);
         threads.push({
-          name: customerName(conversation, pageId),
+          name: name,
           preview: preview(last.message),
           time: manila(last.created_time),
           at: last.created_time,
           thread_key: inbox ? inbox.threadKey : "",
-          link: psid ? businessReplyLink(pageId, psid) : (inbox ? inbox.url : null)
+          link: messengerInboxLink(pageId)
         });
       });
       next = payload.paging && payload.paging.next ? payload.paging.next : "";
