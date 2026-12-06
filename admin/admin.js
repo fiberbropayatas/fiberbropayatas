@@ -5283,13 +5283,33 @@ var names = { left: "left", right: "right", nod: "nod" };
       if (isNaN(savedAt) || isNaN(messageAt)) return true;
       return savedAt < messageAt;
     }
+    function waitingLabel(at) {
+      var then = new Date(at).getTime();
+      if (!at || isNaN(then)) return "";
+      var elapsed = Date.now() - then;
+      if (elapsed < 0) elapsed = 0;
+      var minutes = Math.floor(elapsed / 60000);
+      var hours = Math.floor(minutes / 60);
+      var days = Math.floor(hours / 24);
+      if (days > 0) return "Waiting " + days + "d " + (hours % 24) + "h";
+      if (hours > 0) return "Waiting " + hours + "h";
+      return "Waiting " + minutes + "m";
+    }
+    function waitingLate(at) {
+      var then = new Date(at).getTime();
+      if (!at || isNaN(then)) return false;
+      return Date.now() - then > 24 * 60 * 60 * 1000;
+    }
     function draw(message) {
       if (gen !== viewGen) return;
       var rows = threads.filter(stillOpen);
       var body = rows.map(function (row) {
         var reply = row.link ? "<a class=\"btn secondary\" href=\"" + esc(row.link) + "\" target=\"_blank\" rel=\"noopener\">Reply</a>" : "";
         var done = row.thread_key && row.at ? "<button type=\"button\" class=\"btn secondary\" data-done=\"" + esc(row.thread_key) + "\" data-at=\"" + esc(row.at) + "\">Done</button>" : "";
-        return "<tr><td>" + esc(row.name || "Facebook user") + "</td><td>" + esc(row.preview || "—") + "</td><td>" + esc(row.time || "") + "</td><td>" + reply + "</td><td>" + done + "</td></tr>";
+        var late = waitingLate(row.at);
+        var wait = waitingLabel(row.at);
+        var waitHtml = wait ? "<div" + (late ? " style=\"color:#ffd6d6;font-weight:700\"" : "") + ">" + esc(wait) + "</div>" : "";
+        return "<tr" + (late ? " class=\"tone-row tone-absent\"" : "") + "><td>" + esc(row.name || "Facebook user") + "</td><td>" + esc(row.preview || "—") + "</td><td>" + esc(row.time || "") + waitHtml + "</td><td>" + reply + "</td><td>" + done + "</td></tr>";
       }).join("");
       shell("<section class=\"panel\"><h1>Unreplied Messenger</h1>" +
         "<p class=\"muted\">Newest message is from the customer. Automatic transfer notices are hidden. Refresh to check again. Reply opens Facebook. This page does not send replies.</p>" +
