@@ -76,6 +76,68 @@ function messengerInboxLink(pageId) {
   return "https://business.facebook.com/latest/inbox/messenger?asset_id=" + pageId;
 }
 
+function foldName(value) {
+  var text = String(value || "").trim().toLowerCase();
+  try { text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (err) {}
+  return text.replace(/\s+/g, " ");
+}
+
+function httpMessenger(value) {
+  var text = String(value || "").trim();
+  return text.toLowerCase().indexOf("http") === 0 ? text : "";
+}
+
+function matchReply(name, customers) {
+  var key = foldName(name);
+  if (!key) return "";
+  var fields = ["facebook_name", "fb_account", "name"];
+  var f;
+  for (f = 0; f < fields.length; f++) {
+    var hits = [];
+    customers.forEach(function (row) {
+      if (foldName(row[fields[f]]) !== key) return;
+      var url = httpMessenger(row.messenger);
+      if (url && hits.indexOf(url) < 0) hits.push(url);
+    });
+    if (hits.length === 1) return hits[0];
+    if (hits.length > 1) return "";
+  }
+  return "";
+}
+
+function replyFor(conversation, pageId, customers) {
+  var names = participants(conversation).filter(function (person) {
+    return person && String(person.id) !== String(pageId) && person.name;
+  }).map(function (person) { return person.name; });
+  var found = [];
+  names.forEach(function (name) {
+    var url = matchReply(name, customers);
+    if (url && found.indexOf(url) < 0) found.push(url);
+  });
+  return found.length === 1 ? found[0] : "";
+}
+
+async function loadCustomerNames(access) {
+  var rows = [];
+  var from = 0;
+  while (from < 20000) {
+    var response = await fetch(SUPABASE_URL + "/rest/v1/customers?select=facebook_name,fb_account,name,messenger&order=id.asc&offset=" + from + "&limit=1000", {
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: "Bearer " + access,
+        Accept: "application/json"
+      }
+    });
+    if (!response.ok) return rows;
+    var chunk = await response.json().catch(function () { return []; });
+    if (!Array.isArray(chunk) || !chunk.length) break;
+    rows = rows.concat(chunk);
+    if (chunk.length < 1000) break;
+    from += 1000;
+  }
+  return rows;
+}
+
 function preview(text) {
   var value = String(text || "").replace(/\s+/g, " ").trim();
   if (value.length > 160) return value.slice(0, 157) + "...";
@@ -120,6 +182,8 @@ export async function onRequestGet(context) {
     var admin = await requireAdmin(context.request);
     if (!admin.ok) return json({ error: admin.error }, admin.status);
     if (!token) return json({ error: "Messenger is not configured." }, 503);
+    var access = ((context.request.headers.get("Authorization") || "").match(/^Bearer\s+(\S+)$/i) || [])[1] || "";
+    var customers = await loadCustomerNames(access);
     var fields = "participants,updated_time,link,messages.limit(20){id,created_time,from,message,tags}";
     var next = "https://graph.facebook.com/v23.0/" + pageId + "/conversations?platform=messenger&limit=50&fields=" + encodeURIComponent(fields);
     var threads = [];
@@ -138,7 +202,8 @@ export async function onRequestGet(context) {
           time: manila(last.created_time),
           at: last.created_time,
           thread_key: inbox ? inbox.threadKey : "",
-          link: messengerInboxLink(pageId)
+          link: messengerInboxLink(pageId),
+          reply_url: replyFor(conversation, pageId, customers)
         });
       });
       next = payload.paging && payload.paging.next ? payload.paging.next : "";
@@ -148,7 +213,7 @@ export async function onRequestGet(context) {
     threads.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
     return json({
       threads: threads.map(function (row) {
-        return { name: row.name, preview: row.preview, time: row.time, at: row.at, thread_key: row.thread_key, link: row.link };
+        return { name: row.name, preview: row.preview, time: row.time, at: row.at, thread_key: row.thread_key, link: row.link, reply_url: row.reply_url || null };
       })
     });
   } catch (error) {

@@ -1549,9 +1549,26 @@
     });
   }
 
+  function allRows(make) {
+    var size = 1000;
+    var all = [];
+    function next(from) {
+      return make(from, from + size - 1).then(function (result) {
+        if (result.error) return result;
+        var chunk = result.data || [];
+        all = all.concat(chunk);
+        if (chunk.length < size) return { data: all, error: null };
+        return next(from + size);
+      });
+    }
+    return next(0);
+  }
+
   function refresh() {
     return Promise.all([
-      db.from("customers").select("*").order("created_at", { ascending: false }),
+      allRows(function (from, to) {
+        return db.from("customers").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
+      }),
       db.from("investors").select("*").order("name"),
       db.from("technicians").select("*").order("name"),
       db.from("tickets").select("*").order("created_at", { ascending: false }),
@@ -1701,7 +1718,7 @@
     var month = manilaPeriod();
     maybeGenerateBills().then(function () {
     return Promise.all([
-      db.from("customers").select("id, stage"),
+      allRows(function (from, to) { return db.from("customers").select("id, stage").order("id").range(from, to); }),
       db.from("invoices").select("status, amount, period, due_date, period_label, bill_number, customers(name, account_number)"),
       db.from("payments").select("status, amount, submitted_at, confirmed_at"),
       db.from("repair_tickets").select("status"),
@@ -2618,7 +2635,7 @@
       "<button class=\"btn\" type=\"submit\">Apply</button></form><div id=\"exec-cards\"></div>" +
       "<canvas id=\"chart-collect\" height=\"120\"></canvas><canvas id=\"chart-tickets\" height=\"120\"></canvas><canvas id=\"chart-areas\" height=\"120\"></canvas></section>");
     Promise.all([
-      db.from("customers").select("area").limit(2000),
+      allRows(function (from, to) { return db.from("customers").select("area").order("id").range(from, to); }),
       db.from("investors").select("id, name").eq("active", true).order("name")
     ]).then(function (parts) {
       if (gen !== viewGen) return;
@@ -2697,7 +2714,7 @@
     Promise.all([
       db.from("invoices").select("status, amount, period, paid_at"),
       db.from("expenses").select("*").order("expense_date", { ascending: false }),
-      db.from("customers").select("id, installation_date"),
+      allRows(function (from, to) { return db.from("customers").select("id, installation_date").order("id").range(from, to); }),
       db.from("app_settings").select("key, value").eq("key", "installation_fee").maybeSingle()
     ]).then(function (parts) {
       if (gen !== viewGen) return;
@@ -3141,9 +3158,13 @@
     }
     Promise.all([
       db.from("network_nodes").select("*"),
-      db.from("customers").select("id, name, account_number, stage, latitude, longitude, area, investor_id, plan, plan_speed, for_disconnection, lp_id, nap_id").then(function (result) {
+      allRows(function (from, to) {
+        return db.from("customers").select("id, name, account_number, stage, latitude, longitude, area, investor_id, plan, plan_speed, for_disconnection, lp_id, nap_id").order("id").range(from, to);
+      }).then(function (result) {
         if (!result.error) return result;
-        return db.from("customers").select("id, name, account_number, stage, latitude, longitude, area, investor_id, plan, plan_speed, for_disconnection");
+        return allRows(function (from, to) {
+          return db.from("customers").select("id, name, account_number, stage, latitude, longitude, area, investor_id, plan, plan_speed, for_disconnection").order("id").range(from, to);
+        });
       }),
       db.from("invoices").select("customer_id, status, amount, due_date").in("status", ["unpaid", "pending"]),
       quiet(db.from("distribution_points").select("*")),
@@ -3865,7 +3886,7 @@
     shell("<section class=\"panel\"><h1>Virtual logbook</h1><p class=\"muted\">Loading…</p></section>");
     Promise.all([
       db.from("virtual_logbook").select("*").order("created_at", { ascending: false }),
-      db.from("customers").select("id, name, account_number")
+      allRows(function (from, to) { return db.from("customers").select("id, name, account_number").order("id").range(from, to); })
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash("Logbook is not ready. Apply supabase/migrations/20261120_phase1_payments.sql. " + errText(parts[0].error));
@@ -4081,7 +4102,7 @@
     Promise.all([
       db.from("modems").select("*, customers(name, account_number)").order("serial"),
       db.from("modem_log").select("*").order("created_at", { ascending: false }).limit(30),
-      db.from("customers").select("id, name, account_number").order("name")
+      allRows(function (from, to) { return db.from("customers").select("id, name, account_number").order("name").order("id").range(from, to); })
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash("Modems are not ready. Apply supabase/migrations/20261121_phase2_ops.sql. " + errText(parts[0].error));
@@ -5311,7 +5332,9 @@ var names = { left: "left", right: "right", nod: "nod" };
         return aAt - bAt;
       });
       var body = rows.map(function (row) {
-        var reply = row.link ? "<button type=\"button\" class=\"btn secondary\" data-reply=\"" + esc(row.link) + "\" data-name=\"" + esc(row.name || "") + "\">Reply</button>" : "";
+        var direct = row.reply_url && String(row.reply_url).indexOf("http") === 0;
+        var href = direct ? row.reply_url : row.link;
+        var reply = href ? "<button type=\"button\" class=\"btn secondary\" data-reply=\"" + esc(href) + "\" data-direct=\"" + (direct ? "1" : "0") + "\" data-name=\"" + esc(row.name || "") + "\">Reply</button>" : "";
         var done = row.thread_key && row.at ? "<button type=\"button\" class=\"btn secondary\" data-done=\"" + esc(row.thread_key) + "\" data-at=\"" + esc(row.at) + "\">Done</button>" : "";
         var late = waitingLate(row.at);
         var wait = waitingLabel(row.at);
@@ -5331,7 +5354,7 @@ var names = { left: "left", right: "right", nod: "nod" };
           var url = button.getAttribute("data-reply");
           var name = button.getAttribute("data-name") || "";
           window.open(url, "_blank", "noopener");
-          copyInboxName(name);
+          if (button.getAttribute("data-direct") !== "1") copyInboxName(name);
         };
       });
       document.querySelectorAll("[data-done]").forEach(function (button) {
