@@ -5311,7 +5311,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         return aAt - bAt;
       });
       var body = rows.map(function (row) {
-        var reply = row.link ? "<a class=\"btn secondary\" href=\"" + esc(row.link) + "\" target=\"_blank\" rel=\"noopener\">Reply</a>" : "";
+        var reply = row.link ? "<button type=\"button\" class=\"btn secondary\" data-reply=\"" + esc(row.link) + "\" data-name=\"" + esc(row.name || "") + "\">Reply</button>" : "";
         var done = row.thread_key && row.at ? "<button type=\"button\" class=\"btn secondary\" data-done=\"" + esc(row.thread_key) + "\" data-at=\"" + esc(row.at) + "\">Done</button>" : "";
         var late = waitingLate(row.at);
         var wait = waitingLabel(row.at);
@@ -5319,13 +5319,21 @@ var names = { left: "left", right: "right", nod: "nod" };
         return "<tr" + (late ? " class=\"tone-row tone-absent\"" : "") + "><td>" + esc(row.name || "Facebook user") + "</td><td>" + esc(row.preview || "—") + "</td><td>" + esc(row.time || "") + waitHtml + "</td><td>" + reply + "</td><td>" + done + "</td></tr>";
       }).join("");
       shell("<section class=\"panel\"><h1>Unreplied Messenger</h1>" +
-        "<p class=\"muted\">Newest message is from the customer. Automatic transfer notices are hidden. Refresh to check again. Reply opens Facebook. This page does not send replies.</p>" +
+        "<p class=\"muted\">Newest message is from the customer. Automatic transfer notices are hidden. Refresh to check again. Reply opens the inbox and copies the name. This page does not send replies.</p>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"inbox-refresh\">Refresh</button></div>" +
         (handledNote ? "<p class=\"muted\">" + esc(handledNote) + "</p>" : "") +
         (message ? "<p>" + esc(message) + "</p>" : "") +
         "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Last message</th><th>Time</th><th></th><th></th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"5\">No unreplied conversations.</td></tr>") + "</tbody></table></div></section>");
       document.getElementById("inbox-refresh").onclick = load;
+      document.querySelectorAll("[data-reply]").forEach(function (button) {
+        button.onclick = function () {
+          var url = button.getAttribute("data-reply");
+          var name = button.getAttribute("data-name") || "";
+          window.open(url, "_blank", "noopener");
+          copyInboxName(name);
+        };
+      });
       document.querySelectorAll("[data-done]").forEach(function (button) {
         button.onclick = function () {
           var key = button.getAttribute("data-done");
@@ -5341,6 +5349,33 @@ var names = { left: "left", right: "right", nod: "nod" };
           });
         };
       });
+    }
+    function copyInboxName(name) {
+      var note = "Name copied. Paste it in the inbox search.";
+      function fallback() {
+        var area = document.createElement("textarea");
+        area.value = name;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.left = "-9999px";
+        document.body.appendChild(area);
+        area.select();
+        var copied = false;
+        try { copied = document.execCommand("copy"); } catch (err) { copied = false; }
+        area.remove();
+        return copied;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(name).then(function () {
+          flash(note, true);
+        }).catch(function () {
+          var copied = fallback();
+          flash(copied ? note : "Could not copy the name.", copied);
+        });
+        return;
+      }
+      var copied = fallback();
+      flash(copied ? note : "Could not copy the name.", copied);
     }
     function load() {
       db.auth.getSession().then(function (result) {
