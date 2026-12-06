@@ -5303,6 +5303,13 @@ var names = { left: "left", right: "right", nod: "nod" };
     function draw(message) {
       if (gen !== viewGen) return;
       var rows = threads.filter(stillOpen);
+      rows.sort(function (a, b) {
+        var aAt = new Date(a.at || 0).getTime();
+        var bAt = new Date(b.at || 0).getTime();
+        if (isNaN(aAt)) aAt = Infinity;
+        if (isNaN(bAt)) bAt = Infinity;
+        return aAt - bAt;
+      });
       var body = rows.map(function (row) {
         var reply = row.link ? "<a class=\"btn secondary\" href=\"" + esc(row.link) + "\" target=\"_blank\" rel=\"noopener\">Reply</a>" : "";
         var done = row.thread_key && row.at ? "<button type=\"button\" class=\"btn secondary\" data-done=\"" + esc(row.thread_key) + "\" data-at=\"" + esc(row.at) + "\">Done</button>" : "";
