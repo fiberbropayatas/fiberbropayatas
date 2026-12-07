@@ -864,6 +864,19 @@ body.is-entering .wrap > *:nth-child(n+4) { animation-delay: 90ms; }
     overflow: hidden;
     clip: rect(0 0 0 0);
   }
+  body.sidebar-collapsed .side-nav a .nav-inbox-count {
+    position: absolute;
+    top: 0.28rem;
+    right: 0.28rem;
+    width: auto;
+    height: 1.05rem;
+    min-width: 1.05rem;
+    margin: 0;
+    padding: 0 0.2rem;
+    overflow: visible;
+    clip: auto;
+    font-size: 0.62rem;
+  }
   body.sidebar-collapsed .side-nav a {
     justify-content: center;
     margin-right: 0.45rem;
@@ -1106,6 +1119,36 @@ tr.emp-row { cursor: pointer; }
 .stage-installing { background: rgba(40, 170, 120, 0.35); color: #c9ffe6; }
 .stage-active { background: rgba(255, 60, 60, 0.32); color: #ffd6d6; }
 .tone-chip { display: inline-block; border-radius: 999px; padding: 0.12rem 0.5rem; font-size: 0.75rem; font-weight: 700; }
+.inbox-count, .nav-inbox-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #ff0000;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.inbox-count {
+  min-width: 2.4rem;
+  height: 2.4rem;
+  margin-left: 0.55rem;
+  padding: 0 0.7rem;
+  font-size: 1.35rem;
+  vertical-align: middle;
+}
+.panel h1:has(.inbox-count) { margin-bottom: 0.25rem; }
+.inbox-count-line { margin: 0 0 0.35rem; font-weight: 700; }
+.inbox-updated { margin: 0 0 0.7rem; font-size: 0.8rem; }
+.nav-inbox-count {
+  min-width: 1.25rem;
+  height: 1.25rem;
+  margin-left: auto;
+  padding: 0 0.35rem;
+  font-size: 0.72rem;
+}
+.side-nav a { position: relative; }
 .tone-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 0.4rem 0 0.7rem; }
 .tone-paid, .tone-row.tone-paid { background: rgba(40, 170, 120, 0.22); color: #d8ffe9; }
 .tone-due, .tone-row.tone-due { background: rgba(224, 160, 60, 0.24); color: #ffe7c2; }
