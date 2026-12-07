@@ -1182,7 +1182,7 @@
     Promise.all([
       db.from("customers").select("address,area,landmark,mobile,contact_number,email,email_address,messenger,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder").eq("id", row.id).single(),
       db.from("invoices").select("id,period,bill_number,amount,previous_balance,due_date,status,created_at").eq("customer_id", row.id).order("period", { ascending: false }),
-      db.from("billing_history").select("period,bill_no,amount,previous_balance,due_date,status").eq("customer_id", row.id).order("period", { ascending: false }),
+      db.from("billing_history").select("period,bill_number,amount,previous_balance,due_date,sheet_status").eq("customer_id", row.id).order("period", { ascending: false }),
       db.from("payments").select("id,amount,method,reference_no,status,submitted_at,confirmed_at,source").eq("customer_id", row.id).eq("status", "confirmed").order("confirmed_at", { ascending: false }),
       db.from("virtual_logbook").select("id,collection_date,amount,mode,gcash_ref,source,payment_id,created_at").eq("customer_id", row.id).order("created_at", { ascending: false })
     ]).then(function (parts) {
@@ -1199,10 +1199,12 @@
       var payTable = (!parts[3].error || !parts[4].error)
         ? masterPayTable(parts[3].error ? [] : payments, parts[4].error ? [] : book)
         : "";
+      var historyNote = parts[2].error ? "<p class=\"muted\">Bill history unavailable</p>" : "";
       var bills = parts[1].error && parts[2].error
         ? ""
         : masterBillTable(mergeMasterBills(invoices, history));
       if (parts[1].error) bills = "<p class=\"muted\">Bills could not be loaded. " + esc(errText(parts[1].error)) + "</p>" + (parts[2].error ? "" : bills);
+      bills = historyNote + bills;
       box.innerHTML = masterInfoHtml(row, extra) + masterNotesHtml(note) + bills + payNote + payTable;
       wireMasterNotes(row, note);
       wireMasterExpand();
@@ -1255,7 +1257,7 @@
   }
 
   function billDot(status) {
-    var kind = status === "paid" ? "clear" : (status === "void" ? "off" : "due");
+    var kind = status === "paid" ? "clear" : (status === "void" || status === "unknown" ? "off" : "due");
     return "<span class=\"status-dot is-" + kind + "\"></span> " + esc(status || "");
   }
 
@@ -1270,11 +1272,11 @@
       seen[bill.period] = true;
       rows.push({
         period: bill.period,
-        bill_number: bill.bill_no,
+        bill_number: bill.bill_number,
         amount: bill.amount,
         previous_balance: bill.previous_balance,
         due_date: bill.due_date,
-        status: String(bill.status || "").toLowerCase()
+        status: String(bill.sheet_status || "").toLowerCase()
       });
     });
     rows.sort(function (a, b) { return String(b.period || "").localeCompare(String(a.period || "")); });
