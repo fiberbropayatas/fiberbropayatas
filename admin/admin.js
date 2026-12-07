@@ -813,7 +813,6 @@
   }
 
   function renderMasterlist() {
-    var STATUS_ORDER = ["New", "Reconnected", "Active", "Free", "Disconnected", "No status"];
     function masterName(row) {
       return row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "";
     }
@@ -822,12 +821,27 @@
       var n = Number(row.due_date_number);
       return isNaN(n) ? null : n;
     }
-    function masterStatus(row) {
-      var raw = String(row.account_status || "").trim();
-      if (!raw) return "No status";
-      if (raw.toLowerCase() === "newly installed") return "New";
-      if (raw.toLowerCase() === "free") return "Free";
-      return raw;
+    function masterIsNew(row) {
+      return String(row.account_status || "").trim().toLowerCase() === "newly installed";
+    }
+    function masterBalance(row) {
+      if (row.total_balance == null || row.total_balance === "") return 0;
+      var n = Number(row.total_balance);
+      return isNaN(n) ? 0 : n;
+    }
+    function pesoBalance(value) {
+      if (value == null || value === "") return "";
+      var n = Number(value);
+      if (isNaN(n)) return "";
+      var whole = Math.abs(n - Math.round(n)) < 0.001;
+      var text = Math.abs(n).toLocaleString("en-PH", whole
+        ? { maximumFractionDigits: 0 }
+        : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return n < 0 ? "₱-" + text : "₱" + text;
+    }
+    function nameMark(row) {
+      if (masterIsNew(row)) return "new";
+      return masterBalance(row) > 0 ? "due" : "clear";
     }
     function masterAgent(row) {
       return String(row.referral_account || "").trim();
@@ -872,43 +886,40 @@
       if (!ui.masterAgent) return true;
       return masterAgent(row).toLowerCase() === ui.masterAgent.toLowerCase();
     });
-    var groups = {};
+    var groups = { New: [], Existing: [] };
     matched.forEach(function (row) {
-      var status = masterStatus(row);
-      if (!groups[status]) groups[status] = [];
-      groups[status].push(row);
+      groups[masterIsNew(row) ? "New" : "Existing"].push(row);
     });
-    Object.keys(groups).forEach(function (status) { groups[status].sort(compareMaster); });
-    var statuses = Object.keys(groups).sort(function (a, b) {
-      var ai = STATUS_ORDER.indexOf(a);
-      var bi = STATUS_ORDER.indexOf(b);
-      if (ai < 0) ai = 100;
-      if (bi < 0) bi = 100;
-      if (ai !== bi) return ai - bi;
-      return a.localeCompare(b);
-    });
+    groups.New.sort(compareMaster);
+    groups.Existing.sort(compareMaster);
+    var check = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z\"/></svg>";
+    var warn = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M8 1.5 15 14H1L8 1.5zm0 4.2-.7 4.1h1.4L8 5.7zM7.3 12h1.4v1.4H7.3z\"/></svg>";
     var body = "";
     var seen = 0;
-    statuses.forEach(function (status) {
+    ["New", "Existing"].forEach(function (status) {
       if (seen >= ui.masterShown) return;
       var list = groups[status];
-      body += "<tr class=\"master-group\"><td colspan=\"10\">" + esc(status) + " " + list.length + "</td></tr>";
+      if (!list.length) return;
+      body += "<tr class=\"master-group\"><td colspan=\"11\">" + status + " " + list.length + "</td></tr>";
       list.forEach(function (row) {
         if (seen >= ui.masterShown) return;
         seen += 1;
         var due = masterDue(row);
         var title = masterName(row);
+        var mark = nameMark(row);
+        var icon = mark === "due" ? warn : check;
         body += "<tr class=\"master-row\">" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
           "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
-          "<td><a href=\"#customer/" + esc(row.id) + "\">" + esc(title || "Unnamed") + "</a></td>" +
+          "<td><a class=\"master-name is-" + mark + "\" href=\"#customer/" + esc(row.id) + "\">" + icon + esc(title || "Unnamed") + "</a></td>" +
           "<td>" + esc(row.fb_account || "") + "</td>" +
           "<td>" + esc(row.area || "") + "</td>" +
           "<td>" + esc(masterDate(row.installation_date)) + "</td>" +
           "<td>" + esc(masterDate(row.current_due_date)) + "</td>" +
-          "<td>" + esc(masterMoney(row.total_balance)) + "</td>" +
+          "<td>" + esc(pesoBalance(row.total_balance)) + "</td>" +
           "<td>" + esc(row.pppoe || "") + "</td>" +
-          "<td>" + (row.for_disconnection ? "Yes" : "") + "</td></tr>";
+          "<td>" + (row.for_disconnection ? "Yes" : "") + "</td>" +
+          "<td>" + (masterIsNew(row) ? "New" : "Existing") + "</td></tr>";
       });
     });
     var agentButtons = "<button type=\"button\" class=\"master-agent" + (ui.masterAgent ? "" : " is-on") + "\" data-agent=\"\">All <span class=\"nav-inbox-count\">" + searched.length + "</span></button>" +
@@ -925,9 +936,9 @@
       "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.masterQ) + "\"></div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Agent\">" + agentButtons + "</nav>" +
       "<div class=\"table-card master-sheet\"><table><thead><tr>" +
-      "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th>" +
+      "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>New/Existing</th>" +
       "</tr></thead><tbody>" +
-      (body || "<tr><td colspan=\"10\">No active customers in this view.</td></tr>") + "</tbody></table></div></div>" + more
+      (body || "<tr><td colspan=\"11\">No active customers in this view.</td></tr>") + "</tbody></table></div></div>" + more
     );
     document.getElementById("master-q").addEventListener("input", function (event) {
       ui.masterQ = event.target.value.trim().toLowerCase();

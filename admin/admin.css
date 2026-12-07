@@ -1229,6 +1229,11 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-sheet table { font-size: 0.8rem; min-width: 980px; }
 .master-sheet th, .master-sheet td { padding: 0.22rem 0.4rem; white-space: nowrap; }
 .master-sheet .master-group td { font-weight: 700; background: rgba(255, 255, 255, 0.06); padding-top: 0.55rem; }
+.master-name { display: inline-flex; align-items: center; gap: 0.28rem; font-weight: 700; text-decoration: none; }
+.master-name .name-icon { width: 14px; height: 14px; flex: 0 0 auto; }
+.master-name.is-new { color: #e6b000; }
+.master-name.is-clear { color: #1f9d55; }
+.master-name.is-due { color: #e31b23; }
 @media (max-width: 800px) { .master-layout { grid-template-columns: 1fr; } .master-agents { max-height: 180px; } }
 @media (max-width: 959px) {
   .master-sheet table, .master-sheet thead, .master-sheet tbody, .master-sheet tr, .master-sheet th, .master-sheet td { display: revert; }
