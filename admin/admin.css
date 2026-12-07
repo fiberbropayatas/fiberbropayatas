@@ -1240,6 +1240,22 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-badge.is-active { background: #1f9d55; color: #fff; }
 .master-badge.is-off { background: #5c6168; color: #ffb4a8; }
 @media (max-width: 800px) { .master-layout { grid-template-columns: 1fr; } .master-agents { max-height: 180px; } }
+.log-sheet { overflow: auto; max-height: calc(100vh - 240px); }
+.log-sheet table { font-size: 0.78rem; min-width: 1280px; }
+.log-sheet th, .log-sheet td { padding: 0.2rem 0.35rem; white-space: nowrap; }
+.log-sheet thead th { position: sticky; top: 0; z-index: 2; background: #1a1014; }
+.log-row.is-done { color: #1f9d55; }
+.log-check, .log-cam, .log-warn { width: 14px; height: 14px; vertical-align: middle; }
+.log-gcash { display: inline-block; background: #1d4e89; color: #fff; border-radius: 999px; padding: 0.05rem 0.45rem; font-size: 0.72rem; font-weight: 800; }
+.log-pic { background: transparent; border: 0; color: inherit; cursor: pointer; padding: 0.1rem; }
+.log-missing, .log-pic.is-broken { color: #e6b000; }
+.log-accounts summary { cursor: pointer; font-size: 0.75rem; color: rgba(255, 255, 255, 0.62); margin: 0.35rem 0.2rem; }
+@media (max-width: 959px) {
+  .log-sheet table, .log-sheet thead, .log-sheet tbody, .log-sheet tr, .log-sheet th, .log-sheet td { display: revert; }
+  .log-sheet thead { display: table-header-group; }
+  .log-sheet tr { display: table-row; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .log-sheet th, .log-sheet td { display: table-cell; }
+}
 @media (max-width: 959px) {
   .master-sheet table, .master-sheet thead, .master-sheet tbody, .master-sheet tr, .master-sheet th, .master-sheet td { display: revert; }
   .master-sheet thead { display: table-header-group; }
