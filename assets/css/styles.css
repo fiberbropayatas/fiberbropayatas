@@ -743,6 +743,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 600;
 }
 .inquiry-modal[hidden] { display: none !important; }
+#inquiry-modal-link[hidden] { display: none !important; }
 .inquiry-modal {
   position: fixed;
   inset: 0;
