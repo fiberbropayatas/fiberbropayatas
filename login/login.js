@@ -8,7 +8,6 @@
   var pinInput = document.getElementById("pin");
   var toggle = document.getElementById("pin-toggle");
   var button = document.getElementById("login-button");
-  var clientPromise = null;
 
   if (window.localStorage && localStorage.getItem(TOKEN_KEY)) {
     location.replace("/portal/");
@@ -21,19 +20,13 @@
     statusEl.hidden = false;
   }
 
-  function getClient() {
-    if (clientPromise) return clientPromise;
-    var cfg = window.FIBERBRO_SUPABASE;
-    if (!cfg || typeof cfg.isConfigured !== "function" || !cfg.isConfigured()) {
-      clientPromise = Promise.resolve(null);
-      return clientPromise;
-    }
-    clientPromise = import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm").then(function (mod) {
-      return mod.createClient(cfg.url, cfg.anonKey, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, lock: function (name, acquireTimeout, fn) { return fn(); } }
-      });
-    });
-    return clientPromise;
+  function turnstileToken() {
+    var el = form.querySelector('[name="cf-turnstile-response"]');
+    return el ? el.value : "";
+  }
+
+  function resetTurnstile() {
+    try { if (window.turnstile) window.turnstile.reset(); } catch (err) {}
   }
 
   toggle.addEventListener("click", function () {
@@ -61,25 +54,35 @@
     }
     button.disabled = true;
     button.textContent = "Logging in…";
-    getClient().then(function (client) {
-      if (!client) throw new Error("The login page is not connected yet.");
-      return client.rpc("portal_login", { account: account, pin: pin });
-    }).then(function (result) {
-      if (result.error) {
-        var message = result.error.message || "";
+    var token = turnstileToken();
+    if (!token) {
+      showStatus("error", "Please complete the security check first.");
+      button.disabled = false;
+      button.textContent = "Log in";
+      return;
+    }
+    fetch("/api/portal-login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ account: account, pin: pin, turnstile: token })
+    }).then(function (res) {
+      return res.json().catch(function () { return null; });
+    }).then(function (body) {
+      if (!body || body.ok !== true || !body.token) {
+        var message = (body && body.error) || "";
         if (!message || message.indexOf("Hindi magawang mag-login") !== -1) {
           message = "Could not log in. Check the account number and PIN.";
         }
+        if (body && body.code === "wait" && body.retry_after) {
+          message = "Too many tries. Please wait " + Math.max(1, Math.ceil(body.retry_after / 60)) + " minute(s) and try again.";
+        }
         throw new Error(message);
-      }
-      var body = result.data;
-      if (!body || body.ok !== true || !body.token) {
-        throw new Error("Could not log in. Check the account number and PIN.");
       }
       localStorage.setItem(TOKEN_KEY, body.token);
       location.assign("/portal/");
     }).catch(function (err) {
-      showStatus("error", err.message || "Cannot connect right now. Try again.");
+      showStatus("error", (err && err.message && err.name !== "TypeError") ? err.message : "Cannot connect right now. Try again.");
+      resetTurnstile();
       button.disabled = false;
       button.textContent = "Log in";
     });

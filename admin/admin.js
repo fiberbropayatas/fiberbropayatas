@@ -3786,7 +3786,7 @@
     return formCard("Portal access",
       "<p class=\"muted\">" + esc(pinState) + " · " + esc(access) + esc(lock) + "</p>" +
       "<form id=\"portal-form\" class=\"grid two\">" +
-      "<div class=\"field\"><label for=\"portal-pin\">New PIN</label><input id=\"portal-pin\" inputmode=\"numeric\" autocomplete=\"new-password\" maxlength=\"8\" placeholder=\"4–8 digits\"></div>" +
+      "<div class=\"field\"><label for=\"portal-pin\">New PIN</label><input id=\"portal-pin\" inputmode=\"numeric\" autocomplete=\"new-password\" minlength=\"6\" maxlength=\"8\" placeholder=\"6–8 digits\"></div>" +
       "<label class=\"field check\"><input id=\"portal-enabled\" type=\"checkbox\"" + (customer.portal_enabled ? " checked" : "") + "> Portal enabled</label>" +
       "<button class=\"btn\" type=\"submit\">Save portal access</button></form>" +
       "<p class=\"muted\">The customer signs in at Customer Login with this account number and PIN. Leave the PIN blank to only enable or disable access.</p>");
