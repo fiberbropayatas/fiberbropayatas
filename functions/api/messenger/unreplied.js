@@ -1,6 +1,7 @@
 var SUPABASE_URL = "https://lrzfaxhaujrrxivvphls.supabase.co";
 var SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxyemZheGhhdWpycnhpdnZwaGxzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM5NDUwNjksImV4cCI6MjEwOTUyMTA2OX0.xU2bFJrz0PM_CY3z5N0otOCog4lwoP6Jg4Quwv3sXp0";
 var DEFAULT_PAGE_ID = "721922910999905";
+var GRAPH_FIELDS = "participants,link,messages.limit(5){created_time,from,message,tags}";
 
 function json(body, status) {
   return new Response(JSON.stringify(body), {
@@ -65,11 +66,14 @@ function participants(conversation) {
   return (conversation.participants && conversation.participants.data) || [];
 }
 
-function customerName(conversation, pageId) {
-  var names = participants(conversation).filter(function (person) {
+function participantNames(conversation, pageId) {
+  return participants(conversation).filter(function (person) {
     return person && String(person.id) !== String(pageId) && person.name;
   }).map(function (person) { return person.name; });
-  return names.join(", ") || "Facebook user";
+}
+
+function customerName(conversation, pageId) {
+  return participantNames(conversation, pageId).join(", ") || "Facebook user";
 }
 
 function messengerInboxLink(pageId) {
@@ -106,36 +110,84 @@ function matchReply(name, customers) {
 }
 
 function replyFor(conversation, pageId, customers) {
-  var names = participants(conversation).filter(function (person) {
-    return person && String(person.id) !== String(pageId) && person.name;
-  }).map(function (person) { return person.name; });
   var found = [];
-  names.forEach(function (name) {
+  participantNames(conversation, pageId).forEach(function (name) {
     var url = matchReply(name, customers);
     if (url && found.indexOf(url) < 0) found.push(url);
   });
   return found.length === 1 ? found[0] : "";
 }
 
-async function loadCustomerNames(access) {
-  var rows = [];
-  var from = 0;
-  while (from < 20000) {
-    var response = await fetch(SUPABASE_URL + "/rest/v1/customers?select=facebook_name,fb_account,name,messenger&order=id.asc&offset=" + from + "&limit=1000", {
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: "Bearer " + access,
-        Accept: "application/json"
-      }
-    });
-    if (!response.ok) return rows;
-    var chunk = await response.json().catch(function () { return []; });
-    if (!Array.isArray(chunk) || !chunk.length) break;
-    rows = rows.concat(chunk);
-    if (chunk.length < 1000) break;
-    from += 1000;
+function safeCursor(value) {
+  return typeof value === "string" && /^[A-Za-z0-9+/_=-]{1,800}$/.test(value);
+}
+
+function readPageCursor(request) {
+  var url = new URL(request.url);
+  var cursor = url.searchParams.get("page_cursor");
+  if (cursor == null || cursor === "") return "";
+  if (!safeCursor(cursor)) return null;
+  return cursor;
+}
+
+function nextCursor(payload) {
+  var paging = payload && payload.paging;
+  var next = paging && paging.next;
+  if (typeof next !== "string" || next.indexOf("https://graph.facebook.com/") !== 0) return "";
+  var after = paging.cursors && paging.cursors.after;
+  if (typeof after !== "string") {
+    var match = next.match(/[?&]after=([^&]+)/);
+    after = match ? decodeURIComponent(match[1]) : "";
   }
-  return rows;
+  return safeCursor(after) ? after : "";
+}
+
+function quoteFilter(value) {
+  return '"' + String(value).replace(/"/g, '""') + '"';
+}
+
+function nameNeedles(name) {
+  var raw = String(name || "").trim().replace(/[%*]/g, "");
+  if (!raw) return [];
+  var folded = foldName(raw);
+  var loose = folded.replace(/[aeioun]/g, "_");
+  var out = [];
+  [raw, folded, loose].forEach(function (item) {
+    if (item && out.indexOf(item) < 0) out.push(item);
+  });
+  return out;
+}
+
+function customerMatchUrl(names) {
+  var needles = [];
+  names.forEach(function (name) {
+    nameNeedles(name).forEach(function (needle) {
+      if (needles.indexOf(needle) < 0) needles.push(needle);
+    });
+  });
+  if (!needles.length) return "";
+  var parts = [];
+  ["facebook_name", "fb_account", "name"].forEach(function (field) {
+    needles.forEach(function (needle) {
+      parts.push(field + ".ilike." + quoteFilter(needle));
+    });
+  });
+  return SUPABASE_URL + "/rest/v1/customers?select=facebook_name,fb_account,name,messenger&limit=1000&or=" + encodeURIComponent("(" + parts.join(",") + ")");
+}
+
+async function loadCustomerMatches(access, names) {
+  var url = customerMatchUrl(names);
+  if (!url) return [];
+  var response = await fetch(url, {
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: "Bearer " + access,
+      Accept: "application/json"
+    }
+  });
+  if (!response.ok) return [];
+  var rows = await response.json().catch(function () { return []; });
+  return Array.isArray(rows) ? rows : [];
 }
 
 function preview(text) {
@@ -182,39 +234,48 @@ export async function onRequestGet(context) {
     var admin = await requireAdmin(context.request);
     if (!admin.ok) return json({ error: admin.error }, admin.status);
     if (!token) return json({ error: "Messenger is not configured." }, 503);
+    var cursor = readPageCursor(context.request);
+    if (cursor == null) return json({ error: "Page cursor is not valid." }, 400);
     var access = ((context.request.headers.get("Authorization") || "").match(/^Bearer\s+(\S+)$/i) || [])[1] || "";
-    var customers = await loadCustomerNames(access);
-    var fields = "participants,updated_time,link,messages.limit(20){id,created_time,from,message,tags}";
-    var next = "https://graph.facebook.com/v23.0/" + pageId + "/conversations?platform=messenger&limit=50&fields=" + encodeURIComponent(fields);
+    var graph = "https://graph.facebook.com/v23.0/" + pageId + "/conversations?platform=messenger&limit=50&fields=" + encodeURIComponent(GRAPH_FIELDS);
+    if (cursor) graph += "&after=" + encodeURIComponent(cursor);
+    var payload = await graphGet(graph, token);
+    var rows = payload.data || [];
     var threads = [];
-    var pages = 0;
-    while (next && pages < 3) {
-      var payload = await graphGet(next, token);
-      var rows = payload.data || [];
-      rows.forEach(function (conversation) {
-        var last = newestReal(conversation.messages);
-        if (!last || String(last.from.id) === pageId) return;
-        var inbox = inboxLink(conversation.link, pageId);
-        var name = customerName(conversation, pageId);
-        threads.push({
-          name: name,
-          preview: preview(last.message),
-          time: manila(last.created_time),
-          at: last.created_time,
-          thread_key: inbox ? inbox.threadKey : "",
-          link: messengerInboxLink(pageId),
-          reply_url: replyFor(conversation, pageId, customers)
-        });
+    var names = [];
+    rows.forEach(function (conversation) {
+      var last = newestReal(conversation.messages);
+      if (!last || String(last.from.id) === pageId) return;
+      var inbox = inboxLink(conversation.link, pageId);
+      participantNames(conversation, pageId).forEach(function (name) {
+        if (names.indexOf(name) < 0) names.push(name);
       });
-      next = payload.paging && payload.paging.next ? payload.paging.next : "";
-      if (next && next.indexOf("https://graph.facebook.com/") !== 0) next = "";
-      pages += 1;
-    }
+      threads.push({
+        conversation: conversation,
+        name: customerName(conversation, pageId),
+        preview: preview(last.message),
+        time: manila(last.created_time),
+        at: last.created_time,
+        thread_key: inbox ? inbox.threadKey : "",
+        link: messengerInboxLink(pageId)
+      });
+    });
+    var customers = await loadCustomerMatches(access, names);
     threads.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    var follow = nextCursor(payload);
     return json({
       threads: threads.map(function (row) {
-        return { name: row.name, preview: row.preview, time: row.time, at: row.at, thread_key: row.thread_key, link: row.link, reply_url: row.reply_url || null };
-      })
+        return {
+          name: row.name,
+          preview: row.preview,
+          time: row.time,
+          at: row.at,
+          thread_key: row.thread_key,
+          link: row.link,
+          reply_url: replyFor(row.conversation, pageId, customers) || null
+        };
+      }),
+      next_cursor: follow || null
     });
   } catch (error) {
     return json({ error: clean(error && error.message, token) }, 502);

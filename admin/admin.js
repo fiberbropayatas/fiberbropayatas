@@ -134,7 +134,7 @@
   var sessionEmail = "";
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "all", area: "", dbStage: "" };
+  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterArea: "", masterShown: 100 };
   var billingTab = "bills";
 
   function esc(value) {
@@ -430,7 +430,7 @@
   }
 
   var NAV_PERM = {
-    dashboard: "reports", exec: "reports", customers: "customers", customer: "customers",
+    dashboard: "reports", exec: "reports", customers: "customers", customer: "customers", masterlist: "customers",
     tickets: "installations", repairs: "tickets", billing: "billing", payments: "payments",
     finance: "billing", gcash: "payments", logbook: "payments", ops: "tickets",
     staff: "users", modems: "inventory", map: "network", investors: "investors",
@@ -448,6 +448,7 @@
       ["tickets", "Install tickets", "tickets"]
     ]],
     ["Masterlist", [
+      ["masterlist", "Customers", "customers"],
       ["billing", "Billing", "billing"],
       ["payments", "Payments", "payments"],
       ["gcash", "GCash refs", "payments"],
@@ -487,6 +488,7 @@
   var PAGE_TITLES = {
     dashboard: "Dashboard",
     customers: "Customers",
+    masterlist: "Customers",
     customer: "Customer",
     billing: "Billing",
     payments: "Payments",
@@ -687,6 +689,15 @@
     { id: "installing", label: "Installing" },
     { id: "active", label: "Active" }
   ];
+  var PIPELINE_CHIPS = [
+    { id: "pipeline", label: "Pipeline" },
+    { id: "inquiry", label: "Inquiry" },
+    { id: "validated", label: "Validated" },
+    { id: "assigned", label: "Assigned" },
+    { id: "encoded", label: "Encoded" },
+    { id: "ticketed", label: "Ticketed" },
+    { id: "installing", label: "Installing" }
+  ];
   function flowKey(row) {
     var ticket = state.installByCustomer && state.installByCustomer[row.id];
     if (!ticket && state.installTicket && state.customer && state.customer.id === row.id) ticket = state.installTicket;
@@ -703,7 +714,9 @@
   }
   function customerMatches(row) {
     if (ui.dbStage && row.stage !== ui.dbStage) return false;
-    if (ui.stage !== "all" && flowKey(row) !== ui.stage) return false;
+    if (ui.stage === "pipeline") {
+      if (flowKey(row) === "active") return false;
+    } else if (ui.stage !== "all" && flowKey(row) !== ui.stage) return false;
     if (ui.area && (row.area || "") !== ui.area) return false;
     if (!ui.q) return true;
     var blob = [row.name, row.first_name, row.last_name, row.account_number, row.mobile, row.contact_number].join(" ").toLowerCase();
@@ -733,13 +746,14 @@
       if (row.area && areas.indexOf(row.area) === -1) areas.push(row.area);
     });
     areas.sort();
-    var counts = { all: state.customers.length };
-    FLOW_CHIPS.forEach(function (chip) { if (chip.id !== "all") counts[chip.id] = 0; });
-    state.customers.forEach(function (row) {
+    var pipeline = state.customers.filter(function (row) { return flowKey(row) !== "active"; });
+    var counts = { pipeline: pipeline.length };
+    PIPELINE_CHIPS.forEach(function (chip) { if (chip.id !== "pipeline") counts[chip.id] = 0; });
+    pipeline.forEach(function (row) {
       var key = flowKey(row);
       if (counts[key] != null) counts[key] += 1;
     });
-    var tabs = "<div class=\"chip-row\" role=\"tablist\">" + FLOW_CHIPS.map(function (chip) {
+    var tabs = "<div class=\"chip-row\" role=\"tablist\">" + PIPELINE_CHIPS.map(function (chip) {
       var on = ui.stage === chip.id ? " chip-on" : "";
       return "<button type=\"button\" class=\"chip" + on + "\" role=\"tab\" data-stage=\"" + esc(chip.id) + "\">" + esc(chip.label) + " <span class=\"chip-count\">" + esc(counts[chip.id] || 0) + "</span></button>";
     }).join("") + "</div>";
@@ -759,11 +773,12 @@
         "<td data-label=\"Mobile\" data-col=\"mobile\">" + esc(row.mobile || row.contact_number || "—") + "</td>" +
         "<td data-label=\"Area\" data-col=\"area\">" + esc(row.area || "—") + "</td>" +
         "<td data-label=\"Stage\" data-col=\"stage\">" + (pay ? toneChip(pay[0], stageLabelText) : "<span class=\"stage-badge stage-" + esc(key) + "\">" + esc(chip.label) + "</span>") + "</td>" +
-        "<td data-label=\"\" data-col=\"next\"><a class=\"btn secondary next-step\" href=\"#customer/" + esc(row.id) + "\">Next step →</a></td></tr>";
+        "<td data-label=\"\" data-col=\"next\"><a class=\"btn secondary next-step\" href=\"#customer/" + esc(row.id) + "\">" + (key === "active" ? "Open" : "Next step →") + "</a></td></tr>";
     }).join("");
+    var funnelNote = ui.dbStage ? "<p class=\"muted\">Dashboard filter: " + esc(stageLabel(ui.dbStage)) + ".</p>" : "";
     shell(
       "<div class=\"cust-head\"><h1>Customers</h1><button type=\"button\" class=\"btn\" id=\"add-customer\">Add customer</button></div>" +
-      tabs +
+      tabs + funnelNote +
       "<div class=\"filters cust-filters\"><input id=\"q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.q) + "\">" +
       "<select id=\"area\">" + areaOptions + "</select></div>" +
       toneLegend([["paid", "No balance"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
@@ -784,6 +799,74 @@
       button.onclick = function () { ui.dbStage = ""; ui.stage = button.getAttribute("data-stage"); renderCustomers(); };
     });
     document.getElementById("add-customer").onclick = function () { go("customer/new"); };
+    app.querySelectorAll(".cust-row").forEach(function (row) {
+      row.onclick = function (event) {
+        if (event.target.closest && event.target.closest("a, button")) return;
+        go(row.getAttribute("data-go"));
+      };
+    });
+  }
+
+  function renderMasterlist() {
+    var areas = [];
+    var matched = [];
+    state.customers.forEach(function (row) {
+      if (row.stage !== "active") return;
+      if (row.area && areas.indexOf(row.area) === -1) areas.push(row.area);
+      if (ui.masterArea && (row.area || "") !== ui.masterArea) return;
+      if (ui.masterQ) {
+        var blob = [row.name, row.first_name, row.last_name, row.account_number, row.mobile, row.contact_number].join(" ").toLowerCase();
+        if (blob.indexOf(ui.masterQ) === -1) return;
+      }
+      matched.push(row);
+    });
+    areas.sort();
+    var shown = matched.slice(0, ui.masterShown);
+    var rows = shown.map(function (row) {
+      var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
+      var pay = customerPayTone(row);
+      var tone = pay ? pay[0] : "active";
+      var stageText = pay ? pay[1] : "Active";
+      return "<tr class=\"cust-row tone-row tone-" + esc(tone) + "\" data-go=\"customer/" + esc(row.id) + "\">" +
+        "<td data-label=\"Name\" data-col=\"name\">" + esc(title) + "</td>" +
+        "<td data-label=\"Account\" data-col=\"account\">" + esc(row.account_number || "—") + "</td>" +
+        "<td data-label=\"Mobile\" data-col=\"mobile\">" + esc(row.mobile || row.contact_number || "—") + "</td>" +
+        "<td data-label=\"Area\" data-col=\"area\">" + esc(row.area || "—") + "</td>" +
+        "<td data-label=\"Stage\" data-col=\"stage\">" + (pay ? toneChip(pay[0], stageText) : "<span class=\"stage-badge stage-active\">Active</span>") + "</td>" +
+        "<td data-label=\"\" data-col=\"next\"><a class=\"btn secondary next-step\" href=\"#customer/" + esc(row.id) + "\">Open</a></td></tr>";
+    }).join("");
+    var areaOptions = "<option value=\"\">All areas</option>" + areas.map(function (area) {
+      return "<option value=\"" + esc(area) + "\"" + (ui.masterArea === area ? " selected" : "") + ">" + esc(area) + "</option>";
+    }).join("");
+    var more = matched.length > shown.length
+      ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-more\">Show more</button><span class=\"muted\">" + shown.length + " of " + matched.length + "</span></div>"
+      : "<p class=\"muted\">" + matched.length + " active customers.</p>";
+    shell(
+      "<div class=\"cust-head\"><h1>Customers</h1></div>" +
+      "<p class=\"muted\">Active accounts on the masterlist.</p>" +
+      "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.masterQ) + "\">" +
+      "<select id=\"master-area\">" + areaOptions + "</select></div>" +
+      toneLegend([["paid", "No balance"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
+      "<div class=\"table-card cust-table\"><table><thead><tr><th>Name</th><th>Account</th><th>Mobile</th><th>Area</th><th>Stage</th><th></th></tr></thead><tbody>" +
+      (rows || "<tr><td colspan=\"6\">No active customers in this view.</td></tr>") + "</tbody></table></div>" + more
+    );
+    document.getElementById("master-q").addEventListener("input", function (event) {
+      ui.masterQ = event.target.value.trim().toLowerCase();
+      ui.masterShown = 100;
+      renderMasterlist();
+      var box = document.getElementById("master-q");
+      if (box) { box.focus(); box.selectionStart = box.selectionEnd = box.value.length; }
+    });
+    document.getElementById("master-area").addEventListener("change", function (event) {
+      ui.masterArea = event.target.value;
+      ui.masterShown = 100;
+      renderMasterlist();
+    });
+    var moreButton = document.getElementById("master-more");
+    if (moreButton) moreButton.onclick = function () {
+      ui.masterShown += 100;
+      renderMasterlist();
+    };
     app.querySelectorAll(".cust-row").forEach(function (row) {
       row.onclick = function (event) {
         if (event.target.closest && event.target.closest("a, button")) return;
@@ -1564,22 +1647,70 @@
     return next(0);
   }
 
-  function refresh() {
-    return Promise.all([
-      allRows(function (from, to) {
-        return db.from("customers").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      }),
+  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,area,stage,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,for_disconnection,account_status,balance_status,total_balance,monthly_bill,price";
+  var corePromise = null;
+  var rosterPromise = null;
+  var coreToken = null;
+  var rosterToken = null;
+
+  function loadCore() {
+    if (corePromise) return corePromise;
+    var token = {};
+    coreToken = token;
+    corePromise = Promise.all([
       db.from("investors").select("*").order("name"),
       db.from("technicians").select("*").order("name"),
       db.from("tickets").select("*").order("created_at", { ascending: false }),
       db.from("admins").select("*").order("email")
     ]).then(function (results) {
-      var names = ["customers", "investors", "technicians", "tickets", "admins"];
+      if (coreToken !== token) return;
+      var names = ["investors", "technicians", "tickets", "admins"];
       for (var i = 0; i < results.length; i++) {
         if (results[i].error) throw results[i].error;
         state[names[i]] = results[i].data || [];
       }
+      state.coreReady = true;
+    }).catch(function (error) {
+      if (coreToken === token) corePromise = null;
+      throw error;
     });
+    return corePromise;
+  }
+
+  function loadRoster() {
+    if (rosterPromise) return rosterPromise;
+    var token = {};
+    rosterToken = token;
+    rosterPromise = allRows(function (from, to) {
+      return db.from("customers").select(CUSTOMER_LIST_COLUMNS).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
+    }).then(function (result) {
+      if (rosterToken !== token) return;
+      if (result.error) throw result.error;
+      state.customers = result.data || [];
+      state.rosterReady = true;
+    }).catch(function (error) {
+      if (rosterToken === token) rosterPromise = null;
+      throw error;
+    });
+    return rosterPromise;
+  }
+
+  function refresh() {
+    coreToken = {};
+    rosterToken = {};
+    corePromise = null;
+    rosterPromise = null;
+    state.coreReady = false;
+    state.rosterReady = false;
+    return Promise.all([loadCore(), loadRoster()]);
+  }
+
+  function routeNeedsRoster(name) {
+    return name === "customers" || name === "masterlist" || name === "billing" || name === "payments" || name === "repairs" || name === "ops";
+  }
+
+  function routeNeedsCore(name) {
+    return name === "customer" || name === "investors" || name === "technicians" || name === "admins" || name === "map" || name === "repairs";
   }
 
   function loadCustomer(id) {
@@ -5345,6 +5476,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         "<p class=\"muted\">Newest message is from the customer. Automatic transfer notices are hidden. Refresh to check again. Reply opens the inbox and copies the name. This page does not send replies.</p>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"inbox-refresh\">Refresh</button></div>" +
         (handledNote ? "<p class=\"muted\">" + esc(handledNote) + "</p>" : "") +
+        (loadingMore ? "<p class=\"muted\">Loading more conversations…</p>" : "") +
         (message ? "<p>" + esc(message) + "</p>" : "") +
         "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Last message</th><th>Time</th><th></th><th></th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"5\">No unreplied conversations.</td></tr>") + "</tbody></table></div></section>");
@@ -5400,28 +5532,60 @@ var names = { left: "left", right: "right", nod: "nod" };
       var copied = fallback();
       flash(copied ? note : "Could not copy the name.", copied);
     }
+    var inboxTicket = 0;
+    var loadingMore = false;
+    var sawPage = false;
     function load() {
+      var ticket = ++inboxTicket;
+      threads = [];
+      handled = {};
+      handledNote = "";
+      loadingMore = false;
+      sawPage = false;
+      shell("<section class=\"panel\"><h1>Unreplied Messenger</h1><p class=\"muted\">Loading…</p></section>");
       db.auth.getSession().then(function (result) {
         var token = result && result.data && result.data.session && result.data.session.access_token;
         if (!token) return draw("Sign in required.");
-        return Promise.all([
-          fetch("/api/messenger/unreplied", { headers: { Authorization: "Bearer " + token } }),
-          db.from("messenger_handled").select("thread_key,last_message_at")
-        ]).then(function (parts) {
-          return parts[0].json().then(function (payload) {
-            if (!parts[0].ok) return draw((payload && payload.error) || "Could not load conversations.");
-            threads = (payload && payload.threads) || [];
-            handled = {};
+        db.from("messenger_handled").select("thread_key,last_message_at").then(function (saved) {
+          if (ticket !== inboxTicket || gen !== viewGen) return;
+          handled = {};
+          if (saved.error) {
+            handledNote = "Could not read which conversations were already handled. Showing the full list.";
+          } else {
             handledNote = "";
-            if (parts[1].error) {
-              handledNote = "Could not read which conversations were already handled. Showing the full list.";
-            } else {
-              (parts[1].data || []).forEach(function (row) { handled[row.thread_key] = row; });
-            }
-            draw("");
-          });
+            (saved.data || []).forEach(function (row) { handled[row.thread_key] = row; });
+          }
+          if (sawPage) draw("");
         });
-      }).catch(function (error) { draw(errText(error)); });
+        function pull(cursor, left) {
+          var path = "/api/messenger/unreplied" + (cursor ? "?page_cursor=" + encodeURIComponent(cursor) : "");
+          return fetch(path, { headers: { Authorization: "Bearer " + token } }).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (payload) {
+              return { ok: response.ok, payload: payload };
+            });
+          }).then(function (loaded) {
+            if (ticket !== inboxTicket || gen !== viewGen) return;
+            if (!loaded.ok) {
+              loadingMore = false;
+              draw((loaded.payload && loaded.payload.error) || "Could not load conversations.");
+              return;
+            }
+            threads = threads.concat((loaded.payload && loaded.payload.threads) || []);
+            sawPage = true;
+            var next = loaded.payload && loaded.payload.next_cursor;
+            loadingMore = !!(next && left > 1);
+            draw("");
+            if (!loadingMore) return;
+            return pull(next, left - 1);
+          });
+        }
+        loadingMore = true;
+        return pull("", 3);
+      }).catch(function (error) {
+        if (ticket !== inboxTicket) return;
+        loadingMore = false;
+        draw(errText(error));
+      });
     }
     load();
   }
@@ -5433,6 +5597,23 @@ var names = { left: "left", right: "right", nod: "nod" };
     var needed = NAV_PERM[current.name];
     if (viewPerms && needed && viewPerms.indexOf(needed) === -1) {
       shell("<section class=\"panel\"><h1>Not allowed</h1><p>Your role cannot view this page.</p></section>");
+      return;
+    }
+    var needsRoster = routeNeedsRoster(current.name);
+    var needsCore = routeNeedsCore(current.name);
+    if ((needsRoster && !state.rosterReady) || (needsCore && !state.coreReady)) {
+      var waitGen = viewGen;
+      shell("<section class=\"panel\"><h1>" + esc(PAGE_TITLES[current.name] || "Dashboard") + "</h1><p class=\"muted\">Loading…</p></section>");
+      var jobs = [];
+      if (needsCore && !state.coreReady) jobs.push(loadCore());
+      if (needsRoster && !state.rosterReady) jobs.push(loadRoster());
+      Promise.all(jobs).then(function () {
+        if (waitGen !== viewGen) return;
+        render();
+      }).catch(function (error) {
+        if (waitGen !== viewGen) return;
+        shell("<section class=\"panel\"><h1>Could not load records</h1><p>" + esc(errText(error)) + "</p></section>");
+      });
       return;
     }
     if (current.name === "customer" && current.id === "new") {
@@ -5458,6 +5639,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (current.name === "repairs") return renderRepairs();
     if (current.name === "ops") return renderOps();
     if (current.name === "inbox") return renderInbox();
+    if (current.name === "masterlist") return renderMasterlist();
     if (current.name === "staff") return renderStaff();
     if (current.name === "modems") return renderModems();
     if (current.name === "employees") return renderEmployees();
@@ -5520,9 +5702,9 @@ var names = { left: "left", right: "right", nod: "nod" };
           var list = (!perms.error && Array.isArray(perms.data)) ? perms.data : [];
           if (list.length) {
             viewPerms = list;
-            refresh().then(render).catch(function (error) {
-              shell("<section class=\"panel\"><h1>Could not load records</h1><p>" + esc(errText(error)) + "</p></section>");
-            });
+            loadCore();
+            loadRoster();
+            render();
             return;
           }
           db.from("employees").select("id, name").limit(1).then(function (mine) {
@@ -5539,9 +5721,9 @@ var names = { left: "left", right: "right", nod: "nod" };
       allowlisted = true;
       db.rpc("my_view_perms").then(function (perms) {
         if (!perms.error && Array.isArray(perms.data)) viewPerms = perms.data;
-        refresh().then(render).catch(function (error) {
-          shell("<section class=\"panel\"><h1>Could not load records</h1><p>" + esc(errText(error)) + "</p></section>");
-        });
+        loadCore();
+        loadRoster();
+        render();
       });
     });
   }
