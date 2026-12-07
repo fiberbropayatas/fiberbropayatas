@@ -4331,9 +4331,19 @@
     return row.encoded_by || gcashPay(row).confirmed_by || "";
   }
 
+  function gcashProcessed(row) {
+    var pay = gcashPay(row);
+    var book = gcashUi.books[row.id];
+    var person = pay.customers || {};
+    var linked = book && book.customers || {};
+    if (row.payment_id || pay.id) return true;
+    if (book && book.id) return true;
+    if (person.name || book && book.client_name || linked.name) return true;
+    return false;
+  }
+
   function gcashStatusText(row) {
-    var text = row.status || "unmatched";
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    return gcashProcessed(row) ? "Processed" : "";
   }
 
   function gcashRefQuery(from, to) {
@@ -4440,7 +4450,6 @@
         var on = gcashUi.account === row.id ? " is-on" : "";
         return "<button type=\"button\" class=\"master-agent" + on + "\" data-gcash-account=\"" + row.id + "\">" + esc(row.name) + " <span class=\"nav-inbox-count\">" + esc(money(totals[row.id] || 0)) + "</span></button>";
       }).join("");
-    var check = "<svg class=\"gcash-check\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z\"/></svg>";
     var warn = "<svg class=\"gcash-warn\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z\"/></svg>";
     var cam = "<svg class=\"gcash-cam\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M9 3l1.8 2H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3.2L9 3zm3 5a5 5 0 1 0 .01 10.01A5 5 0 0 0 12 8z\"/></svg>";
     var chev = "<svg class=\"gcash-chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M9 6l6 6-6 6\"/></svg>";
@@ -4461,8 +4470,7 @@
         var acct = (row.gcash_accounts && row.gcash_accounts.name) || "";
         var pay = gcashPay(row);
         var book = gcashUi.books[row.id];
-        var ok = row.status === "processed" || row.status === "matched";
-        var ref = ok ? "<span class=\"gcash-ref is-ok\">" + check + esc(row.ref_number || "") + "</span>" : esc(row.ref_number || "");
+        var ref = esc(row.ref_number || "");
         var shot = (book && book.content_type) || pay.proof_path ? cam : warn;
         var selected = row.id === gcashUi.detail ? " is-selected" : "";
         html += "<tr class=\"gcash-row" + selected + "\" data-gcash-id=\"" + row.id + "\">" +
