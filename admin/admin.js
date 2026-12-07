@@ -135,6 +135,9 @@
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
   var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", masterShown: 100, discQ: "", discAgent: "", discShown: 100 };
+  var masterDetailId = "";
+  var masterHist = { id: "", bills: false, pays: false };
+  var masterEscBound = false;
   var billingTab = "bills";
 
   function esc(value) {
@@ -705,7 +708,11 @@
     { id: "ticketed", label: "Ticketed" },
     { id: "installing", label: "Installing" }
   ];
+  function isArchived(row) {
+    return !!(row && row.stage === "archived");
+  }
   function flowKey(row) {
+    if (isArchived(row)) return "archived";
     var ticket = state.installByCustomer && state.installByCustomer[row.id];
     if (!ticket && state.installTicket && state.customer && state.customer.id === row.id) ticket = state.installTicket;
     if (row.stage === "active") return "active";
@@ -720,6 +727,7 @@
     return "inquiry";
   }
   function customerMatches(row) {
+    if (isArchived(row)) return false;
     if (ui.dbStage && row.stage !== ui.dbStage) return false;
     if (ui.stage === "pipeline") {
       if (flowKey(row) === "active") return false;
@@ -750,10 +758,11 @@
   function paintCustomerList() {
     var areas = [];
     state.customers.forEach(function (row) {
+      if (isArchived(row)) return;
       if (row.area && areas.indexOf(row.area) === -1) areas.push(row.area);
     });
     areas.sort();
-    var pipeline = state.customers.filter(function (row) { return flowKey(row) !== "active"; });
+    var pipeline = state.customers.filter(function (row) { return !isArchived(row) && flowKey(row) !== "active"; });
     var counts = { pipeline: pipeline.length };
     PIPELINE_CHIPS.forEach(function (chip) { if (chip.id !== "pipeline") counts[chip.id] = 0; });
     pipeline.forEach(function (row) {
@@ -888,7 +897,7 @@
     var searched = [];
     var agentCounts = {};
     state.customers.forEach(function (row) {
-      if (row.stage !== "active") return;
+      if (isArchived(row) || row.stage !== "active") return;
       var bucket = masterBucket(row);
       if (disconnectedOnly ? bucket !== "Disconnected" : bucket === "Disconnected") return;
       if (ui[qKey]) {
@@ -910,9 +919,6 @@
       groups[masterBucket(row)].push(row);
     });
     groupOrder.forEach(function (status) { groups[status].sort(compareMaster); });
-    var check = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z\"/></svg>";
-    var warn = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M8 1.5 15 14H1L8 1.5zm0 4.2-.7 4.1h1.4L8 5.7zM7.3 12h1.4v1.4H7.3z\"/></svg>";
-    var cross = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M3.2 2.4 8 7.2l4.8-4.8 1.1 1.1L9.1 8.3l4.8 4.8-1.1 1.1L8 9.4l-4.8 4.8-1.1-1.1 4.8-4.8-4.8-4.8z\"/></svg>";
     var body = "";
     var seen = 0;
     groupOrder.forEach(function (status) {
@@ -926,11 +932,12 @@
         var due = masterDue(row);
         var title = masterName(row);
         var mark = nameMark(row);
-        var icon = mark === "due" ? warn : (mark === "off" ? cross : check);
-        body += "<tr class=\"master-row\">" +
+        var picked = row.id === masterDetailId ? " is-selected" : "";
+        var stripe = seen % 2 === 0 ? " is-alt" : "";
+        body += "<tr class=\"master-row" + stripe + picked + "\" data-master-id=\"" + esc(row.id) + "\">" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
           "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
-          "<td><a class=\"master-name is-" + mark + "\" href=\"#customer/" + esc(row.id) + "\">" + icon + esc(title || "Unnamed") + "</a></td>" +
+          "<td><span class=\"status-dot is-" + mark + "\"></span> " + esc(title || "Unnamed") + "</td>" +
           "<td>" + esc(row.fb_account || "") + "</td>" +
           "<td>" + esc(row.area || "") + "</td>" +
           "<td>" + esc(masterDate(row.installation_date)) + "</td>" +
@@ -949,15 +956,26 @@
     var more = matched.length > seen
       ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-more\">Show more</button><span class=\"muted\">" + seen + " of " + matched.length + "</span></div>"
       : "<p class=\"muted\">" + matched.length + " customers.</p>";
+    var selected = null;
+    state.customers.forEach(function (row) {
+      if (row.id === masterDetailId) selected = row;
+    });
+    if (!selected || selected.stage !== "active" || (disconnectedOnly ? masterBucket(selected) !== "Disconnected" : masterBucket(selected) === "Disconnected")) {
+      masterDetailId = "";
+      selected = null;
+    }
     shell(
       "<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Customers") + "</h1></div>" +
       "<p class=\"muted\">" + (disconnectedOnly ? "Disconnected accounts on the masterlist." : "New and active accounts on the masterlist.") + "</p>" +
       "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui[qKey]) + "\"></div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Agent\">" + agentButtons + "</nav>" +
+      "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
       "<div class=\"table-card master-sheet\"><table><thead><tr>" +
       "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr></thead><tbody>" +
-      (body || "<tr><td colspan=\"11\">No customers in this view.</td></tr>") + "</tbody></table></div></div>" + more
+      (body || "<tr><td colspan=\"11\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
+      (selected ? masterDetailShell(selected) : "") +
+      "</div></div>" + more
     );
     document.getElementById("master-q").addEventListener("input", function (event) {
       ui[qKey] = event.target.value.trim().toLowerCase();
@@ -978,6 +996,249 @@
       ui[shownKey] += 100;
       renderMasterlist(mode);
     };
+    app.querySelectorAll("[data-master-id]").forEach(function (rowEl) {
+      rowEl.onclick = function () {
+        masterDetailId = rowEl.getAttribute("data-master-id") || "";
+        masterHist = { id: masterDetailId, bills: false, pays: false };
+        renderMasterlist(mode);
+      };
+    });
+    if (selected) wireMasterDetail(selected, mode);
+    if (!masterEscBound) {
+      masterEscBound = true;
+      document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape" || !masterDetailId) return;
+        var name = route().name;
+        if (name !== "masterlist" && name !== "disconnected") return;
+        event.preventDefault();
+        masterDetailId = "";
+        renderMasterlist(name === "disconnected" ? "disconnected" : "customers");
+      });
+    }
+  }
+
+  function masterDetailShell(row) {
+    var bucket = (function () {
+      var raw = String(row.account_status || "").trim().toLowerCase();
+      if (raw === "newly installed") return "New";
+      if (raw === "disconnected") return "Disconnected";
+      return "Active";
+    })();
+    var kind = bucket === "New" ? "new" : (bucket === "Disconnected" ? "off" : "active");
+    var label = bucket === "New" ? "NEW" : (bucket === "Disconnected" ? "DISCONNECTED" : "ACTIVE");
+    var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
+    return "<aside class=\"master-detail\" id=\"master-detail\">" +
+      "<div class=\"master-detail-head\">" +
+      "<button type=\"button\" class=\"btn secondary\" id=\"master-close\">Close</button>" +
+      "<h2>" + esc(title) + "</h2>" +
+      "<p class=\"muted\">" + esc(row.account_number || "No account number") + "</p>" +
+      "<p><span class=\"master-badge is-" + kind + "\">" + label + "</span> <strong>" + esc(pesoBalanceText(row.total_balance)) + "</strong></p>" +
+      "</div>" +
+      "<div class=\"master-actions\" id=\"master-actions\"></div>" +
+      "<div id=\"master-detail-body\"><p class=\"muted\">Loading…</p></div></aside>";
+  }
+
+  function pesoBalanceText(value) {
+    if (value == null || value === "") return "₱0";
+    var n = Number(value);
+    if (isNaN(n)) return "";
+    var whole = Math.abs(n - Math.round(n)) < 0.001;
+    var text = Math.abs(n).toLocaleString("en-PH", whole ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return n < 0 ? "₱-" + text : "₱" + text;
+  }
+
+  function wireMasterDetail(row, mode) {
+    var close = document.getElementById("master-close");
+    if (close) close.onclick = function () {
+      masterDetailId = "";
+      renderMasterlist(mode);
+    };
+    var actions = document.getElementById("master-actions");
+    if (actions) {
+      var icons = {
+        edit: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z\"/></svg>",
+        soa: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6 2h9l5 5v15H6V2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.5H8V12zm0 3h8v1.5H8V15z\"/></svg>",
+        bill: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5z\"/></svg>",
+        dc: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z\"/></svg>",
+        pppoe: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z\"/></svg>"
+      };
+      var items = [
+        ["Edit customer", "edit"],
+        ["View SOA", "soa"],
+        ["Add bill", "bill"],
+        [row.for_disconnection ? "Clear disconnection" : "Mark for disconnection", "dc"],
+        ["Copy PPPoE", "pppoe"]
+      ];
+      actions.innerHTML = items.map(function (item) {
+        return "<button type=\"button\" class=\"master-action\" data-act=\"" + item[1] + "\">" + icons[item[1]] + "<span>" + esc(item[0]) + "</span></button>";
+      }).join("");
+      actions.querySelectorAll("[data-act]").forEach(function (button) {
+        button.onclick = function () { runMasterAction(button.getAttribute("data-act"), row, mode); };
+      });
+    }
+    loadMasterHistories(row);
+  }
+
+  function runMasterAction(act, row, mode) {
+    if (act === "edit") return go("customer/" + row.id);
+    if (act === "soa") return downloadSoa(row.id);
+    if (act === "pppoe") {
+      var text = row.pppoe || "";
+      if (!text) return flash("No PPPoE username to copy.");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { flash("PPPoE copied.", true); }, function () { flash("Could not copy."); });
+      } else flash("Could not copy.");
+      return;
+    }
+    if (act === "dc") {
+      db.from("customers").update({ for_disconnection: !row.for_disconnection }).eq("id", row.id).then(function (result) {
+        if (result.error) return flash(errText(result.error));
+        row.for_disconnection = !row.for_disconnection;
+        flash(row.for_disconnection ? "Marked for disconnection." : "Disconnection flag cleared.", true);
+        renderMasterlist(mode);
+      });
+      return;
+    }
+    if (act === "bill") {
+      var amount = Number(row.monthly_bill || row.price || 0);
+      if (!amount) return flash("Set a monthly bill on the customer before adding a bill.");
+      db.from("invoices").insert({
+        customer_id: row.id,
+        period: manilaPeriod(),
+        amount: amount,
+        status: "unpaid",
+        created_by: sessionEmail
+      }).then(function (result) {
+        if (result.error) return flash(errText(result.error));
+        flash("Bill added.", true);
+        masterHist.bills = true;
+        loadMasterHistories(row);
+      });
+    }
+  }
+
+  function loadMasterHistories(row) {
+    var box = document.getElementById("master-detail-body");
+    if (!box || !db) return;
+    Promise.all([
+      db.from("customers").select("address,area,landmark,mobile,contact_number,email,email_address,messenger,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder").eq("id", row.id).single(),
+      db.from("invoices").select("id,period,bill_number,amount,previous_balance,due_date,status,created_at").eq("customer_id", row.id).order("period", { ascending: false }),
+      db.from("payments").select("id,amount,method,reference_no,status,submitted_at,confirmed_at,source").eq("customer_id", row.id).eq("status", "confirmed").order("confirmed_at", { ascending: false }),
+      db.from("virtual_logbook").select("id,collection_date,amount,mode,gcash_ref,source,payment_id,created_at").eq("customer_id", row.id).order("created_at", { ascending: false })
+    ]).then(function (parts) {
+      if (row.id !== masterDetailId || !document.getElementById("master-detail-body")) return;
+      var extra = parts[0].error ? {} : (parts[0].data || {});
+      var invoices = parts[1].error ? [] : (parts[1].data || []);
+      var payments = parts[2].error ? [] : (parts[2].data || []);
+      var book = parts[3].error ? [] : (parts[3].data || []);
+      var note = extra.reminder || row.reminder || "";
+      var payNote = "";
+      if (parts[2].error) payNote += "<p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[2].error)) + "</p>";
+      if (parts[3].error) payNote += "<p class=\"muted\">Logbook could not be loaded. " + esc(errText(parts[3].error)) + "</p>";
+      var payTable = (!parts[2].error || !parts[3].error)
+        ? masterPayTable(parts[2].error ? [] : payments, parts[3].error ? [] : book)
+        : "";
+      box.innerHTML = masterInfoHtml(row, extra) + masterNotesHtml(note) +
+        (parts[1].error ? "<p class=\"muted\">Bills could not be loaded. " + esc(errText(parts[1].error)) + "</p>" : masterBillTable(invoices)) +
+        payNote + payTable;
+      wireMasterNotes(row, note);
+      wireMasterExpand();
+    });
+  }
+
+  function masterInfoHtml(row, extra) {
+    function shownDate(value) {
+      if (!value) return "";
+      var date = new Date(String(value).slice(0, 10) + "T00:00:00");
+      if (isNaN(date.getTime())) return String(value);
+      return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
+    }
+    function pair(label, value) {
+      var text = value == null || value === "" ? "—" : value;
+      return "<div><span>" + esc(label) + "</span><strong>" + esc(text) + "</strong></div>";
+    }
+    function block(title, inner) {
+      return "<section class=\"master-info\"><h3>" + esc(title) + "</h3>" + inner + "</section>";
+    }
+    return block("Account", pair("Account", row.account_number) + pair("Status", row.account_status) + pair("Agent", row.referral_account || extra.referral_account) + pair("PPPoE", row.pppoe || extra.pppoe)) +
+      block("Contact", pair("Mobile", extra.mobile || row.mobile) + pair("Other number", extra.contact_number || row.contact_number) + pair("Email", extra.email || extra.email_address) + pair("Facebook", extra.fb_account || row.fb_account) + pair("Messenger", extra.messenger)) +
+      block("Location", pair("Address", extra.address) + pair("Area", extra.area || row.area) + pair("Landmark", extra.landmark)) +
+      block("Plan & Billing", pair("Plan", extra.plan_speed || extra.plan) + pair("Monthly bill", extra.monthly_bill != null && extra.monthly_bill !== "" ? pesoBalanceText(extra.monthly_bill) : "") + pair("Due day", row.due_date_number) + pair("Current due date", shownDate(extra.current_due_date || row.current_due_date)) + pair("Installed", shownDate(extra.installation_date || row.installation_date))) +
+      block("Network", pair("LP", extra.lp) + pair("NAP", extra.nap) + pair("Port", extra.port));
+  }
+
+  function masterNotesHtml(note) {
+    var body = note ? "<p class=\"master-note\">" + esc(note) + "</p>" : "<p class=\"muted\">No notes</p>";
+    return "<section class=\"master-info\"><h3>Notes</h3>" + body +
+      "<form id=\"master-note-form\"><textarea id=\"master-note-text\" placeholder=\"Add a note\"></textarea>" +
+      "<button class=\"btn\" type=\"submit\">Add</button></form></section>";
+  }
+
+  function wireMasterNotes(row, note) {
+    var form = document.getElementById("master-note-form");
+    if (!form) return;
+    form.onsubmit = function (event) {
+      event.preventDefault();
+      var text = document.getElementById("master-note-text").value.trim();
+      if (!text) return flash("Write a note first.");
+      var next = note ? note + "\n" + text : text;
+      db.from("customers").update({ reminder: next }).eq("id", row.id).then(function (result) {
+        if (result.error) return flash(errText(result.error));
+        row.reminder = next;
+        flash("Note saved.", true);
+        loadMasterHistories(row);
+      });
+    };
+  }
+
+  function billDot(status) {
+    var kind = status === "paid" ? "clear" : (status === "void" ? "off" : "due");
+    return "<span class=\"status-dot is-" + kind + "\"></span> " + esc(status || "");
+  }
+
+  function masterBillTable(invoices) {
+    var rows = invoices || [];
+    var shown = masterHist.bills ? rows : rows.slice(0, 5);
+    var body = shown.map(function (bill) {
+      return "<tr><td>" + esc(bill.period || "") + "</td><td>" + esc(bill.bill_number || "") + "</td><td>" + esc(pesoBalanceText(bill.amount)) + "</td><td>" + esc(pesoBalanceText(bill.previous_balance || 0)) + "</td><td>" + esc(bill.due_date || "") + "</td><td>" + billDot(bill.status) + "</td></tr>";
+    }).join("");
+    return "<section class=\"master-info\"><h3>Billing history</h3>" +
+      (body ? "<table class=\"mini\"><thead><tr><th>Period</th><th>Bill number</th><th>Amount</th><th>Previous balance</th><th>Due date</th><th>Status</th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No bills yet.</p>") +
+      (rows.length > 5 ? "<button type=\"button\" class=\"btn secondary\" data-expand=\"bills\">" + (masterHist.bills ? "Show less" : "Show all") + "</button>" : "") +
+      "</section>";
+  }
+
+  function masterPayTable(payments, book) {
+    var linked = {};
+    (payments || []).forEach(function (pay) { if (pay.id) linked[pay.id] = true; });
+    var rows = (payments || []).map(function (pay) {
+      return { at: pay.confirmed_at || pay.submitted_at || "", amount: pay.amount, mode: pay.method || "", ref: pay.reference_no || "", source: pay.source || "payment" };
+    });
+    (book || []).forEach(function (entry) {
+      if (entry.payment_id && linked[entry.payment_id]) return;
+      rows.push({ at: entry.collection_date || entry.created_at || "", amount: entry.amount, mode: entry.mode || "", ref: entry.gcash_ref || "", source: entry.source || "logbook" });
+    });
+    rows.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    var shown = masterHist.pays ? rows : rows.slice(0, 5);
+    var body = shown.map(function (item) {
+      return "<tr><td>" + esc(String(item.at).slice(0, 10)) + "</td><td>" + esc(pesoBalanceText(item.amount)) + "</td><td>" + esc(item.mode) + "</td><td>" + esc(item.ref) + "</td><td>" + esc(item.source) + "</td></tr>";
+    }).join("");
+    return "<section class=\"master-info\"><h3>Payment history</h3>" +
+      (body ? "<table class=\"mini\"><thead><tr><th>Date</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Source</th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No payments yet.</p>") +
+      (rows.length > 5 ? "<button type=\"button\" class=\"btn secondary\" data-expand=\"pays\">" + (masterHist.pays ? "Show less" : "Show all") + "</button>" : "") +
+      "</section>";
+  }
+
+  function wireMasterExpand() {
+    app.querySelectorAll("[data-expand]").forEach(function (button) {
+      button.onclick = function () {
+        var key = button.getAttribute("data-expand");
+        masterHist[key] = !masterHist[key];
+        var row = null;
+        state.customers.forEach(function (item) { if (item.id === masterDetailId) row = item; });
+        if (row) loadMasterHistories(row);
+      };
+    });
   }
 
   function inputHtml(field, customer) {
@@ -1305,6 +1566,9 @@
     return [who || "", when].filter(Boolean).join(" · ");
   }
   function customerStepCard(customer) {
+    if (isArchived(customer)) {
+      return "<section class=\"panel\"><h2>Archived</h2><p class=\"muted\">This account is archived and is left out of customer lists.</p></section>";
+    }
     var ticket = state.installTicket || {};
     var step = customerWorkflowStep(customer, state.installTicket);
     var tech = (state.techStaff || []).filter(function (row) { return row.id === ticket.assigned_to; })[0] || {};
@@ -1856,7 +2120,7 @@
     }).then(function (result) {
       if (rosterToken !== token) return;
       if (result.error) throw result.error;
-      state.customers = result.data || [];
+      state.customers = (result.data || []).filter(function (row) { return !isArchived(row); });
       state.rosterReady = true;
     }).catch(function (error) {
       if (rosterToken === token) rosterPromise = null;
@@ -2020,7 +2284,7 @@
     maybeGenerateBills().then(function () {
     return Promise.all([
       allRows(function (from, to) { return db.from("customers").select("id, stage").order("id").range(from, to); }),
-      db.from("invoices").select("id, customer_id, status, amount, previous_balance, period, due_date, period_label, bill_number, customers(name, account_number)"),
+      db.from("invoices").select("id, customer_id, status, amount, previous_balance, period, due_date, period_label, bill_number, customers(name, account_number, stage)"),
       db.from("payments").select("status, amount, invoice_id, submitted_at, confirmed_at"),
       db.from("repair_tickets").select("status"),
       db.from("virtual_logbook").select("status").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
@@ -2029,7 +2293,7 @@
     ]);
     }).then(function (parts) {
       parts.forEach(function (part) { if (part.error) throw part.error; });
-      var customers = parts[0].data || [];
+      var customers = (parts[0].data || []).filter(function (row) { return !isArchived(row); });
       var invoices = parts[1].data || [];
       var payments = parts[2].data || [];
       var repairs = parts[3].data || [];
@@ -2054,6 +2318,7 @@
       var unmatchedProofs = (parts[4].data || []).filter(function (row) { return row.status !== "processed"; }).length;
       var openRefs = (parts[5].data || []).filter(function (row) { return row.status !== "processed" && !row.duplicate_flag; }).length;
       var dueSoon = invoices.filter(function (row) {
+        if (isArchived(row.customers)) return false;
         if (row.status !== "unpaid" && row.status !== "pending") return false;
         if (!row.due_date) return false;
         var start = new Date(today + "T00:00:00");
@@ -2313,14 +2578,14 @@
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Billing</h1><p class=\"muted\">Loading bills…</p></section>");
     Promise.all([
-      db.from("invoices").select("*, customers(id, name, account_number, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
-      db.from("payments").select("*, customers(name, account_number), invoices(period, id)").order("submitted_at", { ascending: false }),
+      db.from("invoices").select("*, customers(id, name, account_number, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
+      db.from("payments").select("*, customers(name, account_number, stage), invoices(period, id)").order("submitted_at", { ascending: false }),
       db.from("app_settings").select("key, value").in("key", ["grace_days"])
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash(errText(parts[0].error));
-      var invoices = parts[0].data || [];
-      var payments = parts[1].error ? [] : (parts[1].data || []);
+      var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
+      var payments = parts[1].error ? [] : (parts[1].data || []).filter(function (row) { return !isArchived(row.customers); });
       var graceDays = 3;
       ((parts[2].data) || []).forEach(function (row) {
         if (row.key === "grace_days" && Number(row.value) > 0) graceDays = Number(row.value);
@@ -2882,14 +3147,14 @@
       "<button class=\"btn\" type=\"submit\">Apply</button></form><div id=\"exec-cards\"></div>" +
       "<canvas id=\"chart-collect\" height=\"120\"></canvas><canvas id=\"chart-tickets\" height=\"120\"></canvas><canvas id=\"chart-areas\" height=\"120\"></canvas></section>");
     Promise.all([
-      allRows(function (from, to) { return db.from("customers").select("area").order("id").range(from, to); }),
+      allRows(function (from, to) { return db.from("customers").select("area, stage").order("id").range(from, to); }),
       db.from("investors").select("id, name").eq("active", true).order("name")
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       var seen = {};
       var list = document.getElementById("ex-areas");
       (parts[0].data || []).forEach(function (row) {
-        if (!row.area || seen[row.area] || !list) return;
+        if (isArchived(row) || !row.area || seen[row.area] || !list) return;
         seen[row.area] = true;
         var opt = document.createElement("option");
         opt.value = row.area;
@@ -2961,14 +3226,14 @@
     Promise.all([
       db.from("invoices").select("status, amount, period, paid_at"),
       db.from("expenses").select("*").order("expense_date", { ascending: false }),
-      allRows(function (from, to) { return db.from("customers").select("id, installation_date").order("id").range(from, to); }),
+      allRows(function (from, to) { return db.from("customers").select("id, installation_date, stage").order("id").range(from, to); }),
       db.from("app_settings").select("key, value").eq("key", "installation_fee").maybeSingle()
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[1].error) return flash("Expenses are not available yet. Apply supabase/migrations/20261119_finance_billing.sql. " + errText(parts[1].error));
       var invoices = parts[0].error ? [] : (parts[0].data || []);
       var expenses = parts[1].data || [];
-      var installs = parts[2].error ? [] : (parts[2].data || []);
+      var installs = parts[2].error ? [] : (parts[2].data || []).filter(function (row) { return !isArchived(row); });
       var fee = 1000;
       if (parts[3].data && Number(parts[3].data.value) > 0) fee = Number(parts[3].data.value);
       var years = [];
@@ -3152,10 +3417,10 @@
   function renderPayments() {
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">Loading…</p></section>");
-    db.from("payments").select("*, customers(name, account_number), invoices(period)").order("submitted_at", { ascending: false }).then(function (result) {
+    db.from("payments").select("*, customers(name, account_number, stage), invoices(period)").order("submitted_at", { ascending: false }).then(function (result) {
       if (result.error) return flash(errText(result.error));
       if (gen !== viewGen) return;
-      var rows = result.data || [];
+      var rows = (result.data || []).filter(function (row) { return !isArchived(row.customers); });
       var pending = rows.filter(function (row) { return row.status === "pending"; });
       var confirmed = rows.filter(function (row) { return row.status === "confirmed"; });
       function paymentCard(row, actions) {
@@ -3421,7 +3686,7 @@
       if (gen !== viewGen) return;
       if (parts[0].error) throw parts[0].error;
       var nodes = parts[0].data || [];
-      var customers = parts[1].error ? [] : (parts[1].data || []);
+      var customers = (parts[1].error ? [] : (parts[1].data || [])).filter(function (row) { return !isArchived(row); });
       var invoices = parts[2].error ? [] : (parts[2].data || []);
       var lps = parts[3] || [];
       var naps = parts[4] || [];
@@ -4133,12 +4398,12 @@
     shell("<section class=\"panel\"><h1>Virtual logbook</h1><p class=\"muted\">Loading…</p></section>");
     Promise.all([
       db.from("virtual_logbook").select("*").order("created_at", { ascending: false }),
-      allRows(function (from, to) { return db.from("customers").select("id, name, account_number").order("id").range(from, to); })
+      allRows(function (from, to) { return db.from("customers").select("id, name, account_number, stage").order("id").range(from, to); })
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash("Logbook is not ready. Apply supabase/migrations/20261120_phase1_payments.sql. " + errText(parts[0].error));
       var rows = parts[0].data || [];
-      var people = parts[1].error ? state.customers : (parts[1].data || []);
+      var people = (parts[1].error ? state.customers : (parts[1].data || [])).filter(function (row) { return !isArchived(row); });
       var choices = people.map(function (row) {
         return "<option value=\"" + row.id + "\">" + esc((row.account_number ? row.account_number + " · " : "") + (row.name || "Customer")) + "</option>";
       }).join("");
@@ -4349,13 +4614,13 @@
     Promise.all([
       db.from("modems").select("*, customers(name, account_number)").order("serial"),
       db.from("modem_log").select("*").order("created_at", { ascending: false }).limit(30),
-      allRows(function (from, to) { return db.from("customers").select("id, name, account_number").order("name").order("id").range(from, to); })
+      allRows(function (from, to) { return db.from("customers").select("id, name, account_number, stage").order("name").order("id").range(from, to); })
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash("Modems are not ready. Apply supabase/migrations/20261121_phase2_ops.sql. " + errText(parts[0].error));
       var rows = parts[0].data || [];
       var log = parts[1].error ? [] : (parts[1].data || []);
-      var people = parts[2].error ? [] : (parts[2].data || []);
+      var people = (parts[2].error ? [] : (parts[2].data || [])).filter(function (row) { return !isArchived(row); });
       var body = rows.map(function (row) {
         var person = row.customers || {};
         return "<tr><td data-label=\"Serial\">" + esc(row.serial) + "</td><td data-label=\"Brand\">" + esc(row.brand) + "</td><td data-label=\"Type\">" + esc(row.modem_type) + "</td><td data-label=\"Condition\">" + esc(row.condition) + "</td><td data-label=\"Availability\">" + esc(row.availability) + "</td><td data-label=\"Customer\">" + esc(person.name || person.account_number || "—") + "</td></tr>";
