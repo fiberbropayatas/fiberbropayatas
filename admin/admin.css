@@ -1219,6 +1219,26 @@ button.dtr-card.is-off { opacity: 0.78; }
 .dtr-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.55rem 0.8rem; margin: 0.4rem 0 0.8rem; }
 .dtr-facts dt { font-size: 0.72rem; color: rgba(255, 255, 255, 0.55); }
 .dtr-facts dd { margin: 0; font-weight: 700; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.85rem; }
+.photo-card { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.photo-box {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 160px; padding: 0; overflow: hidden; border: 0; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08); color: inherit; cursor: pointer;
+}
+div.photo-box { cursor: default; }
+.photo-box img { width: 100%; height: 160px; object-fit: cover; display: block; }
+.photo-missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0.5rem; text-align: center; }
+.photo-edit { align-self: flex-start; padding: 0.3rem 0.65rem; font-size: 0.8rem; }
+.photo-link input { width: 100%; }
+.photo-lightbox {
+  position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 0.8rem; padding: 1.5rem;
+  background: rgba(0, 0, 0, 0.82);
+}
+.photo-lightbox[hidden] { display: none; }
+.photo-lightbox img { max-width: min(100%, 1100px); max-height: calc(100vh - 6rem); object-fit: contain; border-radius: 8px; }
+.photo-lightbox a { color: #fff; }
 .dtr-detail img { object-fit: cover; margin: 0.25rem; border-radius: 8px; }
 .tone-absent, .tone-chip.tone-absent { background: rgba(255, 60, 60, 0.32); color: #ffd6d6; }
 @media (min-width: 980px) {
