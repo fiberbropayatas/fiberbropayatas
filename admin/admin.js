@@ -134,7 +134,7 @@
   var sessionEmail = "";
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterArea: "", masterShown: 100 };
+  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", masterShown: 100 };
   var billingTab = "bills";
 
   function esc(value) {
@@ -813,47 +813,121 @@
   }
 
   function renderMasterlist() {
-    var areas = [];
-    var matched = [];
+    var STATUS_ORDER = ["New", "Reconnected", "Active", "Free", "Disconnected", "No status"];
+    function masterName(row) {
+      return row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "";
+    }
+    function masterDue(row) {
+      if (row.due_date_number == null || row.due_date_number === "") return null;
+      var n = Number(row.due_date_number);
+      return isNaN(n) ? null : n;
+    }
+    function masterStatus(row) {
+      var raw = String(row.account_status || "").trim();
+      if (!raw) return "No status";
+      if (raw.toLowerCase() === "newly installed") return "New";
+      if (raw.toLowerCase() === "free") return "Free";
+      return raw;
+    }
+    function masterAgent(row) {
+      return String(row.referral_account || "").trim();
+    }
+    function masterDate(value) {
+      if (!value) return "";
+      var date = new Date(String(value).slice(0, 10) + "T00:00:00");
+      if (isNaN(date.getTime())) return "";
+      return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
+    }
+    function masterMoney(value) {
+      if (value == null || value === "") return "";
+      return money(value);
+    }
+    function compareMaster(a, b) {
+      var ad = masterDue(a);
+      var bd = masterDue(b);
+      if (ad == null && bd != null) return 1;
+      if (bd == null && ad != null) return -1;
+      if (ad != null && bd != null && ad !== bd) return ad - bd;
+      var ai = a.installation_date || "";
+      var bi = b.installation_date || "";
+      if (!ai && bi) return 1;
+      if (ai && !bi) return -1;
+      if (ai !== bi) return String(ai).localeCompare(String(bi));
+      return masterName(a).localeCompare(masterName(b), undefined, { sensitivity: "base" });
+    }
+    var searched = [];
+    var agentCounts = {};
     state.customers.forEach(function (row) {
       if (row.stage !== "active") return;
-      if (row.area && areas.indexOf(row.area) === -1) areas.push(row.area);
-      if (ui.masterArea && (row.area || "") !== ui.masterArea) return;
       if (ui.masterQ) {
-        var blob = [row.name, row.first_name, row.last_name, row.account_number, row.mobile, row.contact_number].join(" ").toLowerCase();
+        var blob = [masterName(row), row.account_number, row.fb_account, row.area, row.pppoe, row.mobile].join(" ").toLowerCase();
         if (blob.indexOf(ui.masterQ) === -1) return;
       }
-      matched.push(row);
+      searched.push(row);
+      var agent = masterAgent(row);
+      if (agent) agentCounts[agent] = (agentCounts[agent] || 0) + 1;
     });
-    areas.sort();
-    var shown = matched.slice(0, ui.masterShown);
-    var rows = shown.map(function (row) {
-      var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
-      var pay = customerPayTone(row);
-      var tone = pay ? pay[0] : "active";
-      var stageText = pay ? pay[1] : "Active";
-      return "<tr class=\"cust-row tone-row tone-" + esc(tone) + "\" data-go=\"customer/" + esc(row.id) + "\">" +
-        "<td data-label=\"Name\" data-col=\"name\">" + esc(title) + "</td>" +
-        "<td data-label=\"Account\" data-col=\"account\">" + esc(row.account_number || "—") + "</td>" +
-        "<td data-label=\"Mobile\" data-col=\"mobile\">" + esc(row.mobile || row.contact_number || "—") + "</td>" +
-        "<td data-label=\"Area\" data-col=\"area\">" + esc(row.area || "—") + "</td>" +
-        "<td data-label=\"Stage\" data-col=\"stage\">" + (pay ? toneChip(pay[0], stageText) : "<span class=\"stage-badge stage-active\">Active</span>") + "</td>" +
-        "<td data-label=\"\" data-col=\"next\"><a class=\"btn secondary next-step\" href=\"#customer/" + esc(row.id) + "\">Open</a></td></tr>";
-    }).join("");
-    var areaOptions = "<option value=\"\">All areas</option>" + areas.map(function (area) {
-      return "<option value=\"" + esc(area) + "\"" + (ui.masterArea === area ? " selected" : "") + ">" + esc(area) + "</option>";
-    }).join("");
-    var more = matched.length > shown.length
-      ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-more\">Show more</button><span class=\"muted\">" + shown.length + " of " + matched.length + "</span></div>"
-      : "<p class=\"muted\">" + matched.length + " active customers.</p>";
+    var agents = Object.keys(agentCounts).sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: "base" }); });
+    var matched = searched.filter(function (row) {
+      if (!ui.masterAgent) return true;
+      return masterAgent(row).toLowerCase() === ui.masterAgent.toLowerCase();
+    });
+    var groups = {};
+    matched.forEach(function (row) {
+      var status = masterStatus(row);
+      if (!groups[status]) groups[status] = [];
+      groups[status].push(row);
+    });
+    Object.keys(groups).forEach(function (status) { groups[status].sort(compareMaster); });
+    var statuses = Object.keys(groups).sort(function (a, b) {
+      var ai = STATUS_ORDER.indexOf(a);
+      var bi = STATUS_ORDER.indexOf(b);
+      if (ai < 0) ai = 100;
+      if (bi < 0) bi = 100;
+      if (ai !== bi) return ai - bi;
+      return a.localeCompare(b);
+    });
+    var body = "";
+    var seen = 0;
+    statuses.forEach(function (status) {
+      if (seen >= ui.masterShown) return;
+      var list = groups[status];
+      body += "<tr class=\"master-group\"><td colspan=\"10\">" + esc(status) + " " + list.length + "</td></tr>";
+      list.forEach(function (row) {
+        if (seen >= ui.masterShown) return;
+        seen += 1;
+        var due = masterDue(row);
+        var title = masterName(row);
+        body += "<tr class=\"master-row\">" +
+          "<td>" + (due == null ? "" : esc(due)) + "</td>" +
+          "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
+          "<td><a href=\"#customer/" + esc(row.id) + "\">" + esc(title || "Unnamed") + "</a></td>" +
+          "<td>" + esc(row.fb_account || "") + "</td>" +
+          "<td>" + esc(row.area || "") + "</td>" +
+          "<td>" + esc(masterDate(row.installation_date)) + "</td>" +
+          "<td>" + esc(masterDate(row.current_due_date)) + "</td>" +
+          "<td>" + esc(masterMoney(row.total_balance)) + "</td>" +
+          "<td>" + esc(row.pppoe || "") + "</td>" +
+          "<td>" + (row.for_disconnection ? "Yes" : "") + "</td></tr>";
+      });
+    });
+    var agentButtons = "<button type=\"button\" class=\"master-agent" + (ui.masterAgent ? "" : " is-on") + "\" data-agent=\"\">All <span class=\"nav-inbox-count\">" + searched.length + "</span></button>" +
+      agents.map(function (agent) {
+        var on = ui.masterAgent.toLowerCase() === agent.toLowerCase() ? " is-on" : "";
+        return "<button type=\"button\" class=\"master-agent" + on + "\" data-agent=\"" + esc(agent) + "\">" + esc(agent) + " <span class=\"nav-inbox-count\">" + agentCounts[agent] + "</span></button>";
+      }).join("");
+    var more = matched.length > seen
+      ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-more\">Show more</button><span class=\"muted\">" + seen + " of " + matched.length + "</span></div>"
+      : "<p class=\"muted\">" + matched.length + " customers.</p>";
     shell(
       "<div class=\"cust-head\"><h1>Customers</h1></div>" +
       "<p class=\"muted\">Active accounts on the masterlist.</p>" +
-      "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.masterQ) + "\">" +
-      "<select id=\"master-area\">" + areaOptions + "</select></div>" +
-      toneLegend([["paid", "No balance"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
-      "<div class=\"table-card cust-table\"><table><thead><tr><th>Name</th><th>Account</th><th>Mobile</th><th>Area</th><th>Stage</th><th></th></tr></thead><tbody>" +
-      (rows || "<tr><td colspan=\"6\">No active customers in this view.</td></tr>") + "</tbody></table></div>" + more
+      "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.masterQ) + "\"></div>" +
+      "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Agent\">" + agentButtons + "</nav>" +
+      "<div class=\"table-card master-sheet\"><table><thead><tr>" +
+      "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th>" +
+      "</tr></thead><tbody>" +
+      (body || "<tr><td colspan=\"10\">No active customers in this view.</td></tr>") + "</tbody></table></div></div>" + more
     );
     document.getElementById("master-q").addEventListener("input", function (event) {
       ui.masterQ = event.target.value.trim().toLowerCase();
@@ -862,22 +936,18 @@
       var box = document.getElementById("master-q");
       if (box) { box.focus(); box.selectionStart = box.selectionEnd = box.value.length; }
     });
-    document.getElementById("master-area").addEventListener("change", function (event) {
-      ui.masterArea = event.target.value;
-      ui.masterShown = 100;
-      renderMasterlist();
+    app.querySelectorAll("[data-agent]").forEach(function (button) {
+      button.onclick = function () {
+        ui.masterAgent = button.getAttribute("data-agent") || "";
+        ui.masterShown = 100;
+        renderMasterlist();
+      };
     });
     var moreButton = document.getElementById("master-more");
     if (moreButton) moreButton.onclick = function () {
       ui.masterShown += 100;
       renderMasterlist();
     };
-    app.querySelectorAll(".cust-row").forEach(function (row) {
-      row.onclick = function (event) {
-        if (event.target.closest && event.target.closest("a, button")) return;
-        go(row.getAttribute("data-go"));
-      };
-    });
   }
 
   function inputHtml(field, customer) {
@@ -1717,7 +1787,7 @@
     return next(0);
   }
 
-  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,area,stage,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,for_disconnection,account_status,balance_status,total_balance,monthly_bill,price";
+  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,area,stage,due_date_number,monthly_bill,fb_account,installation_date,current_due_date,total_balance,pppoe,for_disconnection,referral_account,account_status,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,balance_status,price";
   var corePromise = null;
   var rosterPromise = null;
   var coreToken = null;
@@ -1920,8 +1990,8 @@
     maybeGenerateBills().then(function () {
     return Promise.all([
       allRows(function (from, to) { return db.from("customers").select("id, stage").order("id").range(from, to); }),
-      db.from("invoices").select("status, amount, period, due_date, period_label, bill_number, customers(name, account_number)"),
-      db.from("payments").select("status, amount, submitted_at, confirmed_at"),
+      db.from("invoices").select("id, customer_id, status, amount, previous_balance, period, due_date, period_label, bill_number, customers(name, account_number)"),
+      db.from("payments").select("status, amount, invoice_id, submitted_at, confirmed_at"),
       db.from("repair_tickets").select("status"),
       db.from("virtual_logbook").select("status").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
       db.from("gcash_refs").select("status, duplicate_flag").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
@@ -1963,9 +2033,11 @@
         return due >= start && due <= end;
       });
       var openInstalls = (parts[6].data || []).filter(function (row) { return row.status !== "Closed - Resolved"; }).length;
+      var soaNewest = window.FiberBroSoa ? FiberBroSoa.newestOpenId(invoices) : "";
       var soaList = dueSoon.map(function (row) {
         var person = row.customers || {};
-        var message = "Hi " + (person.name || "customer") + ", here is your SOA for " + (row.period_label || row.period || "") + ". Bill " + (row.bill_number || "—") + ". Amount " + money(row.amount) + ". Due " + (row.due_date || "—") + ". Please pay by GCash. Thank you, FiberBro.";
+        var dueAmount = window.FiberBroSoa ? FiberBroSoa.dueFor(row, payments, soaNewest) : Number(row.amount) || 0;
+        var message = "Hi " + (person.name || "customer") + ", here is your SOA for " + (row.period_label || row.period || "") + ". Bill " + (row.bill_number || "—") + ". Amount " + money(dueAmount) + ". Due " + (row.due_date || "—") + ". Please pay by GCash. Thank you, FiberBro.";
         return "<p><strong>" + esc(person.name || "Customer") + "</strong> · " + esc(row.period_label || row.period || "") + " · " + esc(money(row.amount)) +
           " <button type=\"button\" class=\"btn secondary\" data-copy=\"" + esc(message) + "\">Copy message</button></p>";
       }).join("") || "<p class=\"muted\">No SOA is due in the next 10 days.</p>";
@@ -2225,8 +2297,25 @@
       });
       var today = dayStart();
       invoices.forEach(function (row) { row._bucket = billTiming(row, graceDays); });
+      var paidMap = {};
+      payments.forEach(function (pay) {
+        if (pay.status !== "confirmed" || !pay.invoice_id) return;
+        paidMap[pay.invoice_id] = (paidMap[pay.invoice_id] || 0) + Number(pay.amount || 0);
+      });
+      var newestOpen = {};
+      invoices.forEach(function (row) {
+        if (row.status !== "unpaid" && row.status !== "pending") return;
+        var current = newestOpen[row.customer_id];
+        if (!current || String(row.period || "") > String(current.period || "")) newestOpen[row.customer_id] = row;
+      });
+      function rowDue(row) {
+        if (row.status === "void") return 0;
+        var newest = newestOpen[row.customer_id];
+        var old = newest && newest.id === row.id ? (Number(row.previous_balance) || 0) : 0;
+        return (Number(row.amount) || 0) + old - (paidMap[row.id] || 0);
+      }
       function sumOf(list) {
-        return list.reduce(function (sum, row) { return sum + Number(row.amount || 0); }, 0);
+        return list.reduce(function (sum, row) { return sum + rowDue(row); }, 0);
       }
       var overdue = invoices.filter(function (row) { return row._bucket === "overdue"; });
       var grace = invoices.filter(function (row) { return row._bucket === "grace"; });
@@ -2261,6 +2350,8 @@
         return "<tr class=\"tone-row tone-" + tone[0] + "\" data-search=\"" + esc(searchBlob(row)) + "\" data-status=\"" + esc(row.status) + "\" data-period=\"" + esc(row.period) + "\" data-month=\"" + esc(String(row.period || row.due_date || "").slice(5, 7)) + "\" data-year=\"" + esc(String(row.period || row.due_date || "").slice(0, 4)) + "\" data-bucket=\"" + esc(row._bucket) + "\">" +
           "<td data-label=\"Customer\">" + esc(person.name || "") + "<br><span class=\"muted\">" + esc(person.account_number || "") + "</span></td>" +
           "<td data-label=\"Period\">" + esc(row.period) + "</td><td data-label=\"Amount\">" + esc(money(row.amount)) + "</td>" +
+          "<td data-label=\"Old balance\">" + esc(money(row.previous_balance || 0)) + (newestOpen[row.customer_id] && newestOpen[row.customer_id].id !== row.id && Number(row.previous_balance) ? " <span class=\"muted\">on newer bill</span>" : "") + "</td>" +
+          "<td data-label=\"Total due\">" + esc(money(rowDue(row))) + "</td>" +
           "<td data-label=\"Due\">" + esc(row.due_date || "—") + "</td><td data-label=\"Status\">" + toneChip(tone[0], tone[1]) + " " + statusPill(row._bucket === "grace" || row._bucket === "overdue" ? row._bucket : row.status) + "</td>" +
           "<td data-label=\"\">" +
           "<button type=\"button\" class=\"btn secondary\" data-soa=\"" + esc(person.id || row.customer_id) + "\" data-invoice=\"" + row.id + "\">Download SOA</button> " +
@@ -2309,10 +2400,10 @@
         "<select id=\"bill-month\"><option value=\"\">All months</option>" + ["01","02","03","04","05","06","07","08","09","10","11","12"].map(function (month) { return "<option value=\"" + month + "\">" + month + "</option>"; }).join("") + "</select>" +
         "<select id=\"bill-year\"><option value=\"\">All years</option>" + years.map(function (year) { return "<option>" + esc(year) + "</option>"; }).join("") + "</select></div>" +
         toneLegend([["paid", "Paid"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
-        "<div class=\"table-card\" id=\"pane-bills\"" + (billingTab === "bills" ? "" : " hidden") + "><table id=\"bill-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
-        (invoices.map(billRow).join("") || "<tr><td colspan=\"6\">No bills yet.</td></tr>") + "</tbody></table></div>" +
-        "<div class=\"table-card\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
-        (dueRows.map(billRow).join("") || "<tr><td colspan=\"6\">No upcoming due dates.</td></tr>") + "</tbody></table></div>" +
+        "<div class=\"table-card\" id=\"pane-bills\"" + (billingTab === "bills" ? "" : " hidden") + "><table id=\"bill-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
+        (invoices.map(billRow).join("") || "<tr><td colspan=\"8\">No bills yet.</td></tr>") + "</tbody></table></div>" +
+        "<div class=\"table-card\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
+        (dueRows.map(billRow).join("") || "<tr><td colspan=\"8\">No upcoming due dates.</td></tr>") + "</tbody></table></div>" +
         "<div class=\"table-card\" id=\"pane-proofs\"" + (billingTab === "proofs" ? "" : " hidden") + "><table id=\"bill-proof-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
         (pendingPays.map(payRow).join("") || "<tr><td colspan=\"9\">No proofs waiting for review.</td></tr>") + "</tbody></table></div>" +
         "<div class=\"table-card\" id=\"pane-history\"" + (billingTab === "history" ? "" : " hidden") + "><table id=\"bill-history-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
@@ -2436,107 +2527,32 @@
     });
   }
 
-  function downloadSoa(customerId, invoiceId) {
+  function openBillDocument(customerId, invoiceId, kind) {
     Promise.all([
       db.from("customers").select("name, account_number, plan, plan_speed, address, area").eq("id", customerId).single(),
       db.from("invoices").select("*").eq("customer_id", customerId).order("period"),
-      db.from("payments").select("*").eq("customer_id", customerId).order("submitted_at"),
-      loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"),
-      db.rpc("issue_receipt", { p_customer: customerId, p_invoice: invoiceId || null, p_kind: "soa" })
+      db.from("payments").select("*").eq("customer_id", customerId),
+      db.rpc("issue_receipt", { p_customer: customerId, p_invoice: invoiceId || null, p_kind: kind })
     ]).then(function (parts) {
       if (parts[0].error) return flash(errText(parts[0].error));
       if (parts[1].error) return flash(errText(parts[1].error));
-      var person = parts[0].data || {};
+      if (!window.FiberBroSoa) return flash("Could not open the bill.");
       var invoices = parts[1].data || [];
-      var payments = parts[2].error ? [] : (parts[2].data || []);
-      var JsPDF = window.jspdf && window.jspdf.jsPDF;
-      if (!JsPDF) return flash("Could not load the PDF library.");
-      var doc = new JsPDF();
-      var y = 16;
-      function line(text, size, color) {
-        if (y > 280) { doc.addPage(); y = 16; }
-        doc.setFontSize(size || 11);
-        doc.setTextColor(color || 30);
-        doc.text(String(text), 14, y);
-        y += (size || 11) > 13 ? 8 : 6;
-      }
-      doc.setTextColor(255, 0, 0);
-      doc.setFontSize(18);
-      doc.text("FiberBro", 14, y);
-      y += 8;
-      line("Internet Communication Services Corp.", 12, 40);
-      line("Payatas, Quezon City", 11, 80);
-      var meta = parts[4] && parts[4].data ? parts[4].data : null;
-      if (meta && meta.receipt_no) {
-        line("No. " + meta.receipt_no, 12, 20);
-        line("GCash " + (meta.gcash_number || "ask the office") + (meta.gcash_name ? " · " + meta.gcash_name : ""), 11, 40);
-        line("Put this number in the GCash message.", 11, 40);
-        if (meta.voided) line("VOID", 14, 180);
-      }
-      y += 4;
-      line("Statement of Account", 14, 20);
-      line(person.name || "Customer", 12, 20);
-      line("Account " + (person.account_number || "—"), 11, 60);
-      line("Plan: " + (person.plan_speed || person.plan || "—"), 11, 60);
-      if (person.address) line(person.address + (person.area ? ", " + person.area : ""), 11, 60);
-      y += 2;
-      line("Bills", 12, 20);
-      var billed = 0;
-      invoices.forEach(function (inv) {
-        if (inv.status !== "void") billed += Number(inv.amount) || 0;
-        var mark = inv.id === invoiceId ? "  < this invoice" : "";
-        line((inv.period || "") + "   " + money(inv.amount) + "   due " + (inv.due_date || "—") + "   " + inv.status + mark, 10, 40);
-      });
-      y += 2;
-      line("Payments", 12, 20);
-      var paid = 0;
-      payments.forEach(function (pay) {
-        if (pay.status === "confirmed") paid += Number(pay.amount) || 0;
-        line((pay.reference_no || pay.method || "Payment") + "   " + money(pay.amount) + "   " + (pay.method || "") + "   " + pay.status, 10, 40);
-      });
-      y += 2;
-      line("Balance " + money(billed - paid), 13, 180);
-      if (paid > billed) line("Wallet credit " + money(paid - billed), 12, 40);
-      doc.save("FiberBro-SOA-" + (person.account_number || "account") + ".pdf");
+      var invoice = invoices.filter(function (row) { return row.id === invoiceId; })[0] || invoices[0];
+      if (!invoice) return flash("That bill was not found.");
+      var model = FiberBroSoa.build(parts[0].data || {}, invoice, invoices, parts[2].error ? [] : (parts[2].data || []));
+      model.kind = kind === "receipt" ? "receipt" : "soa";
+      model.origin = location.origin;
+      if (!FiberBroSoa.open(model)) flash("Allow pop-ups to open the bill, then use Print to save the PDF.");
     }).catch(function (error) { flash(errText(error)); });
   }
 
+  function downloadSoa(customerId, invoiceId) {
+    openBillDocument(customerId, invoiceId, "soa");
+  }
+
   function downloadReceipt(customerId, invoiceId) {
-    Promise.all([
-      db.from("customers").select("name, account_number").eq("id", customerId).single(),
-      db.from("invoices").select("period, amount, due_date, status").eq("id", invoiceId).maybeSingle(),
-      db.rpc("issue_receipt", { p_customer: customerId, p_invoice: invoiceId || null, p_kind: "receipt" }),
-      loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js")
-    ]).then(function (parts) {
-      if (parts[2].error) return flash(errText(parts[2].error));
-      var person = parts[0].data || {};
-      var bill = parts[1].data || {};
-      var meta = parts[2].data || {};
-      var JsPDF = window.jspdf && window.jspdf.jsPDF;
-      if (!JsPDF) return flash("Could not load the PDF library.");
-      var doc = new JsPDF();
-      doc.setTextColor(255, 0, 0);
-      doc.setFontSize(18);
-      doc.text("FiberBro", 14, 18);
-      doc.setTextColor(30);
-      doc.setFontSize(11);
-      var lines = [
-        "Internet Communication Services Corp.",
-        "Payatas, Quezon City",
-        "Official receipt",
-        "No. " + (meta.receipt_no || ""),
-        person.name || "",
-        "Account " + (person.account_number || ""),
-        "Period " + (bill.period || ""),
-        "Amount " + money(meta.amount || bill.amount || 0),
-        "Due " + (bill.due_date || ""),
-        "GCash " + (meta.gcash_number || "ask the office") + (meta.gcash_name ? " · " + meta.gcash_name : ""),
-        "Put this receipt number in the GCash message.",
-        meta.voided ? "VOID" : "Payment received — thank you."
-      ];
-      lines.forEach(function (text, index) { doc.text(String(text), 14, 28 + index * 7); });
-      doc.save("FiberBro-" + (meta.receipt_no || "receipt") + ".pdf");
-    }).catch(function (error) { flash(errText(error)); });
+    openBillDocument(customerId, invoiceId, "receipt");
   }
 
   function loadReceiptPanel(gen) {
