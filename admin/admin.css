@@ -1234,6 +1234,7 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-name.is-new { color: #e6b000; }
 .master-name.is-clear { color: #1f9d55; }
 .master-name.is-due { color: #e31b23; }
+.master-name.is-off { color: #8a8f98; }
 @media (max-width: 800px) { .master-layout { grid-template-columns: 1fr; } .master-agents { max-height: 180px; } }
 @media (max-width: 959px) {
   .master-sheet table, .master-sheet thead, .master-sheet tbody, .master-sheet tr, .master-sheet th, .master-sheet td { display: revert; }

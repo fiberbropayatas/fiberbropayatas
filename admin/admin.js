@@ -821,8 +821,11 @@
       var n = Number(row.due_date_number);
       return isNaN(n) ? null : n;
     }
-    function masterIsNew(row) {
-      return String(row.account_status || "").trim().toLowerCase() === "newly installed";
+    function masterBucket(row) {
+      var raw = String(row.account_status || "").trim().toLowerCase();
+      if (raw === "newly installed") return "New";
+      if (raw === "disconnected") return "Disconnected";
+      return "Active";
     }
     function masterBalance(row) {
       if (row.total_balance == null || row.total_balance === "") return 0;
@@ -840,7 +843,9 @@
       return n < 0 ? "₱-" + text : "₱" + text;
     }
     function nameMark(row) {
-      if (masterIsNew(row)) return "new";
+      var bucket = masterBucket(row);
+      if (bucket === "New") return "new";
+      if (bucket === "Disconnected") return "off";
       return masterBalance(row) > 0 ? "due" : "clear";
     }
     function masterAgent(row) {
@@ -886,17 +891,19 @@
       if (!ui.masterAgent) return true;
       return masterAgent(row).toLowerCase() === ui.masterAgent.toLowerCase();
     });
-    var groups = { New: [], Existing: [] };
+    var groups = { New: [], Active: [], Disconnected: [] };
     matched.forEach(function (row) {
-      groups[masterIsNew(row) ? "New" : "Existing"].push(row);
+      groups[masterBucket(row)].push(row);
     });
     groups.New.sort(compareMaster);
-    groups.Existing.sort(compareMaster);
+    groups.Active.sort(compareMaster);
+    groups.Disconnected.sort(compareMaster);
     var check = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z\"/></svg>";
     var warn = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M8 1.5 15 14H1L8 1.5zm0 4.2-.7 4.1h1.4L8 5.7zM7.3 12h1.4v1.4H7.3z\"/></svg>";
+    var cross = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M3.2 2.4 8 7.2l4.8-4.8 1.1 1.1L9.1 8.3l4.8 4.8-1.1 1.1L8 9.4l-4.8 4.8-1.1-1.1 4.8-4.8-4.8-4.8z\"/></svg>";
     var body = "";
     var seen = 0;
-    ["New", "Existing"].forEach(function (status) {
+    ["New", "Active", "Disconnected"].forEach(function (status) {
       if (seen >= ui.masterShown) return;
       var list = groups[status];
       if (!list.length) return;
@@ -907,7 +914,7 @@
         var due = masterDue(row);
         var title = masterName(row);
         var mark = nameMark(row);
-        var icon = mark === "due" ? warn : check;
+        var icon = mark === "due" ? warn : (mark === "off" ? cross : check);
         body += "<tr class=\"master-row\">" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
           "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
@@ -919,7 +926,7 @@
           "<td>" + esc(pesoBalance(row.total_balance)) + "</td>" +
           "<td>" + esc(row.pppoe || "") + "</td>" +
           "<td>" + (row.for_disconnection ? "Yes" : "") + "</td>" +
-          "<td>" + (masterIsNew(row) ? "New" : "Existing") + "</td></tr>";
+          "<td>" + esc(masterBucket(row)) + "</td></tr>";
       });
     });
     var agentButtons = "<button type=\"button\" class=\"master-agent" + (ui.masterAgent ? "" : " is-on") + "\" data-agent=\"\">All <span class=\"nav-inbox-count\">" + searched.length + "</span></button>" +
@@ -936,7 +943,7 @@
       "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.masterQ) + "\"></div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Agent\">" + agentButtons + "</nav>" +
       "<div class=\"table-card master-sheet\"><table><thead><tr>" +
-      "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>New/Existing</th>" +
+      "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr></thead><tbody>" +
       (body || "<tr><td colspan=\"11\">No active customers in this view.</td></tr>") + "</tbody></table></div></div>" + more
     );
