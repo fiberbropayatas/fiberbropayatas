@@ -135,6 +135,7 @@
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
   var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", masterShown: 100, discQ: "", discAgent: "", discShown: 100 };
+  var gcashUi = { account: "", q: "", from: "", to: "", limit: 300, detail: "", add: false, totals: null, books: {}, timer: 0, esc: false };
   var billingTab = "bills";
 
   function esc(value) {
@@ -4008,97 +4009,427 @@
     }).catch(function (error) { flash(errText(error)); });
   }
 
+  function addIsoDays(iso, days) {
+    var parts = String(iso || "").split("-");
+    var date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+    if (isNaN(date.getTime())) return iso;
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  }
+
+  function gcashDayLabel(iso) {
+    if (!iso) return "";
+    var date = new Date(String(iso).slice(0, 10) + "T00:00:00");
+    if (isNaN(date.getTime())) return String(iso);
+    return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
+  }
+
+  function gcashStamp(value) {
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Manila",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true
+    }).format(date);
+  }
+
+  function gcashPay(row) {
+    var pay = row && row.payments;
+    if (Array.isArray(pay)) return pay[0] || {};
+    return pay || {};
+  }
+
+  function gcashClient(row) {
+    var person = gcashPay(row).customers || {};
+    if (person.name) return person.name;
+    var book = gcashUi.books[row.id];
+    if (!book) return "";
+    if (book.client_name) return book.client_name;
+    return (book.customers && book.customers.name) || "";
+  }
+
+  function gcashReferral(row) {
+    var person = gcashPay(row).customers || {};
+    if (person.referral_account) return person.referral_account;
+    var book = gcashUi.books[row.id];
+    return (book && book.customers && book.customers.referral_account) || "";
+  }
+
+  function gcashActor(row) {
+    return row.encoded_by || gcashPay(row).confirmed_by || "";
+  }
+
+  function gcashStatusText(row) {
+    var text = row.status || "unmatched";
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  function gcashRefQuery(from, to) {
+    var query = db.from("gcash_refs").select("id, created_at, txn_date, ref_number, amount, status, duplicate_flag, encoded_by, payment_id, gcash_account_id, gcash_accounts(name), payments(id, confirmed_by, proof_path, customers(name, account_number, referral_account))").order("txn_date", { ascending: false }).order("created_at", { ascending: false });
+    if (gcashUi.account) query = query.eq("gcash_account_id", gcashUi.account);
+    return query.range(from, to);
+  }
+
+  function loadGcashBooks(ids) {
+    var size = 100;
+    var all = [];
+    function next(start) {
+      var slice = ids.slice(start, start + size);
+      if (!slice.length) return Promise.resolve({ data: all, error: null });
+      return db.from("virtual_logbook").select("id, gcash_ref_id, client_name, content_type, customers(name, referral_account)").in("gcash_ref_id", slice).then(function (result) {
+        if (result.error) return { data: all, error: result.error };
+        all = all.concat(result.data || []);
+        return next(start + size);
+      });
+    }
+    return next(0);
+  }
+
   function renderGcash() {
     var gen = viewGen;
+    if (!gcashUi.to) {
+      gcashUi.to = manilaDate();
+      gcashUi.from = addIsoDays(gcashUi.to, -13);
+    }
     shell("<section class=\"panel\"><h1>GCash refs</h1><p class=\"muted\">Loading…</p></section>");
-    Promise.all([
+    var windowQuery = gcashRefQuery(0, gcashUi.limit - 1).gte("txn_date", gcashUi.from).lte("txn_date", gcashUi.to);
+    var jobs = [
       db.from("gcash_accounts").select("*").order("name"),
-      db.from("gcash_refs").select("*, gcash_accounts(name), payments(customer_id, customers(name, account_number))").order("txn_date", { ascending: false })
-    ]).then(function (parts) {
+      gcashUi.totals ? Promise.resolve({ data: null, cached: true }) : allRows(function (from, to) {
+        return db.from("gcash_refs").select("gcash_account_id, amount").order("id").range(from, to);
+      }),
+      windowQuery
+    ];
+    if (gcashUi.q) {
+      var needle = gcashUi.q.replace(/[%_,]/g, "");
+      jobs.push(gcashRefQuery(0, 199).ilike("ref_number", "%" + needle + "%"));
+    }
+    Promise.all(jobs).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash("GCash refs are not ready. Apply supabase/migrations/20261120_phase1_payments.sql. " + errText(parts[0].error));
       var accounts = parts[0].data || [];
-      var refs = parts[1].error ? [] : (parts[1].data || []);
-      var options = accounts.map(function (row) {
-        return "<option value=\"" + row.id + "\">" + esc(row.name) + "</option>";
-      }).join("");
-      var body = refs.map(function (row) {
-        var acct = (row.gcash_accounts && row.gcash_accounts.name) || "";
-        var pay = row.payments || {};
-        var person = pay.customers || {};
-        var client = (person.name || person.account_number) ? ((person.name || "") + (person.account_number ? " · " + person.account_number : "")) : "";
-        var showClient = row.status === "processed" || (row.status === "matched" && row.payment_id);
-        var kind = row.duplicate_flag ? "disconnected" : (row.status === "processed" ? "paid" : (row.status === "matched" ? "assigned" : "due"));
-        var label = row.duplicate_flag ? "duplicate" : (row.status || "unmatched");
-        return "<tr class=\"tone-row tone-" + kind + "\" data-account=\"" + esc(row.gcash_account_id || "") + "\" data-date=\"" + esc(row.txn_date || "") + "\">" +
-          "<td data-label=\"Account\">" + esc(acct) + "</td><td data-label=\"Date\">" + esc(row.txn_date || "") + "</td>" +
-          "<td data-label=\"Ref\">" + esc(row.ref_number) + "</td>" +
-          "<td data-label=\"Client\">" + esc(showClient ? (client || "—") : "—") + "</td>" +
-          "<td data-label=\"Amount\">" + esc(money(row.amount)) + "</td><td data-label=\"Status\">" + toneChip(kind, label) + "</td></tr>";
-      }).join("");
-      shell("<section class=\"panel\"><h1>GCash refs</h1>" +
-        "<p class=\"muted\">Paste lines like 2026-11-16 3047334127750 500.00. Spaces in the ref are removed. A repeated ref is saved with a duplicate flag and is not used for matching.</p>" +
-        "<form id=\"gcash-account-form\" class=\"toolbar\"><input id=\"gcash-account-name\" placeholder=\"Receiving account\" required><button class=\"btn\" type=\"submit\">Add account</button></form>" +
-        "<form id=\"gcash-one\" class=\"grid two\">" +
-        "<div class=\"field\"><label for=\"gcash-account\">Receiving account</label><select id=\"gcash-account\" required>" + options + "</select></div>" +
-        "<div class=\"field\"><label for=\"gcash-date\">Date</label><input id=\"gcash-date\" type=\"date\" required></div>" +
-        "<div class=\"field\"><label for=\"gcash-ref\">Ref number</label><input id=\"gcash-ref\" required></div>" +
-        "<div class=\"field\"><label for=\"gcash-amount\">Amount</label><input id=\"gcash-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
-        "<button class=\"btn\" type=\"submit\">Add one ref</button></form>" +
-        "<form id=\"gcash-bulk\" class=\"grid\"><div class=\"field\"><label for=\"gcash-lines\">Bulk paste</label><textarea id=\"gcash-lines\" placeholder=\"One payment per line\"></textarea></div>" +
-        "<button class=\"btn secondary\" type=\"submit\">Save pasted lines</button></form></section>" +
-        "<div class=\"filters\"><select id=\"gcash-filter-account\"><option value=\"\">All accounts</option>" + options + "</select><input id=\"gcash-filter-date\" type=\"date\"><strong id=\"gcash-total\"></strong></div>" +
-        toneLegend([["due", "Unmatched"], ["assigned", "Matched"], ["paid", "Processed"], ["disconnected", "Duplicate"]]) +
-        "<div class=\"table-card\"><table id=\"gcash-table\"><thead><tr><th>Account</th><th>Date</th><th>Ref</th><th>Client</th><th>Amount</th><th>Status</th></tr></thead><tbody>" +
-        (body || "<tr><td colspan=\"6\">No refs yet.</td></tr>") + "</tbody></table></div>");
-      function totalVisible() {
-        var account = document.getElementById("gcash-filter-account").value;
-        var date = document.getElementById("gcash-filter-date").value;
-        var sum = 0;
-        var count = 0;
-        app.querySelectorAll("#gcash-table tbody tr").forEach(function (row) {
-          if (!row.getAttribute("data-date")) return;
-          var show = (!account || row.getAttribute("data-account") === account) && (!date || row.getAttribute("data-date") === date);
-          row.hidden = !show;
-          if (show) {
-            count += 1;
-            var amount = row.children[4] ? row.children[4].textContent : "";
-            sum += Number(String(amount).replace(/[^0-9.]/g, "")) || 0;
-          }
+      if (!gcashUi.totals && parts[1] && !parts[1].error) {
+        var totals = { __all: 0 };
+        (parts[1].data || []).forEach(function (row) {
+          var amount = Number(row.amount) || 0;
+          var key = row.gcash_account_id || "";
+          totals[key] = (totals[key] || 0) + amount;
+          totals.__all += amount;
         });
-        document.getElementById("gcash-total").textContent = count + " rows · " + money(sum);
+        gcashUi.totals = totals;
       }
-      document.getElementById("gcash-filter-account").onchange = totalVisible;
-      document.getElementById("gcash-filter-date").onchange = totalVisible;
-      totalVisible();
-      document.getElementById("gcash-account-form").onsubmit = function (event) {
-        event.preventDefault();
-        db.from("gcash_accounts").insert({ name: document.getElementById("gcash-account-name").value.trim() }).then(function (result) {
-          if (result.error) return flash(errText(result.error));
-          renderGcash();
+      var seen = {};
+      var rows = [];
+      (parts[2].error ? [] : (parts[2].data || [])).concat(parts[3] && !parts[3].error ? (parts[3].data || []) : []).forEach(function (row) {
+        if (!row || seen[row.id]) return;
+        seen[row.id] = true;
+        rows.push(row);
+      });
+      rows.sort(function (a, b) {
+        var byDate = String(b.txn_date || "").localeCompare(String(a.txn_date || ""));
+        if (byDate) return byDate;
+        return String(b.created_at || "").localeCompare(String(a.created_at || ""));
+      });
+      var ids = rows.map(function (row) { return row.id; });
+      var bookJob = ids.length ? loadGcashBooks(ids) : Promise.resolve({ data: [], error: null });
+      bookJob.then(function (books) {
+        if (gen !== viewGen) return;
+        gcashUi.books = {};
+        (books.data || []).forEach(function (entry) {
+          var prev = gcashUi.books[entry.gcash_ref_id];
+          if (!prev || (!prev.content_type && entry.content_type)) gcashUi.books[entry.gcash_ref_id] = entry;
         });
-      };
-      document.getElementById("gcash-one").onsubmit = function (event) {
-        event.preventDefault();
-        var line = document.getElementById("gcash-date").value + " " + document.getElementById("gcash-ref").value + " " + Number(document.getElementById("gcash-amount").value).toFixed(2);
-        db.rpc("add_gcash_refs", { p_account: document.getElementById("gcash-account").value, p_lines: line }).then(function (result) {
-          if (result.error) return flash(errText(result.error));
-          flash("Saved. Inserted " + (result.data.inserted || 0) + ", duplicates " + (result.data.duplicates || 0) + ".", true);
-          renderGcash();
+        var shown = rows;
+        if (gcashUi.q) {
+          var q = gcashUi.q.toLowerCase();
+          shown = rows.filter(function (row) {
+            var acct = (row.gcash_accounts && row.gcash_accounts.name) || "";
+            var blob = [row.ref_number, acct, gcashClient(row), gcashStatusText(row), gcashActor(row), gcashReferral(row)].join(" ").toLowerCase();
+            return blob.indexOf(q) !== -1;
+          });
+        }
+        paintGcash(accounts, shown, {
+          windowFull: !parts[2].error && (parts[2].data || []).length >= gcashUi.limit,
+          refsError: parts[2].error ? errText(parts[2].error) : "",
+          totalsError: !gcashUi.totals && parts[1] && parts[1].error ? errText(parts[1].error) : "",
+          bookError: books.error ? errText(books.error) : ""
         });
-      };
-      document.getElementById("gcash-bulk").onsubmit = function (event) {
-        event.preventDefault();
-        db.rpc("add_gcash_refs", {
-          p_account: document.getElementById("gcash-account").value,
-          p_lines: document.getElementById("gcash-lines").value
-        }).then(function (result) {
-          if (result.error) return flash(errText(result.error));
-          flash("Saved. Inserted " + (result.data.inserted || 0) + ", duplicates " + (result.data.duplicates || 0) + ", skipped " + (result.data.skipped || 0) + ".", true);
-          renderGcash();
-        });
-      };
+      });
     }).catch(function (error) { flash(errText(error)); });
+  }
+
+  function paintGcash(accounts, rows, flags) {
+    var totals = gcashUi.totals || { __all: 0 };
+    var options = accounts.map(function (row) {
+      return "<option value=\"" + row.id + "\">" + esc(row.name) + "</option>";
+    }).join("");
+    var side = "<button type=\"button\" class=\"master-agent" + (gcashUi.account ? "" : " is-on") + "\" data-gcash-account=\"\">All <span class=\"nav-inbox-count\">" + esc(money(totals.__all || 0)) + "</span></button>" +
+      accounts.map(function (row) {
+        var on = gcashUi.account === row.id ? " is-on" : "";
+        return "<button type=\"button\" class=\"master-agent" + on + "\" data-gcash-account=\"" + row.id + "\">" + esc(row.name) + " <span class=\"nav-inbox-count\">" + esc(money(totals[row.id] || 0)) + "</span></button>";
+      }).join("");
+    var check = "<svg class=\"gcash-check\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z\"/></svg>";
+    var warn = "<svg class=\"gcash-warn\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z\"/></svg>";
+    var cam = "<svg class=\"gcash-cam\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M9 3l1.8 2H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3.2L9 3zm3 5a5 5 0 1 0 .01 10.01A5 5 0 0 0 12 8z\"/></svg>";
+    var chev = "<svg class=\"gcash-chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M9 6l6 6-6 6\"/></svg>";
+    var groups = [];
+    var byDate = {};
+    rows.forEach(function (row) {
+      var key = row.txn_date || "";
+      if (!byDate[key]) {
+        byDate[key] = { date: key, total: 0, rows: [] };
+        groups.push(byDate[key]);
+      }
+      byDate[key].rows.push(row);
+      byDate[key].total += Number(row.amount) || 0;
+    });
+    var body = groups.map(function (group) {
+      var html = "<tr class=\"master-group\"><td colspan=\"12\">" + esc(gcashDayLabel(group.date) || "No date") + "  " + esc(money(group.total)) + "</td></tr>";
+      group.rows.forEach(function (row) {
+        var acct = (row.gcash_accounts && row.gcash_accounts.name) || "";
+        var pay = gcashPay(row);
+        var book = gcashUi.books[row.id];
+        var ok = row.status === "processed" || row.status === "matched";
+        var ref = ok ? "<span class=\"gcash-ref is-ok\">" + check + esc(row.ref_number || "") + "</span>" : esc(row.ref_number || "");
+        var shot = (book && book.content_type) || pay.proof_path ? cam : warn;
+        var selected = row.id === gcashUi.detail ? " is-selected" : "";
+        html += "<tr class=\"gcash-row" + selected + "\" data-gcash-id=\"" + row.id + "\">" +
+          "<td>" + esc(gcashStamp(row.created_at)) + "</td>" +
+          "<td>" + esc(acct) + "</td>" +
+          "<td>" + esc(gcashDayLabel(row.txn_date)) + "</td>" +
+          "<td>" + ref + "</td>" +
+          "<td>" + esc(money(row.amount)) + "</td>" +
+          "<td>" + esc(gcashStatusText(row)) + "</td>" +
+          "<td>" + esc(gcashClient(row) || "—") + "</td>" +
+          "<td>" + esc(gcashActor(row) || "—") + "</td>" +
+          "<td><button type=\"button\" class=\"gcash-shot\" data-shot=\"" + row.id + "\" data-log=\"" + esc((book && book.id) || "") + "\" data-proof=\"" + esc(pay.proof_path || "") + "\" aria-label=\"GCash screenshot\">" + shot + "</button></td>" +
+          "<td>" + esc(gcashReferral(row) || "—") + "</td>" +
+          "<td>" + (row.duplicate_flag ? "Y" : "N") + "</td>" +
+          "<td><button type=\"button\" class=\"gcash-open\" data-open=\"" + row.id + "\" aria-label=\"Open details\">" + chev + "</button></td></tr>";
+      });
+      return html;
+    }).join("");
+    var detail = "";
+    if (gcashUi.detail) {
+      var openRow = null;
+      rows.forEach(function (row) { if (row.id === gcashUi.detail) openRow = row; });
+      if (!openRow) gcashUi.detail = "";
+      else detail = gcashDetailHtml(openRow);
+    }
+    var notes = [];
+    if (flags.refsError) notes.push("Refs could not be loaded. " + flags.refsError);
+    if (flags.totalsError) notes.push("Account totals could not be loaded. " + flags.totalsError);
+    if (flags.bookError) notes.push("Logbook names and screenshots could not be loaded. " + flags.bookError);
+    if (gcashUi.q) notes.push("Search matches ref numbers from any date, and names already in this date range.");
+    else notes.push(gcashDayLabel(gcashUi.from) + " – " + gcashDayLabel(gcashUi.to) + ". Earlier loads the previous two weeks.");
+    var addBox = "<section class=\"panel\" id=\"gcash-add-box\"" + (gcashUi.add ? "" : " hidden") + ">" +
+      "<p class=\"muted\">Paste lines like 2026-11-16 3047334127750 500.00. Spaces in the ref are removed. A repeated ref is saved with a duplicate flag and is not used for matching.</p>" +
+      "<form id=\"gcash-account-form\" class=\"toolbar\"><input id=\"gcash-account-name\" placeholder=\"Receiving account\" required><button class=\"btn\" type=\"submit\">Add account</button></form>" +
+      "<form id=\"gcash-one\" class=\"grid two\">" +
+      "<div class=\"field\"><label for=\"gcash-account\">Receiving account</label><select id=\"gcash-account\" required>" + options + "</select></div>" +
+      "<div class=\"field\"><label for=\"gcash-date\">Date</label><input id=\"gcash-date\" type=\"date\" required value=\"" + esc(gcashUi.to) + "\"></div>" +
+      "<div class=\"field\"><label for=\"gcash-ref\">Ref number</label><input id=\"gcash-ref\" required></div>" +
+      "<div class=\"field\"><label for=\"gcash-amount\">Amount</label><input id=\"gcash-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
+      "<button class=\"btn\" type=\"submit\">Add one ref</button></form>" +
+      "<form id=\"gcash-bulk\" class=\"grid\"><div class=\"field\"><label for=\"gcash-lines\">Bulk paste</label><textarea id=\"gcash-lines\" placeholder=\"One payment per line\"></textarea></div>" +
+      "<button class=\"btn secondary\" type=\"submit\">Save pasted lines</button></form></section>";
+    shell(
+      "<div class=\"cust-head\"><h1>GCash refs</h1><button type=\"button\" class=\"btn\" id=\"gcash-add\">+ Add</button></div>" +
+      addBox +
+      "<div class=\"filters cust-filters\"><input id=\"gcash-q\" placeholder=\"Search GCash Ref encoding\" value=\"" + esc(gcashUi.q) + "\"></div>" +
+      "<p class=\"muted\">" + esc(notes.join(" ")) + "</p>" +
+      "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"gcash-earlier\">Earlier</button>" +
+      (gcashUi.to < manilaDate() ? "<button type=\"button\" class=\"btn secondary\" id=\"gcash-later\">Later</button>" : "") +
+      (flags.windowFull && !gcashUi.q ? "<button type=\"button\" class=\"btn secondary\" id=\"gcash-more\">Show more</button>" : "") +
+      "</div>" +
+      "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"GCash account\">" + side + "</nav>" +
+      "<div class=\"gcash-split" + (detail ? " is-open" : "") + "\">" +
+      "<div class=\"table-card gcash-sheet\"><table><thead><tr>" +
+      "<th>Timestamp</th><th>GCash Account</th><th>Date</th><th>Ref number</th><th>Amount</th><th>Status</th><th>Client Name</th><th>Processed By</th><th>GCash Screenshot</th><th>Account</th><th>Duplicate</th><th></th>" +
+      "</tr></thead><tbody>" + (body || "<tr><td colspan=\"12\">No refs in this view.</td></tr>") + "</tbody></table></div>" +
+      detail + "</div></div>"
+    );
+    document.getElementById("gcash-add").onclick = function () {
+      gcashUi.add = !gcashUi.add;
+      var box = document.getElementById("gcash-add-box");
+      if (box) box.hidden = !gcashUi.add;
+    };
+    document.getElementById("gcash-q").addEventListener("input", function (event) {
+      gcashUi.q = event.target.value.trim().toLowerCase();
+      gcashUi.focusQ = true;
+      clearTimeout(gcashUi.timer);
+      gcashUi.timer = setTimeout(function () { renderGcash(); }, 300);
+    });
+    if (gcashUi.focusQ) {
+      var searchBox = document.getElementById("gcash-q");
+      if (searchBox) {
+        searchBox.focus();
+        searchBox.selectionStart = searchBox.selectionEnd = searchBox.value.length;
+      }
+      gcashUi.focusQ = false;
+    }
+    document.getElementById("gcash-earlier").onclick = function () {
+      gcashUi.to = addIsoDays(gcashUi.from, -1);
+      gcashUi.from = addIsoDays(gcashUi.to, -13);
+      gcashUi.limit = 300;
+      renderGcash();
+    };
+    var later = document.getElementById("gcash-later");
+    if (later) later.onclick = function () {
+      var today = manilaDate();
+      var nextTo = addIsoDays(gcashUi.to, 14);
+      gcashUi.to = nextTo > today ? today : nextTo;
+      gcashUi.from = addIsoDays(gcashUi.to, -13);
+      gcashUi.limit = 300;
+      renderGcash();
+    };
+    var more = document.getElementById("gcash-more");
+    if (more) more.onclick = function () {
+      gcashUi.limit += 300;
+      renderGcash();
+    };
+    app.querySelectorAll("[data-gcash-account]").forEach(function (button) {
+      button.onclick = function () {
+        gcashUi.account = button.getAttribute("data-gcash-account") || "";
+        gcashUi.limit = 300;
+        renderGcash();
+      };
+    });
+    app.querySelectorAll("[data-open]").forEach(function (button) {
+      button.onclick = function (event) {
+        event.stopPropagation();
+        var id = button.getAttribute("data-open");
+        gcashUi.detail = gcashUi.detail === id ? "" : id;
+        renderGcash();
+      };
+    });
+    app.querySelectorAll("[data-shot]").forEach(function (button) {
+      button.onclick = function (event) {
+        event.stopPropagation();
+        openGcashShot(button);
+      };
+    });
+    var close = document.getElementById("gcash-close");
+    if (close) close.onclick = function () { gcashUi.detail = ""; renderGcash(); };
+    wireGcashAdd(accounts);
+    if (!gcashUi.esc) {
+      gcashUi.esc = true;
+      document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape" || !gcashUi.detail) return;
+        if (route().name !== "gcash") return;
+        gcashUi.detail = "";
+        renderGcash();
+      });
+    }
+  }
+
+  function gcashDetailHtml(row) {
+    var acct = (row.gcash_accounts && row.gcash_accounts.name) || "—";
+    function pair(label, value) {
+      return "<div><span>" + esc(label) + "</span><strong>" + esc(value || "—") + "</strong></div>";
+    }
+    return "<aside class=\"gcash-detail\"><div class=\"gcash-detail-head\"><button type=\"button\" class=\"btn secondary\" id=\"gcash-close\">Close</button><h2>" + esc(row.ref_number || "Ref") + "</h2><p class=\"muted\">" + esc(gcashDayLabel(row.txn_date)) + " · " + esc(money(row.amount)) + "</p></div>" +
+      "<section class=\"gcash-info\">" +
+      pair("Timestamp", gcashStamp(row.created_at)) +
+      pair("GCash account", acct) +
+      pair("Status", gcashStatusText(row)) +
+      pair("Client", gcashClient(row)) +
+      pair("Processed by", gcashActor(row)) +
+      pair("Account", gcashReferral(row)) +
+      pair("Duplicate", row.duplicate_flag ? "Y" : "N") +
+      "<button type=\"button\" class=\"btn secondary\" data-shot=\"" + row.id + "\" data-log=\"" + esc((gcashUi.books[row.id] && gcashUi.books[row.id].id) || "") + "\" data-proof=\"" + esc(gcashPay(row).proof_path || "") + "\">Open screenshot</button>" +
+      "</section></aside>";
+  }
+
+  function openGcashShot(button) {
+    var logId = button.getAttribute("data-log");
+    var proof = button.getAttribute("data-proof");
+    function show(src) {
+      var box = document.getElementById("gcash-light");
+      if (!box) {
+        box = document.createElement("div");
+        box.id = "gcash-light";
+        box.className = "photo-lightbox";
+        box.innerHTML = "<img alt=\"GCash screenshot\"><button type=\"button\" class=\"btn secondary\">Close</button>";
+        document.body.appendChild(box);
+        box.addEventListener("click", function (event) {
+          if (event.target === box || event.target.tagName === "BUTTON") box.hidden = true;
+        });
+      }
+      var img = box.querySelector("img");
+      img.alt = "GCash screenshot";
+      img.onerror = function () {
+        img.alt = "Photo not available";
+        button.classList.add("is-broken");
+      };
+      img.src = src;
+      box.hidden = false;
+    }
+    if (logId) {
+      db.from("virtual_logbook").select("content_type, image_base64").eq("id", logId).maybeSingle().then(function (result) {
+        if (result.error || !result.data || !result.data.image_base64) {
+          button.classList.add("is-broken");
+          return flash("No screenshot for this ref.");
+        }
+        show("data:" + (result.data.content_type || "image/jpeg") + ";base64," + result.data.image_base64);
+      });
+      return;
+    }
+    if (proof) {
+      db.storage.from("payment-proofs").createSignedUrl(proof, 3600).then(function (signed) {
+        if (signed.error || !signed.data || !signed.data.signedUrl) {
+          button.classList.add("is-broken");
+          return flash("No screenshot for this ref.");
+        }
+        show(signed.data.signedUrl);
+      });
+      return;
+    }
+    button.classList.add("is-broken");
+    flash("No screenshot for this ref.");
+  }
+
+  function wireGcashAdd() {
+    var accountForm = document.getElementById("gcash-account-form");
+    var one = document.getElementById("gcash-one");
+    var bulk = document.getElementById("gcash-bulk");
+    if (!accountForm || !one || !bulk) return;
+    accountForm.onsubmit = function (event) {
+      event.preventDefault();
+      db.from("gcash_accounts").insert({ name: document.getElementById("gcash-account-name").value.trim() }).then(function (result) {
+        if (result.error) return flash(errText(result.error));
+        gcashUi.totals = null;
+        renderGcash();
+      });
+    };
+    one.onsubmit = function (event) {
+      event.preventDefault();
+      var line = document.getElementById("gcash-date").value + " " + document.getElementById("gcash-ref").value + " " + Number(document.getElementById("gcash-amount").value).toFixed(2);
+      db.rpc("add_gcash_refs", { p_account: document.getElementById("gcash-account").value, p_lines: line }).then(function (result) {
+        if (result.error) return flash(errText(result.error));
+        flash("Saved. Inserted " + (result.data.inserted || 0) + ", duplicates " + (result.data.duplicates || 0) + ".", true);
+        gcashUi.totals = null;
+        renderGcash();
+      });
+    };
+    bulk.onsubmit = function (event) {
+      event.preventDefault();
+      db.rpc("add_gcash_refs", {
+        p_account: document.getElementById("gcash-account").value,
+        p_lines: document.getElementById("gcash-lines").value
+      }).then(function (result) {
+        if (result.error) return flash(errText(result.error));
+        flash("Saved. Inserted " + (result.data.inserted || 0) + ", duplicates " + (result.data.duplicates || 0) + ", skipped " + (result.data.skipped || 0) + ".", true);
+        gcashUi.totals = null;
+        renderGcash();
+      });
+    };
   }
 
   function parseGcashText(text) {

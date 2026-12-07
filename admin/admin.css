@@ -1240,6 +1240,37 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-badge.is-active { background: #1f9d55; color: #fff; }
 .master-badge.is-off { background: #5c6168; color: #ffb4a8; }
 @media (max-width: 800px) { .master-layout { grid-template-columns: 1fr; } .master-agents { max-height: 180px; } }
+.gcash-sheet { overflow: auto; max-height: calc(100vh - 240px); }
+.gcash-sheet table { font-size: 0.78rem; min-width: 1180px; }
+.gcash-sheet th, .gcash-sheet td { padding: 0.2rem 0.35rem; white-space: nowrap; }
+.gcash-sheet thead th { position: sticky; top: 0; z-index: 2; background: #1a1014; }
+.gcash-row.is-selected td { background: rgba(227, 27, 35, 0.18); }
+.gcash-ref.is-ok { color: #1f9d55; font-weight: 800; }
+.gcash-check, .gcash-warn, .gcash-cam, .gcash-chev { width: 14px; height: 14px; vertical-align: middle; }
+.gcash-ref.is-ok .gcash-check { margin-right: 0.2rem; }
+.gcash-shot, .gcash-open { background: transparent; border: 0; color: inherit; cursor: pointer; padding: 0.1rem; }
+.gcash-shot .gcash-warn, .gcash-shot.is-broken { color: #e6b000; }
+.gcash-split.is-open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 12px; align-items: start; }
+.gcash-detail {
+  position: sticky; top: 88px; max-height: calc(100vh - 180px); overflow: auto;
+  background: #1a1014; color: #fff; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 18px;
+}
+.gcash-detail-head { position: sticky; top: 0; background: #1a1014; padding: 0.75rem 0.85rem 0.5rem; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.gcash-detail-head h2 { margin: 0.35rem 0 0; font-size: 1.05rem; color: #fff; }
+.gcash-info { padding: 0.6rem 0.85rem 0.9rem; }
+.gcash-info div { display: grid; grid-template-columns: 7.2rem minmax(0, 1fr); gap: 0.35rem; padding: 0.16rem 0; }
+.gcash-info span { color: rgba(255, 255, 255, 0.55); font-size: 0.75rem; }
+.gcash-info strong { overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  .gcash-split.is-open { display: block; }
+  .gcash-detail { position: fixed; inset: 0; z-index: 60; max-height: none; border-radius: 0; }
+}
+@media (max-width: 959px) {
+  .gcash-sheet table, .gcash-sheet thead, .gcash-sheet tbody, .gcash-sheet tr, .gcash-sheet th, .gcash-sheet td { display: revert; }
+  .gcash-sheet thead { display: table-header-group; }
+  .gcash-sheet tr { display: table-row; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .gcash-sheet th, .gcash-sheet td { display: table-cell; }
+}
 @media (max-width: 959px) {
   .master-sheet table, .master-sheet thead, .master-sheet tbody, .master-sheet tr, .master-sheet th, .master-sheet td { display: revert; }
   .master-sheet thead { display: table-header-group; }
