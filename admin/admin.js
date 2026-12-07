@@ -4555,7 +4555,11 @@
         var acct = (row.gcash_accounts && row.gcash_accounts.name) || "";
         var pay = gcashPay(row);
         var book = gcashUi.books[row.id];
-        var ref = esc(row.ref_number || "");
+        var processed = gcashProcessed(row);
+        var refText = esc(row.ref_number || "");
+        var statusText = esc(gcashStatusText(row));
+        var ref = processed ? "<span class=\"gcash-ref is-ok\">" + refText + "</span>" : refText;
+        var statusCell = processed ? "<span class=\"gcash-ref is-ok\">" + statusText + "</span>" : statusText;
         var shot = (book && book.content_type) || pay.proof_path ? cam : warn;
         var selected = row.id === gcashUi.detail ? " is-selected" : "";
         html += "<tr class=\"gcash-row" + selected + "\" data-gcash-id=\"" + row.id + "\">" +
@@ -4564,7 +4568,7 @@
           "<td>" + esc(gcashDayLabel(row.txn_date)) + "</td>" +
           "<td>" + ref + "</td>" +
           "<td>" + esc(money(row.amount)) + "</td>" +
-          "<td>" + esc(gcashStatusText(row)) + "</td>" +
+          "<td>" + statusCell + "</td>" +
           "<td>" + esc(gcashClient(row) || "—") + "</td>" +
           "<td>" + esc(gcashActor(row) || "—") + "</td>" +
           "<td><button type=\"button\" class=\"gcash-shot\" data-shot=\"" + row.id + "\" data-log=\"" + esc((book && book.id) || "") + "\" data-proof=\"" + esc(pay.proof_path || "") + "\" aria-label=\"GCash screenshot\">" + shot + "</button></td>" +
