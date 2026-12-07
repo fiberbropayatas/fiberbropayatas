@@ -940,6 +940,7 @@
         "<a id=\"messenger-open\" class=\"btn secondary messenger-open\" href=\"" + esc(inbox || "#") + "\" target=\"_blank\" rel=\"noopener\"" + (inbox ? "" : " hidden") + ">Open Messenger inbox</a>" +
         "</div></div>";
     }
+    if (type === "url") return photoCard(field, customer);
     var control = "";
     if (type === "textarea") {
       control = "<textarea id=\"" + id + "\" data-key=\"" + key + "\" data-type=\"text\">" + esc(value || "") + "</textarea>";
@@ -953,9 +954,72 @@
       var htmlType = type === "email" || type === "url" ? type : "text";
       control = "<input id=\"" + id + "\" data-key=\"" + key + "\" data-type=\"text\" type=\"" + htmlType + "\" value=\"" + esc(value || "") + "\">";
     }
-    var open = type === "url" && value ? " <a href=\"" + esc(value) + "\" target=\"_blank\" rel=\"noopener\">Open</a>" : "";
     var hint = key === "pppoe" ? "<span class=\"muted\">Auto-filled from investor code and name. You can edit it.</span>" : "";
-    return "<div class=\"field\"><label for=\"" + id + "\">" + esc(label) + open + "</label>" + control + hint + "</div>";
+    return "<div class=\"field\"><label for=\"" + id + "\">" + esc(label) + "</label>" + control + hint + "</div>";
+  }
+
+  function photoUrl(value) {
+    var text = String(value || "").trim();
+    if (!text) return "";
+    if (text.toLowerCase().indexOf("http") === 0) return text;
+    return "https://www.appsheet.com/image/getimageurl?appName=TASTechV2-860272370&tableName=Resolved%20Ticket&fileName=" + encodeURIComponent(text);
+  }
+
+  function photoCard(field, customer) {
+    var key = field[0];
+    var label = field[1];
+    var raw = customer[key] == null ? "" : String(customer[key]);
+    var src = photoUrl(raw);
+    var id = "f-" + key;
+    var box = src
+      ? "<button type=\"button\" class=\"photo-box\" data-photo-open=\"" + esc(src) + "\">" +
+        "<img loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" alt=\"" + esc(label) + "\" src=\"" + esc(src) + "\" onerror=\"this.hidden=true;var n=this.nextElementSibling;if(n)n.hidden=false\">" +
+        "<span class=\"muted photo-missing\" hidden>Photo not available</span></button>"
+      : "<div class=\"photo-box\"><span class=\"muted\">No photo</span></div>";
+    return "<article class=\"photo-card\"><p class=\"field-label\">" + esc(label) + "</p>" + box +
+      "<button type=\"button\" class=\"btn secondary photo-edit\">Edit link</button>" +
+      "<div class=\"photo-link\" hidden><input id=\"" + id + "\" data-key=\"" + key + "\" data-type=\"text\" type=\"url\" value=\"" + esc(raw) + "\"></div></article>";
+  }
+
+  function wireCustomerPhotos() {
+    app.querySelectorAll(".photo-edit").forEach(function (button) {
+      button.onclick = function () {
+        var link = button.parentNode.querySelector(".photo-link");
+        if (link) link.hidden = !link.hidden;
+      };
+    });
+    app.querySelectorAll("[data-photo-open]").forEach(function (button) {
+      button.onclick = function () {
+        var missing = button.querySelector(".photo-missing");
+        if (missing && !missing.hidden) return;
+        openPhoto(button.getAttribute("data-photo-open"));
+      };
+    });
+  }
+
+  function openPhoto(src) {
+    if (!src) return;
+    var light = document.getElementById("photo-lightbox");
+    if (!light) {
+      light = document.createElement("div");
+      light.id = "photo-lightbox";
+      light.className = "photo-lightbox";
+      light.hidden = true;
+      light.innerHTML = "<img alt=\"\" referrerpolicy=\"no-referrer\"><a target=\"_blank\" rel=\"noopener\">Open original</a>";
+      document.body.appendChild(light);
+      light.addEventListener("click", function (event) {
+        if (event.target.closest("a")) return;
+        light.hidden = true;
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") light.hidden = true;
+      });
+    }
+    var img = light.querySelector("img");
+    var link = light.querySelector("a");
+    img.src = src;
+    link.href = src;
+    light.hidden = false;
   }
 
   function toLocalInput(value) {
@@ -1311,7 +1375,7 @@
     var sections = SECTIONS.map(function (section) {
       var body = section.title === "Plan"
         ? planSectionHtml(customer)
-        : "<div class=\"grid two\">" + section.fields.map(function (field) { return inputHtml(field, customer); }).join("") + "</div>";
+        : "<div class=\"" + (section.title === "Photos" ? "photo-grid" : "grid two") + "\">" + section.fields.map(function (field) { return inputHtml(field, customer); }).join("") + "</div>";
       if (section.title === "Location and Network") {
         body += "<p><button type=\"button\" class=\"btn secondary\" id=\"pick-map\">Pick on map</button></p><div id=\"customer-mini-map\" class=\"mini-map\"></div>";
         body += "<div class=\"grid two\"><div class=\"field\"><label for=\"f-lp_id\">LP record</label><select id=\"f-lp_id\" data-key=\"lp_id\" data-type=\"text\"><option value=\"\">Not linked</option></select><span class=\"muted\">Text LP above is kept.</span></div>" +
@@ -1388,6 +1452,7 @@
       });
     }
     document.getElementById("save-customer").onclick = function () { saveCustomer(customer, isNew); };
+    wireCustomerPhotos();
     if (!isNew) wireCustomerSteps(customer);
   }
 
