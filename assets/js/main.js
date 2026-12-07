@@ -494,14 +494,14 @@
       });
     }
 
-    function showStatus(type, message) {
+    function showStatus(type, message, title) {
       if (type === "success") {
         finishSuccess();
         return;
       }
       var p = document.createElement("p");
       p.textContent = message;
-      openModal({ title: "Please complete the form", nodes: [p], okLabel: "OK" });
+      openModal({ title: title || "Please complete the form", nodes: [p], okLabel: "OK" });
     }
 
     function finishSuccess() {
@@ -553,7 +553,7 @@
       var file = idInput && idInput.files ? idInput.files[0] : null;
       var checkEl = form.querySelector('[name="cf-turnstile-response"]');
       if (window.turnstile && checkEl && !checkEl.value) {
-        showStatus("error", "Please complete the security check below the form, then send again.");
+        showStatus("error", "Please tick the verification box, then send the form again.", "Please complete the security check");
         return;
       }
 
