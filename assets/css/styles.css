@@ -72,6 +72,31 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 .skip-link:focus { left: 0.5rem; top: 0.5rem; }
 
+/* Screen readers hear this; it is clipped from view. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+a[target="_blank"]::after {
+  content: " (opens in a new tab)";
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .container {
   width: min(100% - 2rem, var(--max));
   margin-inline: auto;
@@ -220,10 +245,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   gap: 1.75rem;
   align-items: center;
 }
-.hero-brand {
-  max-width: 420px;
-  margin-inline: auto;
-}
+.hero-brand { display: none; }
 .hero-copy h1 {
   margin: 0 0 0.75rem;
   font-size: clamp(1.75rem, 5vw, 2.6rem);
@@ -252,7 +274,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   padding: 0.35rem 0.75rem;
   background: #fff;
   border: 1px solid var(--copper-light);
-  color: var(--copper);
+  color: #9C541F;
   border-radius: 999px;
   font-size: 0.85rem;
   font-weight: 700;
@@ -260,7 +282,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 @media (min-width: 860px) {
   .hero { padding: 3.5rem 0 4rem; }
   .hero-inner { grid-template-columns: 1.1fr 0.9fr; gap: 2.5rem; }
-  .hero-brand { margin: 0; max-width: none; }
+  .hero-brand { display: block; margin: 0; max-width: none; }
 }
 
 /* Why */
@@ -414,6 +436,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 600;
 }
 .plans-note strong { color: var(--red-deep); }
+.plans-disclaimer {
+  margin: 1.25rem auto 0;
+  max-width: 40rem;
+  text-align: center;
+  color: var(--gray);
+  font-size: 0.92rem;
+}
 
 /* Coverage */
 .coverage-box {
@@ -461,15 +490,15 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   color: var(--gray);
 }
 .area-list li { margin: 0.25rem 0; }
-.todo-note {
-  font-size: 0.85rem;
-  color: var(--copper);
-  font-style: italic;
-}
 
 /* Form */
+#home,
+#why,
+#plans,
+#coverage,
+#inquire,
 .inquire {
-  scroll-margin-top: calc(var(--header-h) + 1rem);
+  scroll-margin-top: calc(var(--header-h) + 28px + 1rem);
 }
 .form-card {
   background: #fff;
@@ -606,7 +635,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 .plan-option-tag {
   display: inline-block;
-  background: #FF0000;
+  background: var(--red-deep);
   color: #fff;
   font-size: 0.68rem;
   font-weight: 800;
@@ -801,6 +830,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 .footer-brand img { height: 56px; width: auto; margin-bottom: 0.75rem; background: #fff; border-radius: 8px; padding: 0.35rem 0.5rem; }
 .footer-brand p { margin: 0.35rem 0; color: #c5c7cb; font-size: 0.95rem; }
+.footer-col h2,
 .footer-col h3 {
   margin: 0 0 0.65rem;
   font-size: 0.85rem;

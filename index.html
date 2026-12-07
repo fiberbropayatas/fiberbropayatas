@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-PH">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,7 @@
   <meta name="description" content="FiberBro Internet Communication Services Corp. brings fiber internet exclusively to Payatas, Quezon City. Plans from ₱1,000/month. Inquire today.">
   <meta name="theme-color" content="#D10000">
   <link rel="canonical" href="https://fiberbro.pages.dev/">
+  <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" href="/assets/img/favicon-32.png?v=20261111a" type="image/png" sizes="32x32">
   <link rel="icon" href="/assets/img/favicon-512.png?v=20261111a" type="image/png" sizes="512x512">
   <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=20261111a">
@@ -23,7 +24,7 @@
   <meta name="twitter:description" content="Local fiber internet for Payatas, Quezon City. Inquire today.">
   <meta name="twitter:image" content="https://fiberbro.pages.dev/assets/img/og-image.png?v=20261111a">
 
-  <link rel="stylesheet" href="/assets/css/styles.css?v=20261207a">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=20261207b">
 
   <script type="application/ld+json">
   {
@@ -34,6 +35,7 @@
     "description": "Fiber internet provider exclusive to the Payatas area of Quezon City, Philippines.",
     "url": "https://fiberbro.pages.dev/",
     "email": "fiberbropayatas@gmail.com",
+    "telephone": "+63-2-8705-7018",
     "image": "https://fiberbro.pages.dev/assets/img/fiberbro-logo.png?v=20261111a",
     "areaServed": {
       "@type": "Place",
@@ -48,10 +50,77 @@
     "priceRange": "₱₱",
     "sameAs": [
       "https://www.facebook.com/profile.php?id=61577582228001"
-    ]
+    ],
+    "hasOfferCatalog": {
+      "@type": "OfferCatalog",
+      "name": "Fiber internet plans",
+      "itemListElement": [
+        {
+          "@type": "Offer",
+          "name": "Basic",
+          "description": "75–150 Mbps typical download speed, unlimited data. ₱1,000 one-time installation.",
+          "price": "1000",
+          "priceCurrency": "PHP",
+          "priceSpecification": {
+            "@type": "UnitPriceSpecification",
+            "price": "1000",
+            "priceCurrency": "PHP",
+            "unitCode": "MON",
+            "referenceQuantity": {
+              "@type": "QuantitativeValue",
+              "value": "1",
+              "unitCode": "MON"
+            }
+          }
+        },
+        {
+          "@type": "Offer",
+          "name": "Plus",
+          "description": "150–200 Mbps typical download speed, unlimited data. ₱1,000 one-time installation.",
+          "price": "1200",
+          "priceCurrency": "PHP",
+          "priceSpecification": {
+            "@type": "UnitPriceSpecification",
+            "price": "1200",
+            "priceCurrency": "PHP",
+            "unitCode": "MON",
+            "referenceQuantity": {
+              "@type": "QuantitativeValue",
+              "value": "1",
+              "unitCode": "MON"
+            }
+          }
+        },
+        {
+          "@type": "Offer",
+          "name": "Max",
+          "description": "200–300 Mbps typical download speed, unlimited data. ₱1,000 one-time installation.",
+          "price": "1400",
+          "priceCurrency": "PHP",
+          "priceSpecification": {
+            "@type": "UnitPriceSpecification",
+            "price": "1400",
+            "priceCurrency": "PHP",
+            "unitCode": "MON",
+            "referenceQuantity": {
+              "@type": "QuantitativeValue",
+              "value": "1",
+              "unitCode": "MON"
+            }
+          }
+        },
+        {
+          "@type": "Offer",
+          "name": "Fiber installation",
+          "description": "One-time installation for any fiber plan.",
+          "price": "1000",
+          "priceCurrency": "PHP"
+        }
+      ]
+    }
   }
   </script>
-  <script src="/assets/pht-clock.js?v=20261207b"></script>
+  <script src="/assets/pht-clock.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -60,8 +129,8 @@
     <div class="container header-inner">
       <a class="logo-link" href="/" aria-label="FiberBro home">
         <picture>
-          <source type="image/webp" srcset="/assets/img/fiberbro-logo-header.webp?v=20261111a">
-          <img src="/assets/img/fiberbro-logo-header.png?v=20261111a" width="716" height="224" alt="FiberBro Internet Communication Services Corp.">
+          <source type="image/webp" srcset="/assets/img/fiberbro-logo-header-360.webp?v=20261207b 360w, /assets/img/fiberbro-logo-header.webp?v=20261111a 716w" sizes="(min-width: 768px) 179px, 154px">
+          <img src="/assets/img/fiberbro-logo-header.png?v=20261111a" width="716" height="224" alt="FiberBro Internet Communication Services Corp." fetchpriority="high">
         </picture>
       </a>
       <button class="nav-toggle" type="button" aria-controls="site-nav" aria-expanded="false" aria-label="Open menu">
@@ -102,8 +171,9 @@
         </div>
         <div class="hero-brand">
           <picture>
-            <source type="image/webp" srcset="/assets/img/fiberbro-logo.webp?v=20261111a">
-            <img src="/assets/img/fiberbro-logo.png?v=20261111a" width="1600" height="501" alt="FiberBro Internet Communication Services Corp. logo">
+            <source media="(min-width: 860px)" type="image/webp" srcset="/assets/img/fiberbro-logo-640.webp?v=20261207b 640w, /assets/img/fiberbro-logo-960.webp?v=20261207b 960w, /assets/img/fiberbro-logo.webp?v=20261111a 1600w" sizes="(min-width: 1100px) 480px, 42vw">
+            <source media="(min-width: 860px)" srcset="/assets/img/fiberbro-logo.png?v=20261111a">
+            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="1600" height="501" alt="FiberBro Internet Communication Services Corp. logo" fetchpriority="high" decoding="async">
           </picture>
         </div>
       </div>
@@ -183,6 +253,7 @@
             </article>
           </noscript>
         </div>
+        <p class="plans-disclaimer">Speeds are typical ranges and may vary by device and Wi-Fi. Unlimited data is included on all plans.</p>
         <p class="plans-note">
           <strong>One-time installation fee: ₱1,000</strong> — charged once when we install your fiber connection. Monthly rates above do not include this fee.
         </p>
@@ -201,10 +272,8 @@
             <h3 style="margin:0 0 0.5rem;font-weight:800;">Service area</h3>
             <p style="margin:0;color:var(--gray);">We focus on homes and small businesses within Payatas so we can keep response times local.</p>
             <ul class="area-list">
-              <!-- TODO(owner): replace with confirmed sitios / streets / landmarks -->
-              <li>Payatas Proper <span class="todo-note">(confirm coverage streets)</span></li>
-              <li>Nearby Payatas sitios <span class="todo-note">(list TBD)</span></li>
-              <li>Not sure if we reach you? Send an inquiry with your landmark.</li>
+              <!-- Confirmed Payatas streets and sitios will be listed here. -->
+              <li>Serving Payatas, Quezon City. Not sure if we reach you? Send an inquiry with your landmark.</li>
             </ul>
             <p style="margin:1rem 0 0;"><a class="btn btn-secondary" href="#inquire">Check my address</a></p>
           </div>
@@ -213,6 +282,8 @@
               <iframe
                 title="Map of Payatas, Quezon City"
                 src="https://www.openstreetmap.org/export/embed.html?bbox=121.085%2C14.690%2C121.125%2C14.730&layer=mapnik&marker=14.710%2C121.105"
+                width="600"
+                height="280"
                 loading="lazy"
                 referrerpolicy="no-referrer-when-downgrade"></iframe>
             </div>
@@ -229,7 +300,7 @@
     <section class="section section-alt inquire" id="inquire" aria-labelledby="inquire-heading">
       <div class="container">
         <div class="section-head">
-          <h2 id="inquire-heading">Fiberbro Payatas Registration Form</h2>
+          <h2 id="inquire-heading">FiberBro Payatas Registration Form</h2>
           <p>Tell us where you are in Payatas and which plan you want. We’ll check availability and reply soon.</p>
         </div>
         <div class="form-card">
@@ -240,20 +311,21 @@
               <h3>Personal information</h3>
               <div class="form-grid two">
                 <div class="field">
-                  <label for="firstName">Firstname <span aria-hidden="true">*</span></label>
+                  <label for="firstName">First name <span aria-hidden="true">*</span></label>
                   <input id="firstName" name="firstName" type="text" required autocomplete="given-name">
                 </div>
                 <div class="field">
-                  <label for="lastName">Lastname <span aria-hidden="true">*</span></label>
+                  <label for="lastName">Last name <span aria-hidden="true">*</span></label>
                   <input id="lastName" name="lastName" type="text" required autocomplete="family-name">
                 </div>
                 <div class="field">
-                  <label for="middleInitial">M.I <span class="hint">(optional)</span></label>
+                  <label for="middleInitial">Middle initial <span class="hint">(optional)</span></label>
                   <input id="middleInitial" name="middleInitial" type="text" maxlength="2" autocomplete="additional-name">
                 </div>
                 <div class="field">
                   <label for="birthDate">Date of Birth <span aria-hidden="true">*</span></label>
-                  <input id="birthDate" name="birthDate" type="date" required autocomplete="bday">
+                  <span class="hint" id="birth-hint">You must be 18 to 110 years old.</span>
+                  <input id="birthDate" name="birthDate" type="date" required autocomplete="bday" min="1916-12-07" max="2008-12-07" aria-describedby="birth-hint">
                 </div>
               </div>
             </div>
@@ -264,10 +336,10 @@
                 <div class="form-grid two">
                   <div class="field">
                     <label for="phone">Mobile Number <span aria-hidden="true">*</span></label>
-                    <span class="hint" id="mobile-hint">PH mobile, e.g. 09XXXXXXXXX</span>
+                    <span class="hint" id="mobile-hint">PH mobile, e.g. 09XXXXXXXXX or +639XXXXXXXXX</span>
                     <input id="phone" name="phone" type="tel" required inputmode="tel"
-                           autocomplete="tel-national" placeholder="09XXXXXXXXX"
-                           pattern="^09\d{9}$" aria-describedby="mobile-hint">
+                           autocomplete="tel" placeholder="09XXXXXXXXX"
+                           pattern="(?:\+639|639|09)\d{9}" aria-describedby="mobile-hint">
                   </div>
                   <div class="field">
                     <label for="email">Email address <span class="hint">(optional)</span></label>
@@ -309,7 +381,6 @@
                     <input id="idPhoto" name="idPhoto" type="file" accept="image/*" capture="environment" required aria-describedby="id-photo-note">
                     <span class="id-drop-empty">Tap to take or choose a photo</span>
                     <span class="id-drop-picked" id="id-photo-picked" hidden>
-                      <img id="id-photo-preview" alt="Preview of your valid ID" width="72" height="72">
                       <button type="button" class="id-upload-change" id="id-photo-change">Change</button>
                     </span>
                   </div>
@@ -357,14 +428,15 @@
             <div class="form-section">
               <h3 id="install-date-legend">Preferred date of installation <span aria-hidden="true">*</span></h3>
               <div class="field">
-                <input id="installDate" name="installDate" type="date" required aria-labelledby="install-date-legend">
+                <input id="installDate" name="installDate" type="date" required min="2026-12-07" aria-labelledby="install-date-legend">
               </div>
             </div>
 
             <div class="form-section">
-              <h3 id="referred-by-legend">Referred by <span aria-hidden="true">*</span></h3>
+              <h3 id="referred-by-legend">Referred by <span class="hint">(optional)</span></h3>
               <div class="field">
-                <input id="referredBy" name="referredBy" type="text" required aria-labelledby="referred-by-legend">
+                <span class="hint" id="referred-by-hint">Leave blank if nobody referred you.</span>
+                <input id="referredBy" name="referredBy" type="text" aria-labelledby="referred-by-legend" aria-describedby="referred-by-hint">
               </div>
             </div>
 
@@ -372,7 +444,7 @@
               <input id="consent" name="consent" type="checkbox" value="yes" required>
               <label for="consent">
                 I agree that FiberBro may use my details to respond to this inquiry and check service availability.
-                See our <a href="/privacy.html">Privacy Notice</a> (Data Privacy Act / RA 10173).
+                See our <a href="/privacy">Privacy Notice</a> (Data Privacy Act / RA 10173).
               </label>
             </div>
 
@@ -385,10 +457,10 @@
           <div id="inquiry-modal" class="inquiry-modal" hidden>
             <div class="inquiry-modal-backdrop" data-inquiry-close="1"></div>
             <div class="inquiry-modal-card" role="dialog" aria-modal="true" aria-labelledby="inquiry-modal-title">
-              <div class="inquiry-modal-mark" id="inquiry-modal-mark" hidden aria-hidden="true">
+              <div class="inquiry-modal-mark" id="inquiry-modal-mark" hidden>
                 <svg viewBox="0 0 48 48" width="48" height="48"><circle cx="24" cy="24" r="22" fill="#e8f7ee"/><path d="M14 24.5l6.5 6.5L34 17" fill="none" stroke="#0f5c2e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </div>
-              <h2 id="inquiry-modal-title"></h2>
+              <h2 id="inquiry-modal-title">Message</h2>
               <div id="inquiry-modal-body"></div>
               <div class="inquiry-modal-actions">
                 <a id="inquiry-modal-link" class="btn btn-primary" href="https://www.facebook.com/profile.php?id=61577582228001" target="_blank" rel="noopener" hidden>Open our Facebook Page</a>
@@ -400,7 +472,8 @@
             <a class="btn btn-secondary" href="https://m.me/721922910999905" target="_blank" rel="noopener">Message us on Messenger</a>
           </p>
           <p style="margin:0.75rem 0 0;text-align:center;color:var(--gray);font-size:0.9rem;">
-            Or email us at <a href="mailto:fiberbropayatas@gmail.com">fiberbropayatas@gmail.com</a>
+            <a href="tel:+63287057018">Call (02) 8705 7018</a>
+            or email <a href="mailto:fiberbropayatas@gmail.com">fiberbropayatas@gmail.com</a>
           </p>
         </div>
       </div>
@@ -411,11 +484,12 @@
     <div class="container footer-grid">
       <div class="footer-brand">
         <picture>
-          <source type="image/webp" srcset="/assets/img/fiberbro-logo-header.webp?v=20261111a">
+          <source type="image/webp" srcset="/assets/img/fiberbro-logo-header-360.webp?v=20261207b 360w, /assets/img/fiberbro-logo-header.webp?v=20261111a 716w" sizes="179px">
           <img src="/assets/img/fiberbro-logo-header.png?v=20261111a" width="716" height="224" alt="FiberBro">
         </picture>
         <p>FiberBro Internet Communication Services Corp.</p>
         <p>Serving Payatas, Quezon City only</p>
+        <p><a href="tel:+63287057018">Call (02) 8705 7018</a></p>
         <p><a href="mailto:fiberbropayatas@gmail.com">fiberbropayatas@gmail.com</a></p>
       </div>
       <div class="footer-col">
@@ -425,7 +499,7 @@
           <li><a href="#coverage">Coverage</a></li>
           <li><a href="#inquire">Inquire</a></li>
           <li><a href="/login/">Customer Login</a></li>
-          <li><a href="/privacy.html">Privacy Notice</a></li>
+          <li><a href="/privacy">Privacy Notice</a></li>
         </ul>
       </div>
       <div class="footer-col">
@@ -434,6 +508,7 @@
           <li><a href="https://www.facebook.com/profile.php?id=61577582228001" target="_blank" rel="noopener">Facebook</a></li>
           <li><a class="btn btn-secondary" href="https://m.me/721922910999905" target="_blank" rel="noopener">Message us on Messenger</a></li>
           <li><a href="mailto:fiberbropayatas@gmail.com">Email</a></li>
+          <li><a href="tel:+63287057018">Call (02) 8705 7018</a></li>
         </ul>
       </div>
     </div>
@@ -443,6 +518,6 @@
   </footer>
 
   <script src="/admin/config.js?v=20261111a"></script>
-  <script src="/assets/js/main.js?v=20261128aj" defer></script>
+  <script src="/assets/js/main.js?v=20261207b" defer></script>
 </body>
 </html>

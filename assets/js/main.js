@@ -60,16 +60,53 @@
   var toggle = document.querySelector(".nav-toggle");
   var nav = document.querySelector(".site-nav");
   if (toggle && nav) {
+    function setNavOpen(open) {
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+      nav.classList.toggle("is-open", open);
+    }
     toggle.addEventListener("click", function () {
-      var open = toggle.getAttribute("aria-expanded") === "true";
-      toggle.setAttribute("aria-expanded", String(!open));
-      nav.classList.toggle("is-open", !open);
+      setNavOpen(toggle.getAttribute("aria-expanded") !== "true");
     });
     nav.querySelectorAll("a").forEach(function (link) {
       link.addEventListener("click", function () {
-        toggle.setAttribute("aria-expanded", "false");
-        nav.classList.remove("is-open");
+        setNavOpen(false);
       });
+    });
+  }
+
+  // The OSM embed uses MapLibre, which sizes its canvas once. Load the iframe
+  // only after it has an explicit pixel size, or a left strip is all that paints.
+  var mapFrame = document.querySelector(".coverage-map iframe");
+  if (mapFrame) {
+    var mapSrc = mapFrame.getAttribute("src");
+    var mapWidth = 0;
+    function showCoverageMap() {
+      var holder = mapFrame.parentElement;
+      if (!holder || !mapSrc) return;
+      var w = Math.round(holder.getBoundingClientRect().width);
+      if (w < 2) return;
+      var h = Math.round(holder.getBoundingClientRect().height);
+      if (h < 2) h = w >= 720 ? 280 : 240;
+      if (w === mapWidth && mapFrame.getAttribute("src") === mapSrc) return;
+      mapWidth = w;
+      mapFrame.setAttribute("width", String(w));
+      mapFrame.setAttribute("height", String(h));
+      mapFrame.style.width = w + "px";
+      mapFrame.style.height = h + "px";
+      if (mapFrame.getAttribute("src") !== mapSrc) mapFrame.setAttribute("src", mapSrc);
+    }
+    mapFrame.removeAttribute("src");
+    requestAnimationFrame(function () {
+      requestAnimationFrame(showCoverageMap);
+    });
+    window.addEventListener("resize", function () {
+      var holder = mapFrame.parentElement;
+      if (!holder) return;
+      var w = Math.round(holder.getBoundingClientRect().width);
+      if (Math.abs(w - mapWidth) < 48) return;
+      mapFrame.removeAttribute("src");
+      requestAnimationFrame(showCoverageMap);
     });
   }
 
@@ -114,18 +151,36 @@
     if (installField) installField.value = INSTALLATION_FEE + " one-time";
 
     var installDateInput = document.getElementById("installDate");
-    if (installDateInput) {
-      var now = new Date();
-      var month = String(now.getMonth() + 1);
-      var day = String(now.getDate());
+    var birthDateInput = document.getElementById("birthDate");
+    function isoDate(d) {
+      var month = String(d.getMonth() + 1);
+      var day = String(d.getDate());
       if (month.length < 2) month = "0" + month;
       if (day.length < 2) day = "0" + day;
-      installDateInput.min = now.getFullYear() + "-" + month + "-" + day;
+      return d.getFullYear() + "-" + month + "-" + day;
+    }
+    function shiftYears(years) {
+      var d = new Date();
+      var month = d.getMonth();
+      d.setFullYear(d.getFullYear() + years);
+      if (d.getMonth() !== month) d.setDate(0);
+      return isoDate(d);
+    }
+    if (installDateInput) installDateInput.min = isoDate(new Date());
+    if (birthDateInput) {
+      birthDateInput.min = shiftYears(-110);
+      birthDateInput.max = shiftYears(-18);
     }
 
     function fieldValue(id) {
       var el = document.getElementById(id);
       return el && el.value ? el.value.trim() : "";
+    }
+
+    function canonicalPhone(raw) {
+      var compact = String(raw || "").replace(/[\s\-().]/g, "");
+      var match = compact.match(/^(?:\+639|639|09)(\d{9})$/);
+      return match ? "09" + match[1] : "";
     }
 
     function selectedPlan() {
@@ -136,17 +191,21 @@
     var idInput = document.getElementById("idPhoto");
     var idDrop = document.getElementById("id-drop");
     var idPicked = document.getElementById("id-photo-picked");
-    var idPreview = document.getElementById("id-photo-preview");
     var idChange = document.getElementById("id-photo-change");
     var idPreviewUrl = "";
     var ID_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+
+    function previewImage() {
+      return idPicked ? idPicked.querySelector("img") : null;
+    }
 
     function clearIdPreview() {
       if (idPreviewUrl) {
         URL.revokeObjectURL(idPreviewUrl);
         idPreviewUrl = "";
       }
-      if (idPreview) idPreview.removeAttribute("src");
+      var img = previewImage();
+      if (img) img.remove();
       if (idPicked) idPicked.hidden = true;
       if (idDrop) idDrop.classList.remove("has-file");
     }
@@ -162,8 +221,18 @@
     function showIdPreview(file) {
       if (idPreviewUrl) URL.revokeObjectURL(idPreviewUrl);
       idPreviewUrl = URL.createObjectURL(file);
-      if (idPreview) idPreview.src = idPreviewUrl;
-      if (idPicked) idPicked.hidden = false;
+      if (!idPicked) return;
+      var img = previewImage();
+      if (!img) {
+        img = document.createElement("img");
+        img.id = "id-photo-preview";
+        img.alt = "Preview of your valid ID";
+        img.width = 72;
+        img.height = 72;
+        idPicked.insertBefore(img, idPicked.firstChild);
+      }
+      img.src = idPreviewUrl;
+      idPicked.hidden = false;
       if (idDrop) idDrop.classList.add("has-file");
     }
 
@@ -372,11 +441,18 @@
       }
       need("firstName", "First name is required.");
       need("lastName", "Last name is required.");
-      need("birthDate", "Date of birth is required.");
+      var birthEl = document.getElementById("birthDate");
+      var birth = fieldValue("birthDate");
+      if (!birth) issues.push({ el: birthEl, message: "Date of birth is required." });
+      else if ((birthEl && birthEl.min && birth < birthEl.min) || (birthEl && birthEl.max && birth > birthEl.max)) {
+        issues.push({ el: birthEl, message: "Date of birth must be for someone 18 to 110 years old." });
+      }
       var phoneEl = document.getElementById("phone");
-      var phone = fieldValue("phone");
-      if (!phone) issues.push({ el: phoneEl, message: "Mobile number is required." });
-      else if (!/^09\d{9}$/.test(phone)) issues.push({ el: phoneEl, message: "Mobile number must be 11 digits starting with 09." });
+      var phoneRaw = fieldValue("phone");
+      var phoneNorm = canonicalPhone(phoneRaw);
+      if (!phoneRaw) issues.push({ el: phoneEl, message: "Mobile number is required." });
+      else if (!phoneNorm) issues.push({ el: phoneEl, message: "Enter a Philippine mobile number like 09XXXXXXXXX or +639XXXXXXXXX." });
+      else if (phoneEl && phoneEl.value !== phoneNorm) phoneEl.value = phoneNorm;
       var emailEl = document.getElementById("email");
       if (emailEl && fieldValue("email") && emailEl.validity && emailEl.validity.typeMismatch) {
         issues.push({ el: emailEl, message: "Email address is not valid." });
@@ -396,7 +472,6 @@
       else if (installEl && installEl.min && fieldValue("installDate") < installEl.min) {
         issues.push({ el: installEl, message: "Preferred installation date cannot be in the past." });
       }
-      need("referredBy", "Referred by is required.");
       var consent = document.getElementById("consent");
       if (consent && !consent.checked) issues.push({ el: consent, message: "Please agree to the privacy notice." });
       return issues;
@@ -499,7 +574,7 @@
       openModal({
         title: "Your FiberBro registration form has been successfully submitted.",
         nodes: [
-          para("Thank you for choosing Fiberbro Payatas! We have received your registration form and are now processing your application."),
+          para("Thank you for choosing FiberBro Payatas! We have received your registration form and are now processing your application."),
           para("Next step: To complete your application, please take a screenshot of this message and send it to our official Facebook Page:"),
           para("A representative will then be in touch with you within 2-3 business days."),
           para("We look forward to connecting you!")

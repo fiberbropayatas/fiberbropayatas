@@ -12,6 +12,7 @@ for path in \
   index.html \
   privacy.html \
   404.html \
+  favicon.ico \
   robots.txt \
   sitemap.xml \
   _headers \
@@ -45,8 +46,12 @@ for path in \
   index.html \
   privacy.html \
   404.html \
+  favicon.ico \
   robots.txt \
   sitemap.xml \
+  assets/img/fiberbro-logo-header-360.webp \
+  assets/img/fiberbro-logo-640.webp \
+  assets/img/fiberbro-logo-960.webp \
   _headers \
   _redirects \
   assets/css/styles.css \

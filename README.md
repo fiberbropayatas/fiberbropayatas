@@ -36,7 +36,7 @@ Both the build command and the output directory have to change. An empty build c
 
 Save, then retry the deployment from `main`. A new public top-level file or folder has to be added to the copy list in `scripts/publish-site.sh` or it will not be published. Files inside the copied folders (`assets/`, `admin/`, `login/`, and the other page folders) are included automatically, except `admin/SETUP.md`.
 
-CSS and JS are linked with a `?v=` query (`styles.css?v=20261111a`, `main.js?v=20261111a`) in `index.html`, `privacy.html`, `404.html`, and `login/index.html`. Customers sign in at `/login/`. Old `/pay/` links redirect there. Bump that `v=` value on every CSS or JS change so returning visitors pick up the new files. Images stay long-cached; `/assets/css/*` and `/assets/js/*` use a short `Cache-Control` in `_headers`.
+CSS and JS are linked with a `?v=` query (`styles.css?v=20261207b`, `main.js?v=20261207b`) in `index.html`, `privacy.html`, `404.html`, and `login/index.html`. Customers sign in at `/login/`. Old `/pay/` links redirect there. Bump that `v=` value on every CSS or JS change so returning visitors pick up the new files. Images stay long-cached; `/assets/css/*` and `/assets/js/*` use a short `Cache-Control` in `_headers`.
 
 ## Inquiry form
 
@@ -72,11 +72,11 @@ HTML uses `<picture>` with WebP + PNG fallback.
 
 ### 3. Coverage list
 
-Replace the TODO items in the Coverage section of `index.html` with confirmed sitios / streets.
+The public coverage line says FiberBro serves Payatas, Quezon City and asks unsure visitors to send a landmark. When streets and sitios are confirmed, add them in the Coverage section of `index.html`, where an HTML comment marks the list.
 
 ### 4. Privacy Notice
 
-`privacy.html` is a short RA 10173 draft. Have it reviewed before treating it as final. No NPC registration numbers are invented.
+`privacy.html` matches the inquiry form, including required and optional fields, the Google Apps Script submission, and the ID photo stored in Supabase. The public URL is `/privacy`. An HTML comment asks for a legal review. No NPC registration numbers are invented.
 
 ## Local preview
 
@@ -92,6 +92,7 @@ Open `http://localhost:8080`.
 ## Contact
 
 - Email: fiberbropayatas@gmail.com
+- Phone: (02) 8705 7018
 - Facebook: https://www.facebook.com/profile.php?id=61577582228001
 - Messenger: https://m.me/721922910999905
 - Area: Payatas, Quezon City only
