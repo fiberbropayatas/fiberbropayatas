@@ -1230,6 +1230,12 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-sheet th, .master-sheet td { padding: 0.22rem 0.4rem; white-space: nowrap; }
 .master-sheet thead th { position: sticky; top: 0; z-index: 2; }
 .master-sheet .master-group td { font-weight: 700; background: rgba(255, 255, 255, 0.06); padding-top: 0.55rem; }
+.master-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 1.35rem; height: 1.2rem; margin-left: 0.4rem; padding: 0 0.4rem;
+  border-radius: 999px; background: #ff0000; color: #fff; font-size: 0.72rem; font-weight: 800;
+  vertical-align: middle;
+}
 .master-row { cursor: pointer; }
 .master-row.is-alt td { background: rgba(255, 255, 255, 0.035); }
 .master-row.is-selected td { background: rgba(227, 27, 35, 0.18); }

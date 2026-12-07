@@ -140,6 +140,9 @@
   var masterDetailId = "";
   var masterHist = { id: "", bills: false, pays: false };
   var masterEscBound = false;
+  var masterBillIds = null;
+  var masterBillPeriod = "";
+  var masterBillGen = 0;
   var billingTab = "bills";
 
   function esc(value) {
@@ -827,6 +830,38 @@
 
   function renderMasterlist(mode) {
     var disconnectedOnly = mode === "disconnected";
+    if (!disconnectedOnly) {
+      var period = manilaPeriod();
+      if (!masterBillIds || masterBillPeriod !== period) {
+        var waitGen = viewGen;
+        var billGen = ++masterBillGen;
+        shell("<div class=\"cust-head\"><h1>Customers</h1></div><p class=\"muted\">Loading…</p>");
+        Promise.all([
+          allRows(function (from, to) {
+            return db.from("invoices").select("customer_id").eq("period", period).order("id").range(from, to);
+          }),
+          allRows(function (from, to) {
+            return db.from("billing_history").select("customer_id").eq("period", period).order("customer_id").range(from, to);
+          })
+        ]).then(function (parts) {
+          if (billGen !== masterBillGen || waitGen !== viewGen) return;
+          if (parts[0].error) return flash("This month's bills could not be loaded. " + errText(parts[0].error));
+          var ids = {};
+          (parts[0].data || []).forEach(function (row) {
+            if (row.customer_id) ids[row.customer_id] = true;
+          });
+          if (!parts[1].error) {
+            (parts[1].data || []).forEach(function (row) {
+              if (row.customer_id) ids[row.customer_id] = true;
+            });
+          }
+          masterBillPeriod = period;
+          masterBillIds = ids;
+          renderMasterlist(mode);
+        });
+        return;
+      }
+    }
     var qKey = disconnectedOnly ? "discQ" : "masterQ";
     var agentKey = disconnectedOnly ? "discAgent" : "masterAgent";
     var shownKey = disconnectedOnly ? "discShown" : "masterShown";
@@ -896,6 +931,17 @@
       if (ai !== bi) return String(ai).localeCompare(String(bi));
       return masterName(a).localeCompare(masterName(b), undefined, { sensitivity: "base" });
     }
+    function compareCustomer(a, b) {
+      var ad = masterDue(a);
+      var bd = masterDue(b);
+      if (ad == null && bd != null) return 1;
+      if (bd == null && ad != null) return -1;
+      if (ad != null && bd != null && ad !== bd) return ad - bd;
+      return masterName(a).localeCompare(masterName(b), undefined, { sensitivity: "base" });
+    }
+    function hasMonthBill(row) {
+      return !!(masterBillIds && masterBillIds[row.id]);
+    }
     var searched = [];
     var agentCounts = {};
     state.customers.forEach(function (row) {
@@ -915,19 +961,29 @@
       if (!ui[agentKey]) return true;
       return masterAgent(row).toLowerCase() === String(ui[agentKey]).toLowerCase();
     });
-    var groupOrder = disconnectedOnly ? ["Disconnected"] : ["New", "Active"];
-    var groups = { New: [], Active: [], Disconnected: [] };
+    var groupOrder = disconnectedOnly ? ["Disconnected"] : ["New", "Existing"];
+    var groups = { New: [], Existing: [], Disconnected: [] };
     matched.forEach(function (row) {
-      groups[masterBucket(row)].push(row);
+      if (disconnectedOnly) groups.Disconnected.push(row);
+      else if (hasMonthBill(row)) groups.Existing.push(row);
+      else groups.New.push(row);
     });
-    groupOrder.forEach(function (status) { groups[status].sort(compareMaster); });
+    groupOrder.forEach(function (status) {
+      groups[status].sort(disconnectedOnly ? compareMaster : compareCustomer);
+    });
     var body = "";
     var seen = 0;
     groupOrder.forEach(function (status) {
-      if (seen >= ui[shownKey]) return;
       var list = groups[status];
-      if (!list.length) return;
-      body += "<tr class=\"master-group\"><td colspan=\"11\">" + status + " " + list.length + "</td></tr>";
+      var countMark = disconnectedOnly
+        ? " " + list.length
+        : " <span class=\"master-count\">" + list.length + "</span>";
+      if (!list.length) {
+        if (!disconnectedOnly) body += "<tr class=\"master-group\"><td colspan=\"11\">" + status + countMark + "</td></tr>";
+        return;
+      }
+      if (seen >= ui[shownKey]) return;
+      body += "<tr class=\"master-group\"><td colspan=\"11\">" + status + countMark + "</td></tr>";
       list.forEach(function (row) {
         if (seen >= ui[shownKey]) return;
         seen += 1;
@@ -947,7 +1003,7 @@
           "<td>" + esc(pesoBalance(row.total_balance)) + "</td>" +
           "<td>" + esc(row.pppoe || "") + "</td>" +
           "<td>" + (row.for_disconnection ? "Yes" : "") + "</td>" +
-          "<td>" + statusBadge(masterBucket(row)) + "</td></tr>";
+          "<td>" + (disconnectedOnly ? statusBadge(masterBucket(row)) : (hasMonthBill(row) ? "<span class=\"master-badge is-active\">EXISTING</span>" : "<span class=\"master-badge is-new\">NEW</span>")) + "</td></tr>";
       });
     });
     var agentButtons = "<button type=\"button\" class=\"master-agent" + (ui[agentKey] ? "" : " is-on") + "\" data-agent=\"\">All <span class=\"nav-inbox-count\">" + searched.length + "</span></button>" +
@@ -968,7 +1024,7 @@
     }
     shell(
       "<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Customers") + "</h1></div>" +
-      "<p class=\"muted\">" + (disconnectedOnly ? "Disconnected accounts on the masterlist." : "New and active accounts on the masterlist.") + "</p>" +
+      "<p class=\"muted\">" + (disconnectedOnly ? "Disconnected accounts on the masterlist." : "New and existing accounts on the masterlist.") + "</p>" +
       "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui[qKey]) + "\"></div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Agent\">" + agentButtons + "</nav>" +
       "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
@@ -1113,6 +1169,7 @@
       }).then(function (result) {
         if (result.error) return flash(errText(result.error));
         flash("Bill added.", true);
+        if (masterBillIds && row.id) masterBillIds[row.id] = true;
         masterHist.bills = true;
         loadMasterHistories(row);
       });
@@ -1125,24 +1182,30 @@
     Promise.all([
       db.from("customers").select("address,area,landmark,mobile,contact_number,email,email_address,messenger,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder").eq("id", row.id).single(),
       db.from("invoices").select("id,period,bill_number,amount,previous_balance,due_date,status,created_at").eq("customer_id", row.id).order("period", { ascending: false }),
+      db.from("billing_history").select("period,bill_number,amount,previous_balance,due_date,sheet_status").eq("customer_id", row.id).order("period", { ascending: false }),
       db.from("payments").select("id,amount,method,reference_no,status,submitted_at,confirmed_at,source").eq("customer_id", row.id).eq("status", "confirmed").order("confirmed_at", { ascending: false }),
       db.from("virtual_logbook").select("id,collection_date,amount,mode,gcash_ref,source,payment_id,created_at").eq("customer_id", row.id).order("created_at", { ascending: false })
     ]).then(function (parts) {
       if (row.id !== masterDetailId || !document.getElementById("master-detail-body")) return;
       var extra = parts[0].error ? {} : (parts[0].data || {});
       var invoices = parts[1].error ? [] : (parts[1].data || []);
-      var payments = parts[2].error ? [] : (parts[2].data || []);
-      var book = parts[3].error ? [] : (parts[3].data || []);
+      var history = parts[2].error ? [] : (parts[2].data || []);
+      var payments = parts[3].error ? [] : (parts[3].data || []);
+      var book = parts[4].error ? [] : (parts[4].data || []);
       var note = extra.reminder || row.reminder || "";
       var payNote = "";
-      if (parts[2].error) payNote += "<p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[2].error)) + "</p>";
-      if (parts[3].error) payNote += "<p class=\"muted\">Logbook could not be loaded. " + esc(errText(parts[3].error)) + "</p>";
-      var payTable = (!parts[2].error || !parts[3].error)
-        ? masterPayTable(parts[2].error ? [] : payments, parts[3].error ? [] : book)
+      if (parts[3].error) payNote += "<p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[3].error)) + "</p>";
+      if (parts[4].error) payNote += "<p class=\"muted\">Logbook could not be loaded. " + esc(errText(parts[4].error)) + "</p>";
+      var payTable = (!parts[3].error || !parts[4].error)
+        ? masterPayTable(parts[3].error ? [] : payments, parts[4].error ? [] : book)
         : "";
-      box.innerHTML = masterInfoHtml(row, extra) + masterNotesHtml(note) +
-        (parts[1].error ? "<p class=\"muted\">Bills could not be loaded. " + esc(errText(parts[1].error)) + "</p>" : masterBillTable(invoices)) +
-        payNote + payTable;
+      var historyNote = parts[2].error ? "<p class=\"muted\">Bill history unavailable</p>" : "";
+      var bills = parts[1].error && parts[2].error
+        ? ""
+        : masterBillTable(mergeMasterBills(invoices, history));
+      if (parts[1].error) bills = "<p class=\"muted\">Bills could not be loaded. " + esc(errText(parts[1].error)) + "</p>" + (parts[2].error ? "" : bills);
+      bills = historyNote + bills;
+      box.innerHTML = masterInfoHtml(row, extra) + masterNotesHtml(note) + bills + payNote + payTable;
       wireMasterNotes(row, note);
       wireMasterExpand();
     });
@@ -1194,8 +1257,30 @@
   }
 
   function billDot(status) {
-    var kind = status === "paid" ? "clear" : (status === "void" ? "off" : "due");
+    var kind = status === "paid" ? "clear" : (status === "void" || status === "unknown" ? "off" : "due");
     return "<span class=\"status-dot is-" + kind + "\"></span> " + esc(status || "");
+  }
+
+  function mergeMasterBills(invoices, history) {
+    var rows = (invoices || []).slice();
+    var seen = {};
+    rows.forEach(function (bill) {
+      if (bill.period) seen[bill.period] = true;
+    });
+    (history || []).forEach(function (bill) {
+      if (!bill.period || seen[bill.period]) return;
+      seen[bill.period] = true;
+      rows.push({
+        period: bill.period,
+        bill_number: bill.bill_number,
+        amount: bill.amount,
+        previous_balance: bill.previous_balance,
+        due_date: bill.due_date,
+        status: String(bill.sheet_status || "").toLowerCase()
+      });
+    });
+    rows.sort(function (a, b) { return String(b.period || "").localeCompare(String(a.period || "")); });
+    return rows;
   }
 
   function masterBillTable(invoices) {
