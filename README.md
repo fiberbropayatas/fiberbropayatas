@@ -2,7 +2,7 @@
 
 Static marketing site for **FiberBro Internet Communication Services Corp.** — fiber internet exclusive to **Payatas, Quezon City, Philippines**.
 
-Built for **Cloudflare Pages** (free): plain HTML, CSS, and vanilla JS. No build step.
+Built for **Cloudflare Pages** (free): plain HTML, CSS, and vanilla JS. A copy script publishes only the public site.
 
 ## Live URL (placeholder)
 
@@ -23,14 +23,18 @@ Built for **Cloudflare Pages** (free): plain HTML, CSS, and vanilla JS. No build
 
 ## Deploy to Cloudflare Pages
 
-1. Create a GitHub repo and push this folder (repo root = site root).
-2. In Cloudflare Dashboard → **Workers & Pages** → **Create** → **Pages** → Connect GitHub.
-3. Build settings:
-   - **Framework preset:** None
-   - **Build command:** *(leave empty)*
-   - **Build output directory:** `/` (or leave as `.` / empty — site files are at the repo root)
-4. Save and deploy. You’ll get a `*.pages.dev` URL.
-5. (Optional) Attach a custom domain under the Pages project → Custom domains.
+Pages must publish `dist/`, not the repository root. `scripts/publish-site.sh` copies the public site into `dist/` and leaves out `supabase/`, `README.md`, `admin/SETUP.md`, and this script. `/functions` stays at the repository root (Pages compiles it separately; it must not be copied into `dist/`).
+
+For the existing project: Workers & Pages → the Pages project → **Settings → Builds**:
+
+- **Root directory:** `/` (repository root). Do not set this to `dist`, or Pages will not find `/functions`.
+- **Framework preset:** None
+- **Build command:** `bash scripts/publish-site.sh`
+- **Build output directory:** `dist`
+
+Both the build command and the output directory have to change. An empty build command with output `/` uploads the whole repo, including the SQL and internal docs. Do not add a Wrangler config file to set the output directory: once a Wrangler file contains `pages_build_output_dir`, it becomes the source of truth and can replace the dashboard settings, including bindings.
+
+Save, then retry the deployment from `main`. A new public top-level file or folder has to be added to the copy list in `scripts/publish-site.sh` or it will not be published. Files inside the copied folders (`assets/`, `admin/`, `login/`, and the other page folders) are included automatically, except `admin/SETUP.md`.
 
 CSS and JS are linked with a `?v=` query (`styles.css?v=20261111a`, `main.js?v=20261111a`) in `index.html`, `privacy.html`, `404.html`, and `login/index.html`. Customers sign in at `/login/`. Old `/pay/` links redirect there. Bump that `v=` value on every CSS or JS change so returning visitors pick up the new files. Images stay long-cached; `/assets/css/*` and `/assets/js/*` use a short `Cache-Control` in `_headers`.
 
@@ -76,11 +80,11 @@ Replace the TODO items in the Coverage section of `index.html` with confirmed si
 
 ## Local preview
 
-Any static server from the site root, for example:
+Preview the files Pages publishes:
 
 ```bash
-cd /path/to/fiberbro-site
-python3 -m http.server 8080
+bash scripts/publish-site.sh
+python3 -m http.server 8080 --directory dist
 ```
 
 Open `http://localhost:8080`.
@@ -88,6 +92,6 @@ Open `http://localhost:8080`.
 ## Contact
 
 - Email: fiberbropayatas@gmail.com
-- Facebook: https://www.facebook.com/721922910999905
+- Facebook: https://www.facebook.com/profile.php?id=61577582228001
 - Messenger: https://m.me/721922910999905
 - Area: Payatas, Quezon City only
