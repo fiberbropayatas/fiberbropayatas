@@ -1235,6 +1235,10 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-name.is-clear { color: #1f9d55; }
 .master-name.is-due { color: #e31b23; }
 .master-name.is-off { color: #8a8f98; }
+.master-badge { display: inline-block; border-radius: 999px; padding: 0.1rem 0.45rem; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.04em; }
+.master-badge.is-new { background: #e6b000; color: #1a1400; }
+.master-badge.is-active { background: #1f9d55; color: #fff; }
+.master-badge.is-off { background: #5c6168; color: #ffb4a8; }
 @media (max-width: 800px) { .master-layout { grid-template-columns: 1fr; } .master-agents { max-height: 180px; } }
 @media (max-width: 959px) {
   .master-sheet table, .master-sheet thead, .master-sheet tbody, .master-sheet tr, .master-sheet th, .master-sheet td { display: revert; }

@@ -134,7 +134,7 @@
   var sessionEmail = "";
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", masterShown: 100 };
+  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", masterShown: 100, discQ: "", discAgent: "", discShown: 100 };
   var billingTab = "bills";
 
   function esc(value) {
@@ -430,7 +430,7 @@
   }
 
   var NAV_PERM = {
-    dashboard: "reports", exec: "reports", customers: "customers", customer: "customers", masterlist: "customers",
+    dashboard: "reports", exec: "reports", customers: "customers", customer: "customers", masterlist: "customers", disconnected: "customers",
     tickets: "installations", repairs: "tickets", billing: "billing", payments: "payments",
     finance: "billing", gcash: "payments", logbook: "payments", ops: "tickets",
     staff: "users", modems: "inventory", map: "network", investors: "investors",
@@ -449,6 +449,7 @@
     ]],
     ["Masterlist", [
       ["masterlist", "Customers", "customers"],
+      ["disconnected", "Disconnected", "customers"],
       ["billing", "Billing", "billing"],
       ["payments", "Payments", "payments"],
       ["gcash", "GCash refs", "payments"],
@@ -489,6 +490,7 @@
     dashboard: "Dashboard",
     customers: "Customers",
     masterlist: "Customers",
+    disconnected: "Disconnected",
     customer: "Customer",
     billing: "Billing",
     payments: "Payments",
@@ -812,7 +814,11 @@
     });
   }
 
-  function renderMasterlist() {
+  function renderMasterlist(mode) {
+    var disconnectedOnly = mode === "disconnected";
+    var qKey = disconnectedOnly ? "discQ" : "masterQ";
+    var agentKey = disconnectedOnly ? "discAgent" : "masterAgent";
+    var shownKey = disconnectedOnly ? "discShown" : "masterShown";
     function masterName(row) {
       return row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "";
     }
@@ -848,6 +854,11 @@
       if (bucket === "Disconnected") return "off";
       return masterBalance(row) > 0 ? "due" : "clear";
     }
+    function statusBadge(bucket) {
+      var kind = bucket === "New" ? "new" : (bucket === "Disconnected" ? "off" : "active");
+      var label = bucket === "New" ? "NEW" : (bucket === "Disconnected" ? "DISCONNECTED" : "ACTIVE");
+      return "<span class=\"master-badge is-" + kind + "\">" + label + "</span>";
+    }
     function masterAgent(row) {
       return String(row.referral_account || "").trim();
     }
@@ -878,9 +889,11 @@
     var agentCounts = {};
     state.customers.forEach(function (row) {
       if (row.stage !== "active") return;
-      if (ui.masterQ) {
+      var bucket = masterBucket(row);
+      if (disconnectedOnly ? bucket !== "Disconnected" : bucket === "Disconnected") return;
+      if (ui[qKey]) {
         var blob = [masterName(row), row.account_number, row.fb_account, row.area, row.pppoe, row.mobile].join(" ").toLowerCase();
-        if (blob.indexOf(ui.masterQ) === -1) return;
+        if (blob.indexOf(ui[qKey]) === -1) return;
       }
       searched.push(row);
       var agent = masterAgent(row);
@@ -888,28 +901,27 @@
     });
     var agents = Object.keys(agentCounts).sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: "base" }); });
     var matched = searched.filter(function (row) {
-      if (!ui.masterAgent) return true;
-      return masterAgent(row).toLowerCase() === ui.masterAgent.toLowerCase();
+      if (!ui[agentKey]) return true;
+      return masterAgent(row).toLowerCase() === String(ui[agentKey]).toLowerCase();
     });
+    var groupOrder = disconnectedOnly ? ["Disconnected"] : ["New", "Active"];
     var groups = { New: [], Active: [], Disconnected: [] };
     matched.forEach(function (row) {
       groups[masterBucket(row)].push(row);
     });
-    groups.New.sort(compareMaster);
-    groups.Active.sort(compareMaster);
-    groups.Disconnected.sort(compareMaster);
+    groupOrder.forEach(function (status) { groups[status].sort(compareMaster); });
     var check = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z\"/></svg>";
     var warn = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M8 1.5 15 14H1L8 1.5zm0 4.2-.7 4.1h1.4L8 5.7zM7.3 12h1.4v1.4H7.3z\"/></svg>";
     var cross = "<svg class=\"name-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M3.2 2.4 8 7.2l4.8-4.8 1.1 1.1L9.1 8.3l4.8 4.8-1.1 1.1L8 9.4l-4.8 4.8-1.1-1.1 4.8-4.8-4.8-4.8z\"/></svg>";
     var body = "";
     var seen = 0;
-    ["New", "Active", "Disconnected"].forEach(function (status) {
-      if (seen >= ui.masterShown) return;
+    groupOrder.forEach(function (status) {
+      if (seen >= ui[shownKey]) return;
       var list = groups[status];
       if (!list.length) return;
       body += "<tr class=\"master-group\"><td colspan=\"11\">" + status + " " + list.length + "</td></tr>";
       list.forEach(function (row) {
-        if (seen >= ui.masterShown) return;
+        if (seen >= ui[shownKey]) return;
         seen += 1;
         var due = masterDue(row);
         var title = masterName(row);
@@ -926,45 +938,45 @@
           "<td>" + esc(pesoBalance(row.total_balance)) + "</td>" +
           "<td>" + esc(row.pppoe || "") + "</td>" +
           "<td>" + (row.for_disconnection ? "Yes" : "") + "</td>" +
-          "<td>" + esc(masterBucket(row)) + "</td></tr>";
+          "<td>" + statusBadge(masterBucket(row)) + "</td></tr>";
       });
     });
-    var agentButtons = "<button type=\"button\" class=\"master-agent" + (ui.masterAgent ? "" : " is-on") + "\" data-agent=\"\">All <span class=\"nav-inbox-count\">" + searched.length + "</span></button>" +
+    var agentButtons = "<button type=\"button\" class=\"master-agent" + (ui[agentKey] ? "" : " is-on") + "\" data-agent=\"\">All <span class=\"nav-inbox-count\">" + searched.length + "</span></button>" +
       agents.map(function (agent) {
-        var on = ui.masterAgent.toLowerCase() === agent.toLowerCase() ? " is-on" : "";
+        var on = String(ui[agentKey]).toLowerCase() === agent.toLowerCase() ? " is-on" : "";
         return "<button type=\"button\" class=\"master-agent" + on + "\" data-agent=\"" + esc(agent) + "\">" + esc(agent) + " <span class=\"nav-inbox-count\">" + agentCounts[agent] + "</span></button>";
       }).join("");
     var more = matched.length > seen
       ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-more\">Show more</button><span class=\"muted\">" + seen + " of " + matched.length + "</span></div>"
       : "<p class=\"muted\">" + matched.length + " customers.</p>";
     shell(
-      "<div class=\"cust-head\"><h1>Customers</h1></div>" +
-      "<p class=\"muted\">Active accounts on the masterlist.</p>" +
-      "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.masterQ) + "\"></div>" +
+      "<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Customers") + "</h1></div>" +
+      "<p class=\"muted\">" + (disconnectedOnly ? "Disconnected accounts on the masterlist." : "New and active accounts on the masterlist.") + "</p>" +
+      "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui[qKey]) + "\"></div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Agent\">" + agentButtons + "</nav>" +
       "<div class=\"table-card master-sheet\"><table><thead><tr>" +
       "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr></thead><tbody>" +
-      (body || "<tr><td colspan=\"11\">No active customers in this view.</td></tr>") + "</tbody></table></div></div>" + more
+      (body || "<tr><td colspan=\"11\">No customers in this view.</td></tr>") + "</tbody></table></div></div>" + more
     );
     document.getElementById("master-q").addEventListener("input", function (event) {
-      ui.masterQ = event.target.value.trim().toLowerCase();
-      ui.masterShown = 100;
-      renderMasterlist();
+      ui[qKey] = event.target.value.trim().toLowerCase();
+      ui[shownKey] = 100;
+      renderMasterlist(mode);
       var box = document.getElementById("master-q");
       if (box) { box.focus(); box.selectionStart = box.selectionEnd = box.value.length; }
     });
     app.querySelectorAll("[data-agent]").forEach(function (button) {
       button.onclick = function () {
-        ui.masterAgent = button.getAttribute("data-agent") || "";
-        ui.masterShown = 100;
-        renderMasterlist();
+        ui[agentKey] = button.getAttribute("data-agent") || "";
+        ui[shownKey] = 100;
+        renderMasterlist(mode);
       };
     });
     var moreButton = document.getElementById("master-more");
     if (moreButton) moreButton.onclick = function () {
-      ui.masterShown += 100;
-      renderMasterlist();
+      ui[shownKey] += 100;
+      renderMasterlist(mode);
     };
   }
 
@@ -1864,7 +1876,7 @@
   }
 
   function routeNeedsRoster(name) {
-    return name === "customers" || name === "masterlist" || name === "billing" || name === "payments" || name === "repairs" || name === "ops";
+    return name === "customers" || name === "masterlist" || name === "disconnected" || name === "billing" || name === "payments" || name === "repairs" || name === "ops";
   }
 
   function routeNeedsCore(name) {
@@ -5862,7 +5874,8 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (current.name === "repairs") return renderRepairs();
     if (current.name === "ops") return renderOps();
     if (current.name === "inbox") return renderInbox();
-    if (current.name === "masterlist") return renderMasterlist();
+    if (current.name === "masterlist") return renderMasterlist("customers");
+    if (current.name === "disconnected") return renderMasterlist("disconnected");
     if (current.name === "staff") return renderStaff();
     if (current.name === "modems") return renderModems();
     if (current.name === "employees") return renderEmployees();
