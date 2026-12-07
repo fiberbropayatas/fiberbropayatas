@@ -113,6 +113,12 @@
     });
   }
 
+  function billDue(bill, invoices, payments) {
+    if (!window.FiberBroSoa) return Number(bill.amount) || 0;
+    var due = FiberBroSoa.dueFor(bill, payments, FiberBroSoa.newestOpenId(invoices));
+    return due > 0 ? due : 0;
+  }
+
   function render(data, settings) {
     var account = data.account || {};
     var invoices = data.invoices || [];
@@ -129,8 +135,8 @@
     } else {
       var list = bills.map(function (bill, index) {
         return "<button type=\"button\" class=\"bill-choice" + (index === 0 ? " is-selected" : "") + "\" data-id=\"" + esc(bill.id) + "\">" +
-          "<span><strong>" + esc(bill.period) + "</strong><br><span class=\"pay-note\">Due " + esc(bill.due_date || "—") + " · " + esc(bill.status) + "</span></span>" +
-          "<strong>" + esc(peso(bill.amount)) + "</strong></button>";
+          "<span><strong>" + esc(bill.period) + "</strong><br><span class=\"pay-note\">Due " + esc(bill.due_date || "—") + " · old balance " + esc(peso(bill.previous_balance || 0)) + "</span></span>" +
+          "<strong>" + esc(peso(billDue(bill, invoices, payments))) + "</strong></button>";
       }).join("");
       payForm = "<div class=\"bill-list\">" + list + "</div>" +
         "<div class=\"gcash-box\"><strong>GCash</strong>" + gcashBody +
@@ -138,15 +144,16 @@
         "</div>" +
         "<form id=\"pay-form\" class=\"form-grid\">" +
         "<div class=\"field\"><label for=\"pay-method\">Method</label><select id=\"pay-method\"><option value=\"gcash\">GCash</option><option value=\"bank\">Bank</option></select></div>" +
-        "<div class=\"field\"><label for=\"amount\">Amount</label><input id=\"amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required value=\"" + esc(bills[0].amount) + "\"></div>" +
+        "<div class=\"field\"><label for=\"amount\">Amount</label><input id=\"amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required value=\"" + esc(billDue(bills[0], invoices, payments)) + "\"></div>" +
         "<div class=\"field\"><label for=\"reference\">Reference number</label><input id=\"reference\" required placeholder=\"GCash or bank reference\"></div>" +
         "<div class=\"field\"><label for=\"payer\">Name of payer <span class=\"hint\">(optional)</span></label><input id=\"payer\"></div>" +
         "<div class=\"field\"><label for=\"proof\">Receipt screenshot <span class=\"hint\">(JPG/PNG/WebP, max 2 MB)</span></label><input id=\"proof\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></div>" +
         "<button class=\"btn btn-primary\" type=\"submit\">Send payment</button></form>";
-      current = { invoiceId: bills[0].id, bills: bills };
+      current = { invoiceId: bills[0].id, bills: bills, invoices: invoices, payments: payments };
     }
     var invoiceRows = invoices.map(function (bill) {
-      return "<li>" + esc(bill.period) + " · " + esc(peso(bill.amount)) + " · " + esc(bill.status) + "</li>";
+      return "<li>" + esc(bill.period) + " · monthly " + esc(peso(bill.amount)) + " · old balance " + esc(peso(bill.previous_balance || 0)) +
+        " · total due " + esc(peso(billDue(bill, invoices, payments))) + " · " + esc(bill.status) + "</li>";
     }).join("") || "<li>No bills yet.</li>";
     function payLabel(status) {
       if (status === "pending") return "Pending";
@@ -227,7 +234,7 @@
         button.classList.add("is-selected");
         current.invoiceId = button.getAttribute("data-id");
         var bill = current.bills.filter(function (item) { return item.id === current.invoiceId; })[0];
-        if (bill) document.getElementById("amount").value = bill.amount;
+        if (bill) document.getElementById("amount").value = billDue(bill, current.invoices || current.bills, current.payments || []);
       };
     });
     form.onsubmit = submitPayment;
@@ -235,9 +242,16 @@
 
   function ledger(invoices, payments) {
     var events = [];
+    var holder = null;
     (invoices || []).forEach(function (inv) {
       if (inv.status === "void") return;
-      events.push({ at: inv.created_at || inv.due_date || inv.period || "", kind: "Bill", label: inv.period || "", charge: Number(inv.amount) || 0, credit: 0 });
+      if (!holder || String(inv.period || "") > String(holder.period || "")) holder = inv;
+    });
+    (invoices || []).forEach(function (inv) {
+      if (inv.status === "void") return;
+      var charge = Number(inv.amount) || 0;
+      if (holder && holder.id === inv.id) charge += Number(inv.previous_balance) || 0;
+      events.push({ at: inv.created_at || inv.due_date || inv.period || "", kind: "Bill", label: inv.period || "", charge: charge, credit: 0 });
     });
     (payments || []).forEach(function (pay) {
       events.push({
@@ -382,48 +396,19 @@
 
   function downloadPortalSoa(invoiceId, data, kind) {
     var account = data.account || {};
-    var bill = (data.invoices || []).filter(function (row) { return row.id === invoiceId; })[0] || {};
+    var invoices = data.invoices || [];
+    var bill = invoices.filter(function (row) { return row.id === invoiceId; })[0];
     var docKind = kind === "receipt" ? "receipt" : "soa";
+    if (!bill || !window.FiberBroSoa) return showStatus("error", "Could not open the SOA.");
     getClient().then(function (client) {
       if (!client) throw new Error("Cannot connect right now.");
-      return Promise.all([
-        client.rpc("portal_receipt_doc", { token: token, p_invoice: invoiceId, p_kind: docKind }),
-        loadPortalScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js")
-      ]);
-    }).then(function (parts) {
-      var meta = parts[0].data || {};
-      if (parts[0].error) throw new Error(englishError(parts[0].error, "Could not open the account number."));
-      var JsPDF = window.jspdf && window.jspdf.jsPDF;
-      if (!JsPDF) throw new Error("Could not open the PDF.");
-      var doc = new JsPDF();
-      doc.setTextColor(255, 0, 0);
-      doc.setFontSize(16);
-      doc.text("FiberBro", 14, 18);
-      doc.setTextColor(30);
-      doc.setFontSize(11);
-      var title = docKind === "receipt" ? "Official receipt" : "Statement of Account";
-      var lines = [
-        "Internet Communication Services Corp.",
-        "Payatas, Quezon City",
-        title,
-        "No. " + (meta.receipt_no || ""),
-        String(account.name || ""),
-        "Account " + (account.account_number || ""),
-        "Plan: " + (account.plan || ""),
-        "Bill " + (bill.bill_number || ""),
-        "Period " + (bill.period_label || bill.period || ""),
-        "Previous balance " + peso(bill.previous_balance || 0),
-        "This month " + peso(bill.amount),
-        "Due " + (bill.due_date || ""),
-        "GCash " + (meta.gcash_number || "ask the office") + (meta.gcash_name ? " · " + meta.gcash_name : ""),
-        "Put this number in the GCash message.",
-        meta.voided ? "VOID" : ""
-      ];
-      lines.forEach(function (line, index) {
-        if (!line) return;
-        doc.text(String(line), 14, 26 + index * 7);
-      });
-      doc.save("FiberBro-" + (meta.receipt_no || docKind) + ".pdf");
+      return client.rpc("portal_receipt_doc", { token: token, p_invoice: invoiceId, p_kind: docKind });
+    }).then(function (result) {
+      if (result.error) throw new Error(englishError(result.error, "Could not open the SOA."));
+      var model = FiberBroSoa.build(account, bill, invoices, data.payments || []);
+      model.kind = docKind;
+      model.origin = location.origin;
+      if (!FiberBroSoa.open(model)) showStatus("error", "Allow pop-ups to open the bill, then use Print to save the PDF.");
     }).catch(function (err) { showStatus("error", englishError(err, "Could not open the SOA.")); });
   }
 
