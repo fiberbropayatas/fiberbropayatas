@@ -533,6 +533,10 @@
   };
   var navPainted = "";
   var lastShellRoute = "";
+  var inboxCount = 0;
+  var inboxPoll = null;
+  var inboxVis = null;
+  var inboxChannel = null;
 
   function iconSvg(name, className) {
     return "<svg class=\"" + className + "\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">" + (ICON_SHAPES[name] || "") + "</svg>";
@@ -628,7 +632,7 @@
     if (!sideNav) return;
     var current = route().name;
     var active = current === "customer" ? "customers" : current;
-    var sig = active + "|" + (allowlisted ? "1" : "0") + "|" + (viewPerms ? viewPerms.join(",") : "*");
+    var sig = active + "|" + (allowlisted ? "1" : "0") + "|" + (viewPerms ? viewPerms.join(",") : "*") + "|" + inboxCount;
     if (navPainted === sig && sideNav.childElementCount) return;
     navPainted = sig;
     sideNav.innerHTML = NAV_GROUPS.map(function (group) {
@@ -639,8 +643,9 @@
         return !mod || viewPerms.indexOf(mod) !== -1;
       }).map(function (item) {
         var on = item[0] === active;
+        var badge = item[0] === "inbox" && inboxCount > 0 ? "<span class=\"nav-inbox-count\">" + inboxCount + "</span>" : "";
         return "<a href=\"#" + item[0] + "\"" + (on ? " class=\"active\" aria-current=\"page\"" : "") + ">" +
-          iconSvg(item[2], "nav-icon") + "<span>" + item[1] + "</span></a>";
+          iconSvg(item[2], "nav-icon") + "<span>" + item[1] + "</span>" + badge + "</a>";
       }).join("");
       if (!links) return "";
       return (group[0] ? "<p class=\"nav-label\">" + group[0] + "</p>" : "") + links;
@@ -5472,7 +5477,12 @@ var names = { left: "left", right: "right", nod: "nod" };
         var waitHtml = wait ? "<div" + (late ? " style=\"color:#ffd6d6;font-weight:700\"" : "") + ">" + esc(wait) + "</div>" : "";
         return "<tr" + (late ? " class=\"tone-row tone-absent\"" : "") + "><td>" + esc(row.name || "Facebook user") + "</td><td>" + esc(row.preview || "—") + "</td><td>" + esc(row.time || "") + waitHtml + "</td><td>" + reply + "</td><td>" + done + "</td></tr>";
       }).join("");
-      shell("<section class=\"panel\"><h1>Unreplied Messenger</h1>" +
+      inboxCount = rows.length;
+      var countLine = rows.length + " unreplied conversations right now" + (loadingMore ? " so far" : "");
+      var updatedLine = updatedAt ? "<p class=\"muted inbox-updated\">Updated " + esc(manilaClock(updatedAt)) + "</p>" : "";
+      shell("<section class=\"panel\"><h1>Unreplied Messenger <span class=\"inbox-count\">" + rows.length + "</span></h1>" +
+        "<p class=\"inbox-count-line\">" + esc(countLine) + "</p>" +
+        updatedLine +
         "<p class=\"muted\">Newest message is from the customer. Automatic transfer notices are hidden. Refresh to check again. Reply opens the inbox and copies the name. This page does not send replies.</p>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"inbox-refresh\">Refresh</button></div>" +
         (handledNote ? "<p class=\"muted\">" + esc(handledNote) + "</p>" : "") +
@@ -5500,6 +5510,7 @@ var names = { left: "left", right: "right", nod: "nod" };
           }, { onConflict: "thread_key" }).then(function (saved) {
             if (saved.error) return draw(errText(saved.error));
             handled[key] = { thread_key: key, last_message_at: at };
+            updatedAt = new Date();
             draw("");
           });
         };
@@ -5535,7 +5546,115 @@ var names = { left: "left", right: "right", nod: "nod" };
     var inboxTicket = 0;
     var loadingMore = false;
     var sawPage = false;
+    var fetching = false;
+    var updatedAt = null;
+    function manilaClock(date) {
+      return new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Manila",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+      }).format(date);
+    }
+    function noteHandled(saved) {
+      if (saved.error) {
+        handledNote = "Could not read which conversations were already handled. Showing the full list.";
+        return;
+      }
+      handled = {};
+      handledNote = "";
+      (saved.data || []).forEach(function (row) { handled[row.thread_key] = row; });
+    }
+    function fetchPages(token) {
+      var collected = [];
+      function pull(cursor, left) {
+        var path = "/api/messenger/unreplied" + (cursor ? "?page_cursor=" + encodeURIComponent(cursor) : "");
+        return fetch(path, { headers: { Authorization: "Bearer " + token } }).then(function (response) {
+          return response.json().catch(function () { return {}; }).then(function (payload) {
+            if (!response.ok) throw new Error((payload && payload.error) || "Could not load conversations.");
+            collected = collected.concat((payload && payload.threads) || []);
+            var next = payload && payload.next_cursor;
+            if (next && left > 1) return pull(next, left - 1);
+            return collected;
+          });
+        });
+      }
+      return pull("", 3);
+    }
+    function reloadSilent() {
+      if (fetching || gen !== viewGen || route().name !== "inbox") return;
+      if (document.visibilityState !== "visible") return;
+      fetching = true;
+      var ticket = ++inboxTicket;
+      db.auth.getSession().then(function (result) {
+        var token = result && result.data && result.data.session && result.data.session.access_token;
+        if (!token || ticket !== inboxTicket || gen !== viewGen) return;
+        return Promise.all([
+          fetchPages(token),
+          db.from("messenger_handled").select("thread_key,last_message_at")
+        ]).then(function (parts) {
+          if (ticket !== inboxTicket || gen !== viewGen) return;
+          threads = parts[0] || [];
+          sawPage = true;
+          loadingMore = false;
+          noteHandled(parts[1]);
+          updatedAt = new Date();
+          draw("");
+        });
+      }).catch(function () {
+        if (ticket !== inboxTicket || gen !== viewGen) return;
+      }).then(function () {
+        if (ticket === inboxTicket) fetching = false;
+      });
+    }
+    function applyHandledChange(payload) {
+      if (gen !== viewGen || !sawPage) return;
+      var eventName = payload && (payload.eventType || payload.event) || "";
+      var row = eventName === "DELETE" ? (payload.old || {}) : (payload.new || {});
+      var key = row.thread_key;
+      if (!key) {
+        reloadSilent();
+        return;
+      }
+      if (eventName === "DELETE") delete handled[key];
+      else handled[key] = { thread_key: key, last_message_at: row.last_message_at };
+      updatedAt = new Date();
+      draw("");
+    }
+    function watchInbox() {
+      if (inboxPoll) clearInterval(inboxPoll);
+      if (inboxVis) document.removeEventListener("visibilitychange", inboxVis);
+      if (inboxChannel) db.removeChannel(inboxChannel);
+      var poll = setInterval(function () {
+        if (gen !== viewGen || route().name !== "inbox") {
+          clearInterval(poll);
+          if (inboxPoll === poll) inboxPoll = null;
+          return;
+        }
+        if (document.visibilityState !== "visible") return;
+        reloadSilent();
+      }, 60000);
+      inboxPoll = poll;
+      function onVisible() {
+        if (gen !== viewGen || route().name !== "inbox") {
+          document.removeEventListener("visibilitychange", onVisible);
+          if (inboxVis === onVisible) inboxVis = null;
+          return;
+        }
+        if (document.visibilityState === "visible") reloadSilent();
+      }
+      inboxVis = onVisible;
+      document.addEventListener("visibilitychange", onVisible);
+      inboxChannel = db.channel("inbox-handled-" + gen).on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "messenger_handled" },
+        applyHandledChange
+      ).subscribe();
+    }
     function load() {
+      if (fetching) return;
+      fetching = true;
       var ticket = ++inboxTicket;
       threads = [];
       handled = {};
@@ -5548,13 +5667,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         if (!token) return draw("Sign in required.");
         db.from("messenger_handled").select("thread_key,last_message_at").then(function (saved) {
           if (ticket !== inboxTicket || gen !== viewGen) return;
-          handled = {};
-          if (saved.error) {
-            handledNote = "Could not read which conversations were already handled. Showing the full list.";
-          } else {
-            handledNote = "";
-            (saved.data || []).forEach(function (row) { handled[row.thread_key] = row; });
-          }
+          noteHandled(saved);
           if (sawPage) draw("");
         });
         function pull(cursor, left) {
@@ -5574,6 +5687,7 @@ var names = { left: "left", right: "right", nod: "nod" };
             sawPage = true;
             var next = loaded.payload && loaded.payload.next_cursor;
             loadingMore = !!(next && left > 1);
+            if (!loadingMore) updatedAt = new Date();
             draw("");
             if (!loadingMore) return;
             return pull(next, left - 1);
@@ -5585,13 +5699,23 @@ var names = { left: "left", right: "right", nod: "nod" };
         if (ticket !== inboxTicket) return;
         loadingMore = false;
         draw(errText(error));
+      }).then(function () {
+        if (ticket === inboxTicket) fetching = false;
       });
     }
+    watchInbox();
     load();
+  }
+
+  function stopInboxLive() {
+    if (inboxPoll) { clearInterval(inboxPoll); inboxPoll = null; }
+    if (inboxVis) { document.removeEventListener("visibilitychange", inboxVis); inboxVis = null; }
+    if (inboxChannel) { db.removeChannel(inboxChannel); inboxChannel = null; }
   }
 
   function render() {
     viewGen += 1;
+    stopInboxLive();
     if (dispatchTimer) { clearInterval(dispatchTimer); dispatchTimer = null; }
     var current = route();
     var needed = NAV_PERM[current.name];
