@@ -64,6 +64,25 @@ var earlierPageImage = {
 };
 check("page image before the screenshot does not clear it", openScreenshot([earlierPageImage, shot], pageId) && openScreenshot([earlierPageImage, shot], pageId).messageId, "m-shot");
 
+var like = {
+  id: "m-like",
+  created_time: "2026-12-07T01:10:00+0000",
+  from: { id: customerId },
+  sticker: "369239263222822",
+  attachments: { data: [{ type: "sticker", id: "369239263222822", mime_type: "image/png", image_data: { url: "https://scontent.xx.fbcdn.net/sticker/369239263222822.png" } }] }
+};
+check("Like sticker only is not listed", openScreenshot([like], pageId), null);
+check("sticker after a real screenshot stays listed", openScreenshot([shot, like], pageId) && openScreenshot([shot, like], pageId).messageId, "m-shot");
+
+var gif = {
+  id: "m-gif",
+  created_time: "2026-12-07T01:20:00+0000",
+  from: { id: customerId },
+  message: "",
+  attachments: { data: [{ type: "sticker", mime_type: "image/gif", name: "wow.gif", image_data: { url: "https://scontent.xx.fbcdn.net/sticker/wow.gif" } }] }
+};
+check("GIF sticker is not listed", openScreenshot([gif], pageId), null);
+
 if (failed) {
   console.error(failed + " failed");
   process.exit(1);

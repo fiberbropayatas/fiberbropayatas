@@ -20,23 +20,46 @@ function attachmentList(message) {
   return list.filter(Boolean);
 }
 
-function isImageAttachment(att) {
+var LIKE_STICKER_ID = "369239263222822";
+
+function stickerId(value) {
+  if (value == null || value === "") return "";
+  if (typeof value === "object") return String(value.id || value.sticker_id || "");
+  return String(value);
+}
+
+function isStickerAttachment(att) {
+  var type = String(att.type || "").toLowerCase();
+  var mime = String(att.mime_type || "").toLowerCase();
+  var name = String(att.name || "").toLowerCase();
+  var id = stickerId(att.id || att.sticker_id);
+  var url = String(attachmentUrl(att) || "").toLowerCase();
+  if (type === "sticker" || att.sticker) return true;
+  if (id === LIKE_STICKER_ID || url.indexOf(LIKE_STICKER_ID) !== -1) return true;
+  if (url.indexOf("sticker") !== -1) return true;
+  if (mime === "image/gif" || name.slice(-4) === ".gif") return true;
+  return false;
+}
+
+function isRealPhoto(att) {
+  if (!att || isStickerAttachment(att)) return false;
   var mime = String(att.mime_type || "").toLowerCase();
   var type = String(att.type || "").toLowerCase();
-  var image = att.image_data || {};
+  if (mime === "image/gif") return false;
   if (mime.indexOf("image/") === 0) return true;
   if (type === "image") return true;
+  var image = att.image_data || {};
   return !!(image.url || image.preview_url);
 }
 
 function isReceiptAttachment(att) {
+  if (isStickerAttachment(att)) return false;
   var mime = String(att.mime_type || "").toLowerCase();
   var type = String(att.type || "").toLowerCase();
   var name = String(att.name || "").toLowerCase();
-  if (mime.indexOf("image/") === 0 || mime === "application/pdf" || mime.indexOf("pdf") !== -1) return true;
-  if (type === "image" || type === "file" && name.indexOf(".pdf") !== -1) return true;
-  if (name.indexOf(".pdf") !== -1) return true;
-  return isImageAttachment(att);
+  if (mime === "application/pdf" || mime.indexOf("pdf") !== -1 || name.indexOf(".pdf") !== -1) return true;
+  if (type === "file" && name.indexOf(".pdf") !== -1) return true;
+  return isRealPhoto(att);
 }
 
 function attachmentUrl(att) {
@@ -67,7 +90,7 @@ function openScreenshot(messages, pageId) {
     }
     var image = null;
     attachmentList(row).some(function (att) {
-      if (!isImageAttachment(att)) return false;
+      if (!isRealPhoto(att)) return false;
       image = att;
       return true;
     });
@@ -89,4 +112,4 @@ function stillUnprocessed(shot, done, logbookAt) {
   return true;
 }
 
-export { openScreenshot, stillUnprocessed, isImageAttachment, isReceiptMessage };
+export { openScreenshot, stillUnprocessed, isRealPhoto, isReceiptMessage };

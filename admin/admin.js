@@ -6755,6 +6755,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     var threads = [];
     var done = {};
     var doneNote = "";
+    var pageNote = "";
     var loadingMore = false;
     var fetching = false;
     var ticket = 0;
@@ -6842,6 +6843,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         "<p class=\"muted\">A customer payment screenshot with no receipt after it. Philippine Time. Reply opens the inbox and copies the name. This page does not send Messenger replies.</p>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"unpaid-refresh\">Refresh</button></div>" +
         (doneNote ? "<p class=\"muted\">" + esc(doneNote) + "</p>" : "") +
+        (pageNote ? "<p class=\"muted\">" + esc(pageNote) + "</p>" : "") +
         (loadingMore ? "<p class=\"muted\">Loading more conversations…</p>" : "") +
         (message ? "<p>" + esc(message) + "</p>" : "") +
         "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Screenshot</th><th>Last message</th><th>Time</th><th></th><th></th></tr></thead><tbody>" +
@@ -6894,6 +6896,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         threads = [];
         done = {};
         doneNote = "";
+        pageNote = "";
         loadingMore = true;
         shell("<section class=\"panel\"><h1>Unprocessed Payments</h1><p class=\"muted\">Loading…</p></section>");
       }
@@ -6914,9 +6917,22 @@ var names = { left: "left", right: "right", nod: "nod" };
             });
           }).then(function (loaded) {
             if (currentTicket !== ticket || gen !== viewGen) return;
+            if (loaded.payload && loaded.payload.partial) {
+              loadingMore = false;
+              pageNote = "Some older conversations could not be loaded. Try Refresh.";
+              updatedAt = new Date();
+              draw("");
+              return;
+            }
             if (!loaded.ok) {
               loadingMore = false;
-              draw((loaded.payload && loaded.payload.error) || "Could not load unprocessed payments.");
+              if (threads.length) {
+                pageNote = "Some older conversations could not be loaded. Try Refresh.";
+                updatedAt = new Date();
+                draw("");
+                return;
+              }
+              draw("Could not load conversations. Try Refresh.");
               return;
             }
             var batch = (loaded.payload && loaded.payload.threads) || [];
