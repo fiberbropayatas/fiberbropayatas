@@ -1705,6 +1705,8 @@ create table if not exists public.gcash_refs (
   duplicate_flag boolean not null default false,
   payment_id uuid references public.payments (id) on delete set null,
   encoded_by text,
+  manual_done_at timestamptz,
+  manual_done_by text,
   created_at timestamptz not null default now()
 );
 
