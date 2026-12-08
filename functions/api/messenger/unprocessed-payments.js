@@ -3,7 +3,7 @@ import { openScreenshot, stillUnprocessed } from "./payment-rule.js";
 var SUPABASE_URL = "https://lrzfaxhaujrrxivvphls.supabase.co";
 var SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxyemZheGhhdWpycnhpdnZwaGxzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM5NDUwNjksImV4cCI6MjEwOTUyMTA2OX0.xU2bFJrz0PM_CY3z5N0otOCog4lwoP6Jg4Quwv3sXp0";
 var DEFAULT_PAGE_ID = "721922910999905";
-var GRAPH_FIELDS = "participants,link,messages.limit(20){id,created_time,from,message,tags,attachments{mime_type,name,file_url,image_data}}";
+var GRAPH_FIELDS = "participants,link,messages.limit(8){id,created_time,from,message,tags,sticker,attachments{mime_type,name,type,id,file_url,image_data}}";
 
 function json(body, status) {
   return new Response(JSON.stringify(body), {
@@ -220,17 +220,24 @@ async function requireAdmin(request) {
   return { ok: true, access: match[1] };
 }
 
+function sleep(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
 async function graphGet(url, token) {
-  var response = await fetch(url, { headers: { Authorization: "Bearer " + token } });
-  var body = await response.json().catch(function () { return {}; });
-  if (!response.ok) {
+  var last = null;
+  var attempt;
+  for (attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await sleep(500);
+    var response = await fetch(url, { headers: { Authorization: "Bearer " + token } });
+    var body = await response.json().catch(function () { return {}; });
+    if (response.ok) return body;
     var message = body && body.error && body.error.message;
     var code = body && body.error && body.error.code;
-    var err = new Error(clean(message || "Facebook did not return conversations.", token));
-    err.graphCode = code;
-    throw err;
+    last = new Error(clean(message || "Facebook did not return conversations.", token));
+    last.graphCode = code;
   }
-  return body;
+  throw last;
 }
 
 async function supabaseGet(access, url) {
@@ -290,7 +297,7 @@ export async function onRequestGet(context) {
     if (!token) return json({ error: "Messenger is not configured." }, 503);
     var cursor = readPageCursor(context.request);
     if (cursor == null) return json({ error: "Page cursor is not valid." }, 400);
-    var graph = "https://graph.facebook.com/v23.0/" + pageId + "/conversations?platform=messenger&limit=50&fields=" + encodeURIComponent(GRAPH_FIELDS);
+    var graph = "https://graph.facebook.com/v23.0/" + pageId + "/conversations?platform=messenger&limit=20&fields=" + encodeURIComponent(GRAPH_FIELDS);
     if (cursor) graph += "&after=" + encodeURIComponent(cursor);
     var payload = await graphGet(graph, token);
     var rows = payload.data || [];
@@ -353,11 +360,12 @@ export async function onRequestGet(context) {
       done_ready: done.ready
     });
   } catch (error) {
+    if (cursor) return json({ threads: [], next_cursor: null, partial: true, done_ready: true });
     var code = error && error.graphCode;
     var text = clean(error && error.message, token);
     if (code === 10 || code === 200 || code === 230 || /permission/i.test(text)) {
       return json({ error: "Messenger attachments are not available with the current Page token." }, 502);
     }
-    return json({ error: text }, 502);
+    return json({ error: "Could not load conversations. Try Refresh." }, 502);
   }
 }
