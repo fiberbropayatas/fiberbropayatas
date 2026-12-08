@@ -3582,6 +3582,29 @@
     });
   }
 
+  var CHART_SRC = "/assets/vendor/chart.umd.js?v=20261208d";
+  var CHART_SRI = "sha384-zYPBGXwO4633CABX/5Spf6emCKUJCfoOkhOMYyxMsatqQZPnDblmmOewfjsIVWCM";
+
+  function ensureChart() {
+    if (window.Chart) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      var existing = document.querySelector("script[src^=\"/assets/vendor/chart.umd.js\"]");
+      if (existing) {
+        if (window.Chart || existing.getAttribute("data-loaded") === "1") return resolve();
+        existing.addEventListener("load", function () { resolve(); });
+        existing.addEventListener("error", function () { reject(new Error("Could not load Chart.js")); });
+        return;
+      }
+      var script = document.createElement("script");
+      script.src = CHART_SRC;
+      script.integrity = CHART_SRI;
+      script.crossOrigin = "anonymous";
+      script.onload = function () { script.setAttribute("data-loaded", "1"); resolve(); };
+      script.onerror = function () { reject(new Error("Could not load Chart.js")); };
+      document.head.appendChild(script);
+    });
+  }
+
   function dayStart(value) {
     var date = value ? new Date(value) : new Date();
     if (isNaN(date.getTime()) && value) date = new Date(String(value).slice(0, 10) + "T00:00:00");
@@ -4215,7 +4238,7 @@
       var investor = document.getElementById("ex-inv").value || null;
       Promise.all([
         db.rpc("exec_kpis", { p_start: start, p_end: end, p_area: area, p_investor: investor }),
-        loadScript("https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js")
+        ensureChart()
       ]).then(function (parts) {
         if (gen !== viewGen) return;
         var box = document.getElementById("exec-cards");
