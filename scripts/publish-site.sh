@@ -66,7 +66,14 @@ for path in \
   kiosk/index.html \
   kiosk/kiosk.js \
   kiosk/sw.js \
-  investor/index.html
+  investor/index.html \
+  assets/vendor/chart.umd.js \
+  assets/vendor/leaflet/leaflet.js \
+  assets/vendor/leaflet/leaflet.css \
+  assets/vendor/leaflet/images/marker-icon.png \
+  assets/vendor/leaflet.markercluster/leaflet.markercluster.js \
+  assets/vendor/leaflet.markercluster/MarkerCluster.css \
+  assets/vendor/leaflet.markercluster/MarkerCluster.Default.css
 do
   if [ ! -e "$out/$path" ]; then
     echo "publish-site: missing $path" >&2
