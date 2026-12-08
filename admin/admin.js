@@ -440,7 +440,7 @@
   var NAV_PERM = {
     dashboard: "reports", exec: "reports", customers: "customers", customer: "customers", masterlist: "customers", disconnected: "customers",
     tickets: "installations", repairs: "tickets", billing: "billing", payments: "payments",
-    finance: "billing", gcash: "payments", unprocessed: "payments", logbook: "payments", ops: "tickets",
+    finance: "billing", gcash: "payments", unprocessed: "payments", "for-disconnect": "customers", logbook: "payments", ops: "tickets",
     staff: "users", modems: "inventory", map: "network", investors: "investors",
     accounts: "investors", commission: "investors", technicians: "users",
     employees: "payroll_dtr", dtr: "payroll_dtr", adjustments: "payroll_dtr",
@@ -458,6 +458,7 @@
     ["Masterlist", [
       ["masterlist", "Customers", "customers"],
       ["disconnected", "Disconnected", "customers"],
+      ["for-disconnect", "For Disconnection", "customers"],
       ["billing", "Billing", "billing"],
       ["payments", "Payments", "payments"],
       ["gcash", "GCash refs", "payments"],
@@ -500,6 +501,7 @@
     customers: "Customers",
     masterlist: "Customers",
     disconnected: "Disconnected",
+    "for-disconnect": "For Disconnection",
     customer: "Customer",
     billing: "Billing",
     payments: "Payments",
@@ -550,6 +552,7 @@
   var inboxVis = null;
   var inboxChannel = null;
   var unpaidCount = 0;
+  var disconnectCount = 0;
   var unpaidPoll = null;
   var unpaidVis = null;
   var unpaidChannel = null;
@@ -652,7 +655,7 @@
     if (!sideNav) return;
     var current = route().name;
     var active = current === "customer" ? "customers" : current;
-    var sig = active + "|" + (allowlisted ? "1" : "0") + "|" + (viewPerms ? viewPerms.join(",") : "*") + "|" + inboxCount + "|" + unpaidCount;
+    var sig = active + "|" + (allowlisted ? "1" : "0") + "|" + (viewPerms ? viewPerms.join(",") : "*") + "|" + inboxCount + "|" + unpaidCount + "|" + disconnectCount;
     if (navPainted === sig && sideNav.childElementCount) return;
     navPainted = sig;
     sideNav.innerHTML = NAV_GROUPS.map(function (group) {
@@ -666,6 +669,7 @@
         var badge = "";
         if (item[0] === "inbox" && inboxCount > 0) badge = "<span class=\"nav-inbox-count\">" + inboxCount + "</span>";
         if (item[0] === "unprocessed" && unpaidCount > 0) badge = "<span class=\"nav-inbox-count\">" + unpaidCount + "</span>";
+        if (item[0] === "for-disconnect" && disconnectCount > 0) badge = "<span class=\"nav-inbox-count\">" + disconnectCount + "</span>";
         return "<a href=\"#" + item[0] + "\"" + (on ? " class=\"active\" aria-current=\"page\"" : "") + ">" +
           iconSvg(item[2], "nav-icon") + "<span>" + item[1] + "</span>" + badge + "</a>";
       }).join("");
@@ -6759,6 +6763,59 @@ var names = { left: "left", right: "right", nod: "nod" };
     load();
   }
 
+  function renderForDisconnect() {
+    var gen = viewGen;
+    shell("<section class=\"panel\"><h1>For Disconnection</h1><p class=\"muted\">Loading…</p></section>");
+    db.auth.getSession().then(function (result) {
+      var token = result && result.data && result.data.session && result.data.session.access_token;
+      if (!token) {
+        shell("<section class=\"panel\"><h1>For Disconnection</h1><p>Sign in required.</p></section>");
+        return;
+      }
+      return fetch("/api/admin/for-disconnection", { headers: { Authorization: "Bearer " + token } }).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (payload) {
+          return { ok: response.ok, payload: payload || {} };
+        });
+      }).then(function (loaded) {
+        if (gen !== viewGen) return;
+        if (!loaded.ok) {
+          shell("<section class=\"panel\"><h1>For Disconnection</h1><p>" + esc(loaded.payload.error || "Could not load For Disconnection. Try Refresh.") + "</p></section>");
+          return;
+        }
+        var rows = loaded.payload.rows || [];
+        disconnectCount = rows.length;
+        paintNav();
+        var body = rows.map(function (row) {
+          var promise = row.promise;
+          var promiseText = "No";
+          if (promise) {
+            promiseText = "Yes · " + (promise.snippet || "") + " · " + (promise.date || "") + (promise.estimated ? " · estimated" : "");
+          }
+          var pay = "None";
+          if (row.last_screenshot_at || row.last_receipt_at) {
+            pay = "Screenshot " + (row.last_screenshot_at || "none") + " · Receipt " + (row.last_receipt_at || "none");
+          }
+          return "<tr><td><a href=\"#customer/" + esc(row.id) + "\">" + esc(row.name || "Unnamed") + "</a></td>" +
+            "<td>" + esc(row.group || "") + (row.note ? "<div class=\"muted\">" + esc(row.note) + "</div>" : "") + "</td>" +
+            "<td>" + esc(row.due || "") + "</td><td>" + esc(row.days_past_due) + "</td><td>" + esc(promiseText) + "</td>" +
+            "<td>" + esc(row.last_customer_at || "No reply on record") + "</td><td>" + esc(pay) + "</td></tr>";
+        }).join("");
+        var note = loaded.payload.partial ? "<p class=\"muted\">Some older conversations could not be loaded. Try Refresh.</p>" : "";
+        shell("<section class=\"panel\"><h1>For Disconnection <span class=\"inbox-count\">" + rows.length + "</span></h1>" +
+          "<p class=\"muted\">Active customers 14 or more days past due, oldest due date first. Read only. This page does not disconnect anyone and does not send Messenger replies.</p>" +
+          note +
+          "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"disconnect-refresh\">Refresh</button></div>" +
+          "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Group</th><th>Due date</th><th>Days past due</th><th>Promise</th><th>Last customer message</th><th>Messenger payment</th></tr></thead><tbody>" +
+          (body || "<tr><td colspan=\"7\">No customers in these groups.</td></tr>") + "</tbody></table></div></section>");
+        var refresh = document.getElementById("disconnect-refresh");
+        if (refresh) refresh.onclick = function () { renderForDisconnect(); };
+      });
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      shell("<section class=\"panel\"><h1>For Disconnection</h1><p>" + esc(errText(error)) + "</p></section>");
+    });
+  }
+
   function renderUnpaid() {
     var gen = viewGen;
     var threads = [];
@@ -7279,6 +7336,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (current.name === "unprocessed") return renderUnpaid();
     if (current.name === "masterlist") return renderMasterlist("customers");
     if (current.name === "disconnected") return renderMasterlist("disconnected");
+    if (current.name === "for-disconnect") return renderForDisconnect();
     if (current.name === "staff") return renderStaff();
     if (current.name === "modems") return renderModems();
     if (current.name === "employees") return renderEmployees();
