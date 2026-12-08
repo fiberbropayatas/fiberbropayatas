@@ -2688,7 +2688,9 @@
       plus: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg>",
       doc: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7 3h7l5 5v13H7z\"/><path d=\"M14 3v5h5M9 13h6M9 17h6\"/></svg>",
       pay: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"12\" rx=\"2\"/><path d=\"M3 10h18M7 15h4\"/></svg>",
-      chart: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 19V5M4 19h16\"/><path d=\"M8 16v-4M12 16V8M16 16v-6\"/></svg>"
+      chart: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 19V5M4 19h16\"/><path d=\"M8 16v-4M12 16V8M16 16v-6\"/></svg>",
+      pin: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21s7-6 7-11a7 7 0 1 0-14 0c0 5 7 11 7 11z\"/><circle cx=\"12\" cy=\"10\" r=\"1.6\"/></svg>",
+      bolt: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M13 2 4 14h7l-1 8 9-12h-7z\"/></svg>"
     };
     return [
       "<div class=\"home\" id=\"home\" aria-busy=\"true\">",
@@ -2716,21 +2718,20 @@
       "</div>",
       "<div class=\"home-mid\">",
       "<section class=\"home-card\" aria-labelledby=\"net-title\">",
-      "<div class=\"card-head\"><h2 id=\"net-title\">Network Overview</h2>",
-      "<div class=\"seg\" role=\"group\" aria-label=\"Chart range\">",
-      "<span id=\"chart-range-label\" class=\"seg-label\">Last 30 days</span>",
-      "<button type=\"button\" data-range=\"7\" aria-pressed=\"false\">7 days</button>",
-      "<button type=\"button\" data-range=\"30\" class=\"is-on\" aria-pressed=\"true\">30 days</button>",
-      "<button type=\"button\" data-range=\"90\" aria-pressed=\"false\">90 days</button>",
-      "</div></div>",
+      titled("net-title", "Network Overview", icon.chart,
+        "<div class=\"seg\" role=\"group\" aria-label=\"Chart range\">" +
+        "<span id=\"chart-range-label\" class=\"seg-label\">Last 30 days</span>" +
+        "<button type=\"button\" data-range=\"7\" aria-pressed=\"false\">7 days</button>" +
+        "<button type=\"button\" data-range=\"30\" class=\"is-on\" aria-pressed=\"true\">30 days</button>" +
+        "<button type=\"button\" data-range=\"90\" aria-pressed=\"false\">90 days</button></div>"),
       "<p class=\"muted\">New signups and confirmed payments. Daily active connections are not stored.</p>",
       "<div class=\"chart-box\"><canvas id=\"net-chart\" role=\"img\" aria-label=\"New signups and confirmed payments\" aria-describedby=\"chart-summary\"></canvas></div>",
       "<p id=\"chart-summary\" class=\"sr-only\"></p><p id=\"chart-fallback\" class=\"muted\"></p></section>",
       "<section class=\"home-card\" aria-labelledby=\"cover-title\">",
-      "<div class=\"card-head\"><h2 id=\"cover-title\">Service Coverage</h2><a class=\"text-link\" href=\"#map\">View Map</a></div>",
+      titled("cover-title", "Service Coverage", icon.pin, "<a class=\"text-link\" href=\"#map\">View Map</a>"),
       "<div id=\"coverage-map\" class=\"coverage-map skeleton-block\" role=\"region\" aria-label=\"Map centered on Payatas, Quezon City\"></div>",
       "<p id=\"map-note\" class=\"muted\">Loading coverage…</p><div id=\"sitio-list\"></div></section>",
-      "<section class=\"home-card\" aria-labelledby=\"qa-title\"><h2 id=\"qa-title\">Quick Actions</h2><div class=\"qa-grid\">",
+      "<section class=\"home-card\" aria-labelledby=\"qa-title\">" + titled("qa-title", "Quick Actions", icon.bolt) + "<div class=\"qa-grid\">",
       qaButton("qa-add", "Add Client", icon.plus),
       qaButton("qa-soa", "Generate SOA", icon.doc),
       qaButton("qa-pay", "Record Payment", icon.pay),
@@ -2738,7 +2739,7 @@
       "</div></section></div>",
       "<div class=\"home-bot\">",
       "<section class=\"home-card\" aria-labelledby=\"recent-title\">",
-      "<div class=\"card-head\"><h2 id=\"recent-title\">Recent Clients</h2></div>",
+      titled("recent-title", "Recent Clients", icon.users),
       "<div class=\"recent-tools\"><input id=\"recent-q\" type=\"search\" placeholder=\"Search account, name, or plan\" aria-label=\"Search recent clients\">",
       "<div id=\"recent-chips\" class=\"chip-row\" role=\"tablist\" aria-label=\"Client status\"></div></div>",
       "<div class=\"home-table-wrap\"><table class=\"home-table\"><thead><tr>",
@@ -2751,12 +2752,11 @@
       "<tr class=\"sk-row\"><td colspan=\"6\"><span class=\"sk-block\">Loading clients</span></td></tr>",
       "</tbody></table></div><p id=\"recent-note\" class=\"muted\"></p></section>",
       "<section class=\"home-card\" aria-labelledby=\"bill-title\">",
-      "<div class=\"card-head\"><h2 id=\"bill-title\">Billing Summary</h2>",
-      "<div class=\"seg\" role=\"group\" aria-label=\"Billing month\">",
-      "<button type=\"button\" id=\"month-this\" class=\"is-on\" aria-pressed=\"true\">This Month</button>",
-      "<button type=\"button\" id=\"month-last\" aria-pressed=\"false\">Last Month</button>",
-      "<label class=\"month-custom\">Custom<input id=\"bill-custom\" type=\"month\" aria-label=\"Custom billing month\"></label>",
-      "</div></div>",
+      titled("bill-title", "Billing Summary", icon.card,
+        "<div class=\"seg\" role=\"group\" aria-label=\"Billing month\">" +
+        "<button type=\"button\" id=\"month-this\" class=\"is-on\" aria-pressed=\"true\">This Month</button>" +
+        "<button type=\"button\" id=\"month-last\" aria-pressed=\"false\">Last Month</button>" +
+        "<label class=\"month-custom\">Custom<input id=\"bill-custom\" type=\"month\" aria-label=\"Custom billing month\"></label></div>"),
       "<div class=\"bill-layout\"><div class=\"ring-wrap\" aria-hidden=\"true\">",
       "<svg class=\"ring\" viewBox=\"0 0 120 120\"><circle class=\"ring-track\" cx=\"60\" cy=\"60\" r=\"46\"></circle>",
       "<circle id=\"bill-ring\" class=\"ring-value\" cx=\"60\" cy=\"60\" r=\"46\"></circle></svg>",
@@ -2780,6 +2780,9 @@
       "<div id=\"soa-ready\"></div></section></div>"
     ].join("");
 
+    function titled(id, title, svg, extra) {
+      return "<div class=\"card-head\"><h2 id=\"" + id + "\"><span class=\"head-icon\">" + svg + "</span>" + title + "</h2>" + (extra || "") + "</div>";
+    }
     function kpiButton(id, label, hint, svg) {
       return "<button type=\"button\" class=\"kpi\" id=\"" + id + "\" disabled><span class=\"kpi-icon\">" + svg + "</span><span class=\"kpi-copy\"><span class=\"kpi-label\">" + label + "</span><span class=\"kpi-value\"><span class=\"sk-block\">000</span></span><span class=\"kpi-trend\"><span class=\"sk-block\">trend</span></span></span><span class=\"sr-only\">" + hint + "</span></button>";
     }
