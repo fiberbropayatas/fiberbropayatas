@@ -141,6 +141,10 @@ function unpaidBillStatus(status) {
   return value === "unpaid" || value === "pending";
 }
 
+function alreadyDisconnected(status) {
+  return String(status || "").trim().toLowerCase() === "disconnected";
+}
+
 function latestBillPeriod(today) {
   var year = Number(String(today).slice(0, 4));
   var month = Number(String(today).slice(5, 7)) - 1;
@@ -235,6 +239,7 @@ export {
   isPromiseText,
   classifyAccount,
   daysPast,
+  alreadyDisconnected,
   latestBillPeriod,
   latestBillDue,
   dueCutoff,

@@ -1,4 +1,4 @@
-import { parsePromise, classifyAccount, latestBillPeriod, latestBillDue, dueCutoff, sortDisconnectRows, createFetchBudget, NO_CONVERSATION_NOTE, FETCH_CAP } from "../functions/api/admin/promise-rule.js";
+import { parsePromise, classifyAccount, latestBillPeriod, latestBillDue, alreadyDisconnected, dueCutoff, sortDisconnectRows, createFetchBudget, NO_CONVERSATION_NOTE, FETCH_CAP } from "../functions/api/admin/promise-rule.js";
 
 var failed = 0;
 function check(name, actual, expected) {
@@ -35,6 +35,9 @@ check("only the latest period bill qualifies", latestBillDue([
 ], "2026-11", "2026-12-08"), "2026-11-10");
 check("pending latest bill counts", latestBillDue([{ period: "2026-11", status: "pending", due_date: "2026-11-01" }], "2026-11", "2026-12-08"), "2026-11-01");
 check("paid latest bill does not qualify", latestBillDue([{ period: "2026-11", sheet_status: "paid", due_date: "2026-11-01" }], "2026-11", "2026-12-08"), "");
+check("disconnected account is excluded", alreadyDisconnected("Disconnected"), true);
+check("disconnected account ignores case and spaces", alreadyDisconnected("  DISCONNECTED "), true);
+check("active account stays", alreadyDisconnected("Active"), false);
 var ordered = sortDisconnectRows([
   { due: "2026-11-20", note: "", group: "No reply in 14 days" },
   { due: "2026-10-01", note: NO_CONVERSATION_NOTE, group: "No reply in 14 days" },
