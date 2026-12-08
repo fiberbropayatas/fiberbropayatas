@@ -440,7 +440,7 @@
   var NAV_PERM = {
     dashboard: "reports", exec: "reports", customers: "customers", customer: "customers", masterlist: "customers", disconnected: "customers",
     tickets: "installations", repairs: "tickets", billing: "billing", payments: "payments",
-    finance: "billing", gcash: "payments", logbook: "payments", ops: "tickets",
+    finance: "billing", gcash: "payments", unprocessed: "payments", logbook: "payments", ops: "tickets",
     staff: "users", modems: "inventory", map: "network", investors: "investors",
     accounts: "investors", commission: "investors", technicians: "users",
     employees: "payroll_dtr", dtr: "payroll_dtr", adjustments: "payroll_dtr",
@@ -461,6 +461,7 @@
       ["billing", "Billing", "billing"],
       ["payments", "Payments", "payments"],
       ["gcash", "GCash refs", "payments"],
+      ["unprocessed", "Unprocessed Payments", "payments"],
       ["logbook", "Logbook", "tickets"],
       ["finance", "Finance", "billing"]
     ]],
@@ -504,6 +505,7 @@
     payments: "Payments",
     finance: "Finance",
     gcash: "GCash refs",
+    unprocessed: "Unprocessed Payments",
     logbook: "Logbook",
     map: "Map",
     repairs: "Repairs",
@@ -547,6 +549,10 @@
   var inboxPoll = null;
   var inboxVis = null;
   var inboxChannel = null;
+  var unpaidCount = 0;
+  var unpaidPoll = null;
+  var unpaidVis = null;
+  var unpaidChannel = null;
 
   function iconSvg(name, className) {
     return "<svg class=\"" + className + "\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">" + (ICON_SHAPES[name] || "") + "</svg>";
@@ -642,7 +648,7 @@
     if (!sideNav) return;
     var current = route().name;
     var active = current === "customer" ? "customers" : current;
-    var sig = active + "|" + (allowlisted ? "1" : "0") + "|" + (viewPerms ? viewPerms.join(",") : "*") + "|" + inboxCount;
+    var sig = active + "|" + (allowlisted ? "1" : "0") + "|" + (viewPerms ? viewPerms.join(",") : "*") + "|" + inboxCount + "|" + unpaidCount;
     if (navPainted === sig && sideNav.childElementCount) return;
     navPainted = sig;
     sideNav.innerHTML = NAV_GROUPS.map(function (group) {
@@ -653,7 +659,9 @@
         return !mod || viewPerms.indexOf(mod) !== -1;
       }).map(function (item) {
         var on = item[0] === active;
-        var badge = item[0] === "inbox" && inboxCount > 0 ? "<span class=\"nav-inbox-count\">" + inboxCount + "</span>" : "";
+        var badge = "";
+        if (item[0] === "inbox" && inboxCount > 0) badge = "<span class=\"nav-inbox-count\">" + inboxCount + "</span>";
+        if (item[0] === "unprocessed" && unpaidCount > 0) badge = "<span class=\"nav-inbox-count\">" + unpaidCount + "</span>";
         return "<a href=\"#" + item[0] + "\"" + (on ? " class=\"active\" aria-current=\"page\"" : "") + ">" +
           iconSvg(item[2], "nav-icon") + "<span>" + item[1] + "</span>" + badge + "</a>";
       }).join("");
@@ -4396,10 +4404,10 @@
     return pay || {};
   }
 
-  function gcashClient(row) {
+  function gcashClient(row, books) {
     var person = gcashPay(row).customers || {};
     if (person.name) return person.name;
-    var book = gcashUi.books[row.id];
+    var book = (books || gcashUi.books)[row.id];
     if (!book) return "";
     if (book.client_name) return book.client_name;
     return (book.customers && book.customers.name) || "";
@@ -4416,9 +4424,9 @@
     return row.encoded_by || gcashPay(row).confirmed_by || "";
   }
 
-  function gcashProcessed(row) {
+  function gcashProcessed(row, books) {
     var pay = gcashPay(row);
-    var book = gcashUi.books[row.id];
+    var book = (books || gcashUi.books)[row.id];
     var person = pay.customers || {};
     var linked = book && book.customers || {};
     if (row.payment_id || pay.id) return true;
@@ -6742,6 +6750,203 @@ var names = { left: "left", right: "right", nod: "nod" };
     load();
   }
 
+  function renderUnpaid() {
+    var gen = viewGen;
+    var rows = [];
+    var books = {};
+    var loadingMore = false;
+    var fetching = false;
+    var ticket = 0;
+    var updatedAt = null;
+    var doneReady = true;
+    var refColumns = "id, created_at, ref_number, amount, payment_id, manual_done_at, gcash_account_id, gcash_accounts(name), payments(id, customers(name, messenger))";
+    shell("<section class=\"panel\"><h1>Unprocessed Payments</h1><p class=\"muted\">Loading…</p></section>");
+    function manilaClock(date) {
+      return new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Manila",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+      }).format(date);
+    }
+    function messengerUrl(row) {
+      var pay = gcashPay(row);
+      var person = pay.customers || {};
+      var book = books[row.id];
+      var linked = book && book.customers || {};
+      var url = String(person.messenger || linked.messenger || "").trim();
+      return url.indexOf("http") === 0 ? url : "";
+    }
+    function keep(row) {
+      if (row.manual_done_at) return false;
+      return !gcashProcessed(row, books);
+    }
+    function draw(message) {
+      if (gen !== viewGen) return;
+      var shown = rows.filter(keep);
+      shown.sort(function (a, b) { return String(b.created_at || "").localeCompare(String(a.created_at || "")); });
+      unpaidCount = shown.length;
+      var body = shown.map(function (row) {
+        var acct = (row.gcash_accounts && row.gcash_accounts.name) || "";
+        var link = messengerUrl(row);
+        var open = link ? "<button type=\"button\" class=\"btn secondary\" data-open-messenger=\"" + esc(link) + "\">Messenger</button>" : "";
+        var done = doneReady ? "<button type=\"button\" class=\"btn secondary\" data-unpaid-done=\"" + row.id + "\">Done</button>" : "";
+        return "<tr><td>" + esc(gcashStamp(row.created_at)) + "</td><td>" + esc(acct) + "</td><td>" + esc(row.ref_number || "") + "</td><td>" + esc(money(row.amount)) + "</td><td>" + esc(gcashClient(row, books) || "") + "</td><td>" + open + "</td><td>" + done + "</td></tr>";
+      }).join("");
+      var countLine = shown.length + " unprocessed payments right now" + (loadingMore ? " so far" : "");
+      var updatedLine = updatedAt ? "<p class=\"muted inbox-updated\">Updated " + esc(manilaClock(updatedAt)) + "</p>" : "";
+      var doneNote = doneReady ? "" : "<p class=\"muted\">Done is unavailable until the manual-done migration is applied.</p>";
+      shell("<section class=\"panel\"><h1>Unprocessed Payments <span class=\"inbox-count\">" + shown.length + "</span></h1>" +
+        "<p class=\"inbox-count-line\">" + esc(countLine) + "</p>" +
+        updatedLine +
+        "<p class=\"muted\">All unprocessed payments, newest first. Philippine Time. A row stays here until it is linked to a payment, a logbook entry, or a client, or an admin marks it done. This page does not send Messenger replies.</p>" +
+        "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"unpaid-refresh\">Refresh</button></div>" +
+        doneNote +
+        (loadingMore ? "<p class=\"muted\">Loading more payments…</p>" : "") +
+        (message ? "<p>" + esc(message) + "</p>" : "") +
+        "<div class=\"table-wrap\"><table><thead><tr><th>Timestamp</th><th>Account</th><th>Ref number</th><th>Amount</th><th>Client name</th><th></th><th></th></tr></thead><tbody>" +
+        (body || "<tr><td colspan=\"7\">No unprocessed payments.</td></tr>") + "</tbody></table></div></section>");
+      document.getElementById("unpaid-refresh").onclick = function () { load(false); };
+      app.querySelectorAll("[data-open-messenger]").forEach(function (button) {
+        button.onclick = function () { window.open(button.getAttribute("data-open-messenger"), "_blank", "noopener"); };
+      });
+      app.querySelectorAll("[data-unpaid-done]").forEach(function (button) {
+        button.onclick = function () { markDone(button.getAttribute("data-unpaid-done")); };
+      });
+    }
+    function markDone(id) {
+      if (!id) return;
+      if (!window.confirm("Mark this payment as done? It will leave the unprocessed list.")) return;
+      db.from("gcash_refs").update({
+        manual_done_at: new Date().toISOString(),
+        manual_done_by: sessionEmail || null
+      }).eq("id", id).then(function (result) {
+        if (gen !== viewGen) return;
+        if (result.error) return flash(errText(result.error));
+        rows = rows.filter(function (row) { return row.id !== id; });
+        updatedAt = new Date();
+        flash("Marked done.", true);
+        draw("");
+      });
+    }
+    function loadLogLinks() {
+      var size = 1000;
+      var all = [];
+      function next(from) {
+        return db.from("virtual_logbook").select("id, gcash_ref_id, client_name, customers(name, messenger)").not("gcash_ref_id", "is", null).order("id").range(from, from + size - 1).then(function (result) {
+          if (result.error) return result;
+          var chunk = result.data || [];
+          all = all.concat(chunk);
+          if (chunk.length < size) return { data: all, error: null };
+          return next(from + size);
+        });
+      }
+      return next(0);
+    }
+    function applyBooks(list) {
+      books = {};
+      (list || []).forEach(function (entry) {
+        var prev = books[entry.gcash_ref_id];
+        if (!prev || (!prev.client_name && entry.client_name)) books[entry.gcash_ref_id] = entry;
+      });
+    }
+    function pullRefs(from, currentTicket) {
+      return db.from("gcash_refs").select(refColumns).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + 999).then(function (result) {
+        if (currentTicket !== ticket || gen !== viewGen) return;
+        if (result.error && refColumns.indexOf("manual_done_at") !== -1) {
+          doneReady = false;
+          refColumns = "id, created_at, ref_number, amount, payment_id, gcash_account_id, gcash_accounts(name), payments(id, customers(name, messenger))";
+          return pullRefs(from, currentTicket);
+        }
+        if (result.error) {
+          loadingMore = false;
+          draw(errText(result.error));
+          return;
+        }
+        var chunk = result.data || [];
+        rows = rows.concat(chunk);
+        loadingMore = chunk.length === 1000;
+        if (!loadingMore) updatedAt = new Date();
+        draw("");
+        if (loadingMore) return pullRefs(from + 1000, currentTicket);
+      });
+    }
+    function load(silent) {
+      if (fetching) return;
+      fetching = true;
+      var currentTicket = ++ticket;
+      if (!silent) {
+        rows = [];
+        books = {};
+        loadingMore = true;
+        shell("<section class=\"panel\"><h1>Unprocessed Payments</h1><p class=\"muted\">Loading…</p></section>");
+      }
+      loadLogLinks().then(function (linked) {
+        if (currentTicket !== ticket || gen !== viewGen) return;
+        if (linked.error) {
+          loadingMore = false;
+          draw("Logbook links could not be loaded. " + errText(linked.error));
+          return;
+        }
+        applyBooks(linked.data);
+        if (!silent) rows = [];
+        else rows = [];
+        loadingMore = true;
+        return pullRefs(0, currentTicket);
+      }).catch(function (error) {
+        if (currentTicket !== ticket || gen !== viewGen) return;
+        loadingMore = false;
+        draw(errText(error));
+      }).then(function () {
+        if (currentTicket === ticket) fetching = false;
+      });
+    }
+    function reloadSilent() {
+      if (fetching || gen !== viewGen || route().name !== "unprocessed") return;
+      if (document.visibilityState !== "visible") return;
+      load(true);
+    }
+    function watchUnpaid() {
+      if (unpaidPoll) clearInterval(unpaidPoll);
+      if (unpaidVis) document.removeEventListener("visibilitychange", unpaidVis);
+      if (unpaidChannel) db.removeChannel(unpaidChannel);
+      var poll = setInterval(function () {
+        if (gen !== viewGen || route().name !== "unprocessed") {
+          clearInterval(poll);
+          if (unpaidPoll === poll) unpaidPoll = null;
+          return;
+        }
+        if (document.visibilityState !== "visible") return;
+        reloadSilent();
+      }, 60000);
+      unpaidPoll = poll;
+      function onVisible() {
+        if (gen !== viewGen || route().name !== "unprocessed") {
+          document.removeEventListener("visibilitychange", onVisible);
+          if (unpaidVis === onVisible) unpaidVis = null;
+          return;
+        }
+        if (document.visibilityState === "visible") reloadSilent();
+      }
+      unpaidVis = onVisible;
+      document.addEventListener("visibilitychange", onVisible);
+      unpaidChannel = db.channel("unpaid-refs-" + gen).on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "gcash_refs" },
+        function () { reloadSilent(); }
+      ).subscribe();
+    }
+    watchUnpaid();
+    load(false);
+  }
+
+  function stopUnpaidLive() {
+    if (unpaidPoll) { clearInterval(unpaidPoll); unpaidPoll = null; }
+    if (unpaidVis) { document.removeEventListener("visibilitychange", unpaidVis); unpaidVis = null; }
+    if (unpaidChannel) { db.removeChannel(unpaidChannel); unpaidChannel = null; }
+  }
+
   function stopInboxLive() {
     if (inboxPoll) { clearInterval(inboxPoll); inboxPoll = null; }
     if (inboxVis) { document.removeEventListener("visibilitychange", inboxVis); inboxVis = null; }
@@ -6751,6 +6956,7 @@ var names = { left: "left", right: "right", nod: "nod" };
   function render() {
     viewGen += 1;
     stopInboxLive();
+    stopUnpaidLive();
     if (dispatchTimer) { clearInterval(dispatchTimer); dispatchTimer = null; }
     var current = route();
     var needed = NAV_PERM[current.name];
@@ -6798,6 +7004,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (current.name === "repairs") return renderRepairs();
     if (current.name === "ops") return renderOps();
     if (current.name === "inbox") return renderInbox();
+    if (current.name === "unprocessed") return renderUnpaid();
     if (current.name === "masterlist") return renderMasterlist("customers");
     if (current.name === "disconnected") return renderMasterlist("disconnected");
     if (current.name === "staff") return renderStaff();
