@@ -127,10 +127,58 @@ function parsePromise(text, at) {
   return { snippet: snippet(value), date: date, estimated: estimated };
 }
 
+var NO_CONVERSATION_NOTE = "No conversation found in recent Messenger history";
+var FETCH_CAP = 45;
+
 function daysPast(due, today) {
   var a = Date.UTC(Number(due.slice(0, 4)), Number(due.slice(5, 7)) - 1, Number(due.slice(8, 10)));
   var b = Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10)));
   return Math.round((b - a) / 86400000);
+}
+
+function unpaidBillStatus(status) {
+  var value = String(status || "").toLowerCase();
+  return value === "unpaid" || value === "pending";
+}
+
+function oldestUnpaidDue(bills, today) {
+  var best = "";
+  (bills || []).forEach(function (bill) {
+    var status = bill.sheet_status != null ? bill.sheet_status : bill.status;
+    var due = String(bill.due_date || "").slice(0, 10);
+    if (!unpaidBillStatus(status) || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return;
+    if (daysPast(due, today) < 14) return;
+    if (!best || due < best) best = due;
+  });
+  return best;
+}
+
+function dueCutoff(today) {
+  var back = addCalendarDays(Number(today.slice(0, 4)), Number(today.slice(5, 7)), Number(today.slice(8, 10)), -14);
+  return isoDate(back.year, back.month, back.day);
+}
+
+function sortDisconnectRows(rows) {
+  return (rows || []).slice().sort(function (a, b) {
+    var aMiss = a && a.note === NO_CONVERSATION_NOTE ? 1 : 0;
+    var bMiss = b && b.note === NO_CONVERSATION_NOTE ? 1 : 0;
+    if (aMiss !== bMiss) return aMiss - bMiss;
+    return String(a.due || "").localeCompare(String(b.due || ""));
+  });
+}
+
+function createFetchBudget(cap) {
+  var used = 0;
+  var limit = cap == null ? FETCH_CAP : cap;
+  return {
+    can: function () { return used < limit; },
+    take: function () {
+      if (used >= limit) return false;
+      used += 1;
+      return true;
+    },
+    used: function () { return used; }
+  };
 }
 
 function classifyAccount(input) {
@@ -138,7 +186,7 @@ function classifyAccount(input) {
   if (!input.hasConversation) {
     return {
       group: "No reply in 14 days",
-      note: "No conversation found",
+      note: NO_CONVERSATION_NOTE,
       promise: null,
       lastCustomerAt: "",
       lastShotAt: "",
@@ -171,4 +219,15 @@ function classifyAccount(input) {
   return null;
 }
 
-export { parsePromise, isPromiseText, classifyAccount, daysPast };
+export {
+  parsePromise,
+  isPromiseText,
+  classifyAccount,
+  daysPast,
+  oldestUnpaidDue,
+  dueCutoff,
+  sortDisconnectRows,
+  createFetchBudget,
+  NO_CONVERSATION_NOTE,
+  FETCH_CAP
+};

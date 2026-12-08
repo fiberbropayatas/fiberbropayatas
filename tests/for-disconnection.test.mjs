@@ -1,4 +1,4 @@
-import { parsePromise, classifyAccount } from "../functions/api/admin/promise-rule.js";
+import { parsePromise, classifyAccount, oldestUnpaidDue, dueCutoff, sortDisconnectRows, createFetchBudget, NO_CONVERSATION_NOTE, FETCH_CAP } from "../functions/api/admin/promise-rule.js";
 
 var failed = 0;
 function check(name, actual, expected) {
@@ -22,7 +22,28 @@ check("not a promise", parsePromise("hello po", at), null);
 
 var quiet = classifyAccount({ due: "2026-11-01", today: "2026-12-08", hasConversation: false });
 check("no conversation is group 1", quiet && quiet.group, "No reply in 14 days");
-check("no conversation note", quiet && quiet.note, "No conversation found");
+check("no conversation note", quiet && quiet.note, NO_CONVERSATION_NOTE);
+check("cutoff is 14 days earlier", dueCutoff("2026-12-08"), "2026-11-24");
+check("oldest unpaid due skips paid and recent", oldestUnpaidDue([
+  { sheet_status: "paid", due_date: "2026-01-01" },
+  { sheet_status: "unpaid", due_date: "2026-12-01" },
+  { sheet_status: "unpaid", due_date: "2026-11-01" },
+  { sheet_status: "Unpaid", due_date: "2026-10-15" },
+  { sheet_status: "unknown", due_date: "2025-01-01" }
+], "2026-12-08"), "2026-10-15");
+check("pending counts as unpaid", oldestUnpaidDue([{ status: "pending", due_date: "2026-10-01" }], "2026-12-08"), "2026-10-01");
+var ordered = sortDisconnectRows([
+  { due: "2026-11-20", note: "", group: "No reply in 14 days" },
+  { due: "2026-10-01", note: NO_CONVERSATION_NOTE, group: "No reply in 14 days" },
+  { due: "2026-11-01", note: "", group: "No reply in 14 days" },
+  { due: "2026-09-01", note: "", group: "Promise not fulfilled" }
+]);
+check("confirmed rows stay ahead of missing conversations", ordered.map(function (row) { return row.due; }), ["2026-09-01", "2026-11-01", "2026-11-20", "2026-10-01"]);
+var budget = createFetchBudget();
+var taken = 0;
+while (budget.take()) taken += 1;
+check("fetch cap is 45", taken, FETCH_CAP);
+check("fetch cap blocks the next call", budget.take(), false);
 check("recent due is skipped", classifyAccount({ due: "2026-12-01", today: "2026-12-08", hasConversation: false }), null);
 
 var broken = classifyAccount({

@@ -1,5 +1,5 @@
 import { isRealPhoto, isReceiptMessage } from "../messenger/payment-rule.js";
-import { parsePromise, classifyAccount, daysPast } from "./promise-rule.js";
+import { parsePromise, classifyAccount, daysPast, oldestUnpaidDue, dueCutoff, sortDisconnectRows, createFetchBudget } from "./promise-rule.js";
 
 var SUPABASE_URL = "https://lrzfaxhaujrrxivvphls.supabase.co";
 var SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxyemZheGhhdWpycnhpdnZwaGxzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM5NDUwNjksImV4cCI6MjEwOTUyMTA2OX0.xU2bFJrz0PM_CY3z5N0otOCog4lwoP6Jg4Quwv3sXp0";
@@ -117,12 +117,23 @@ function sleep(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
 
-async function graphGet(url, token) {
+function capError() {
+  var err = new Error("cap");
+  err.cap = true;
+  return err;
+}
+
+async function budgetFetch(budget, url, options) {
+  if (!budget.take()) throw capError();
+  return fetch(url, options);
+}
+
+async function graphGet(url, token, budget) {
   var last = null;
   var attempt;
   for (attempt = 0; attempt < 2; attempt++) {
     if (attempt) await sleep(500);
-    var response = await fetch(url, { headers: { Authorization: "Bearer " + token } });
+    var response = await budgetFetch(budget, url, { headers: { Authorization: "Bearer " + token } });
     var body = await response.json().catch(function () { return {}; });
     if (response.ok) return body;
     last = new Error(clean((body && body.error && body.error.message) || "Facebook did not return conversations.", token));
@@ -131,11 +142,11 @@ async function graphGet(url, token) {
   throw last;
 }
 
-async function requireAdmin(request) {
+async function requireAdmin(request, budget) {
   var header = request.headers.get("Authorization") || "";
   var match = header.match(/^Bearer\s+(\S+)$/i);
   if (!match) return { ok: false, status: 401, error: "Sign in required." };
-  var response = await fetch(SUPABASE_URL + "/rest/v1/rpc/is_admin", {
+  var response = await budgetFetch(budget, SUPABASE_URL + "/rest/v1/rpc/is_admin", {
     method: "POST",
     headers: {
       apikey: SUPABASE_ANON_KEY,
@@ -150,11 +161,13 @@ async function requireAdmin(request) {
   return { ok: true, access: match[1] };
 }
 
-async function pagedGet(access, path) {
+async function pagedGet(access, path, budget) {
   var rows = [];
   var from = 0;
+  var capped = false;
   while (from < 20000) {
-    var response = await fetch(SUPABASE_URL + path, {
+    if (!budget.can()) { capped = true; break; }
+    var response = await budgetFetch(budget, SUPABASE_URL + path, {
       headers: {
         apikey: SUPABASE_ANON_KEY,
         Authorization: "Bearer " + access,
@@ -162,14 +175,14 @@ async function pagedGet(access, path) {
         Range: from + "-" + (from + 999)
       }
     });
-    if (!response.ok) return { ok: false, rows: [] };
+    if (!response.ok) return { ok: false, rows: rows, capped: capped };
     var chunk = await response.json().catch(function () { return []; });
-    if (!Array.isArray(chunk)) return { ok: false, rows: [] };
+    if (!Array.isArray(chunk)) return { ok: false, rows: rows, capped: capped };
     rows = rows.concat(chunk);
-    if (chunk.length < 1000) return { ok: true, rows: rows };
+    if (chunk.length < 1000) return { ok: true, rows: rows, capped: capped };
     from += 1000;
   }
-  return { ok: true, rows: rows };
+  return { ok: true, rows: rows, capped: capped };
 }
 
 function safeCursor(value) {
@@ -188,17 +201,21 @@ function nextCursor(payload) {
   return safeCursor(after) ? after : "";
 }
 
-async function moreMessages(conversation, token) {
+async function moreMessages(conversation, token, budget) {
   var messages = ((conversation.messages && conversation.messages.data) || []).slice();
   var next = conversation.messages && conversation.messages.paging && conversation.messages.paging.next;
   var left = 2;
+  var capped = false;
   while (next && left > 0 && String(next).indexOf("https://graph.facebook.com/") === 0) {
-    var payload = await graphGet(next, token);
+    if (!budget.can()) { capped = true; break; }
+    var payload;
+    try { payload = await graphGet(next, token, budget); }
+    catch (err) { capped = true; break; }
     messages = messages.concat(payload.data || []);
     next = payload.paging && payload.paging.next;
     left -= 1;
   }
-  return messages;
+  return { messages: messages, capped: capped };
 }
 
 function scan(messages, pageId, due) {
@@ -241,41 +258,46 @@ export async function onRequestGet(context) {
   var pageId = String(env.FACEBOOK_PAGE_ID || DEFAULT_PAGE_ID).trim();
   if (!/^\d+$/.test(pageId)) return json({ error: "Page id is not valid." }, 500);
   var cursor = "";
+  var rows = [];
   try {
-    var admin = await requireAdmin(context.request);
+    var budget = createFetchBudget();
+    var admin = await requireAdmin(context.request, budget);
     if (!admin.ok) return json({ error: admin.error }, admin.status);
     if (!token) return json({ error: "Messenger is not configured." }, 503);
     var today = manilaDay(new Date());
-    var people = await pagedGet(admin.access, "/rest/v1/customers?select=id,name,account_number,stage,current_due_date,facebook_name,fb_account,messenger&stage=eq.active&order=id");
-    var bills = await pagedGet(admin.access, "/rest/v1/invoices?select=customer_id,due_date,status&status=in.(unpaid,pending)&order=id");
+    var cutoff = dueCutoff(today);
+    var people = await pagedGet(admin.access, "/rest/v1/customers?select=id,name,account_number,stage,facebook_name,fb_account,messenger&stage=eq.active&order=id", budget);
+    var bills = await pagedGet(admin.access, "/rest/v1/billing_history?select=customer_id,due_date,sheet_status&sheet_status=in.(unpaid,pending)&due_date=lte." + cutoff + "&order=customer_id", budget);
     if (!people.ok) return json({ error: "Could not load customers." }, 502);
-    var oldestDue = {};
-    if (bills.ok) (bills.rows || []).forEach(function (bill) {
-      if (!bill.customer_id || !bill.due_date) return;
-      if (!oldestDue[bill.customer_id] || bill.due_date < oldestDue[bill.customer_id]) oldestDue[bill.customer_id] = bill.due_date;
+    if (!bills.ok) return json({ error: "Could not load billing history." }, 502);
+    var byBill = {};
+    (bills.rows || []).forEach(function (bill) {
+      if (!bill.customer_id) return;
+      if (!byBill[bill.customer_id]) byBill[bill.customer_id] = [];
+      byBill[bill.customer_id].push(bill);
     });
     var dueCustomers = (people.rows || []).filter(function (row) { return row.stage === "active"; }).map(function (row) {
-      return { row: row, due: oldestDue[row.id] || row.current_due_date || "" };
+      return { row: row, due: oldestUnpaidDue(byBill[row.id], today) };
     }).filter(function (item) { return item.due && daysPast(item.due, today) >= 14; });
-    var partial = false;
+    var partial = !!(people.capped || bills.capped);
     var conversations = [];
     var pageCursor = "";
-    var pages = 0;
-    while (pages < 6) {
+    if (!budget.can()) partial = true;
+    while (budget.can()) {
       var graph = "https://graph.facebook.com/v23.0/" + pageId + "/conversations?platform=messenger&limit=20&fields=" + encodeURIComponent(GRAPH_FIELDS);
       if (pageCursor) graph += "&after=" + encodeURIComponent(pageCursor);
       cursor = pageCursor;
       var payload;
-      try { payload = await graphGet(graph, token); }
+      try { payload = await graphGet(graph, token, budget); }
       catch (err) {
-        if (pages === 0) throw err;
-        partial = true;
-        break;
+        if (err && err.cap) { partial = true; break; }
+        if (conversations.length) { partial = true; break; }
+        throw err;
       }
       conversations = conversations.concat(payload.data || []);
-      pages += 1;
       pageCursor = nextCursor(payload);
       if (!pageCursor) break;
+      if (!budget.can()) { partial = true; break; }
     }
     if (pageCursor) partial = true;
     var byCustomer = {};
@@ -284,15 +306,14 @@ export async function onRequestGet(context) {
       if (!person || byCustomer[person.id]) return;
       byCustomer[person.id] = conversation;
     });
-    var rows = [];
     for (var i = 0; i < dueCustomers.length; i++) {
       var item = dueCustomers[i];
       var conversation = byCustomer[item.row.id];
       var facts = { hasConversation: false, customerReplied: false, lastCustomerAt: "", lastShotAt: "", lastReceiptAt: "", promise: null, shotAfterPromise: false, receiptAfterPromise: false };
       if (conversation) {
-        var messages = [];
-        try { messages = await moreMessages(conversation, token); }
-        catch (err) { partial = true; messages = (conversation.messages && conversation.messages.data) || []; }
+        var loadedMessages = await moreMessages(conversation, token, budget);
+        if (loadedMessages.capped) partial = true;
+        var messages = loadedMessages.messages;
         var scanned = scan(messages, pageId, item.due);
         facts = {
           hasConversation: true,
@@ -331,9 +352,10 @@ export async function onRequestGet(context) {
         last_receipt_at: facts.lastReceiptAt ? manila(facts.lastReceiptAt) : ""
       });
     }
-    rows.sort(function (a, b) { return String(a.due).localeCompare(String(b.due)); });
+    rows = sortDisconnectRows(rows);
     return json({ rows: rows, partial: partial });
   } catch (error) {
+    if (error && error.cap) return json({ rows: sortDisconnectRows(rows), partial: true });
     var text = clean(error && error.message, token);
     if ((error && (error.graphCode === 10 || error.graphCode === 200 || error.graphCode === 230)) || /permission/i.test(text)) {
       return json({ error: "Messenger attachments are not available with the current Page token." }, 502);
