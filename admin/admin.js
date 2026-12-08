@@ -6752,14 +6752,14 @@ var names = { left: "left", right: "right", nod: "nod" };
 
   function renderUnpaid() {
     var gen = viewGen;
-    var rows = [];
-    var books = {};
+    var threads = [];
+    var done = {};
+    var doneNote = "";
     var loadingMore = false;
     var fetching = false;
     var ticket = 0;
     var updatedAt = null;
-    var doneReady = true;
-    var refColumns = "id, created_at, ref_number, amount, payment_id, manual_done_at, gcash_account_id, gcash_accounts(name), payments(id, customers(name, messenger))";
+    var accessToken = "";
     shell("<section class=\"panel\"><h1>Unprocessed Payments</h1><p class=\"muted\">Loading…</p></section>");
     function manilaClock(date) {
       return new Intl.DateTimeFormat("en-GB", {
@@ -6770,106 +6770,120 @@ var names = { left: "left", right: "right", nod: "nod" };
         hour12: false
       }).format(date);
     }
-    function messengerUrl(row) {
-      var pay = gcashPay(row);
-      var person = pay.customers || {};
-      var book = books[row.id];
-      var linked = book && book.customers || {};
-      var url = String(person.messenger || linked.messenger || "").trim();
-      return url.indexOf("http") === 0 ? url : "";
+    function waitingLabel(at) {
+      var then = new Date(at).getTime();
+      if (!at || isNaN(then)) return "";
+      var elapsed = Date.now() - then;
+      if (elapsed < 0) elapsed = 0;
+      var minutes = Math.floor(elapsed / 60000);
+      var hours = Math.floor(minutes / 60);
+      var days = Math.floor(hours / 24);
+      if (days > 0) return "Waiting " + days + "d " + (hours % 24) + "h";
+      if (hours > 0) return "Waiting " + hours + "h";
+      return "Waiting " + minutes + "m";
     }
-    function keep(row) {
-      if (row.manual_done_at) return false;
-      return !gcashProcessed(row, books);
+    function waitingLate(at) {
+      var then = new Date(at).getTime();
+      if (!at || isNaN(then)) return false;
+      return Date.now() - then > 24 * 60 * 60 * 1000;
+    }
+    function stillOpen(row) {
+      if (!row.thread_key || !row.message_id) return true;
+      return !done[row.thread_key + "\n" + row.message_id];
+    }
+    function copyReplyName(name) {
+      var note = "Name copied. Paste it in the inbox search.";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(name).then(function () { flash(note, true); }, function () { flash("Could not copy the name."); });
+        return;
+      }
+      flash("Could not copy the name.");
+    }
+    function showShots() {
+      if (!accessToken) return;
+      app.querySelectorAll("[data-shot]").forEach(function (img) {
+        var src = img.getAttribute("data-shot");
+        if (!src || img.getAttribute("data-loaded") === "1") return;
+        img.setAttribute("data-loaded", "1");
+        fetch("/api/messenger/attachment?src=" + encodeURIComponent(src), {
+          headers: { Authorization: "Bearer " + accessToken }
+        }).then(function (response) {
+          if (!response.ok) throw new Error("no");
+          return response.blob();
+        }).then(function (blob) {
+          if (gen !== viewGen) return;
+          img.src = URL.createObjectURL(blob);
+        }).catch(function () {
+          img.alt = "Photo not available";
+        });
+      });
     }
     function draw(message) {
       if (gen !== viewGen) return;
-      var shown = rows.filter(keep);
-      shown.sort(function (a, b) { return String(b.created_at || "").localeCompare(String(a.created_at || "")); });
-      unpaidCount = shown.length;
-      var body = shown.map(function (row) {
-        var acct = (row.gcash_accounts && row.gcash_accounts.name) || "";
-        var link = messengerUrl(row);
-        var open = link ? "<button type=\"button\" class=\"btn secondary\" data-open-messenger=\"" + esc(link) + "\">Messenger</button>" : "";
-        var done = doneReady ? "<button type=\"button\" class=\"btn secondary\" data-unpaid-done=\"" + row.id + "\">Done</button>" : "";
-        return "<tr><td>" + esc(gcashStamp(row.created_at)) + "</td><td>" + esc(acct) + "</td><td>" + esc(row.ref_number || "") + "</td><td>" + esc(money(row.amount)) + "</td><td>" + esc(gcashClient(row, books) || "") + "</td><td>" + open + "</td><td>" + done + "</td></tr>";
+      var rows = threads.filter(stillOpen);
+      rows.sort(function (a, b) { return String(b.at || "").localeCompare(String(a.at || "")); });
+      unpaidCount = rows.length;
+      var body = rows.map(function (row) {
+        var direct = row.reply_url && String(row.reply_url).indexOf("http") === 0;
+        var href = direct ? row.reply_url : row.link;
+        var reply = href ? "<button type=\"button\" class=\"btn secondary\" data-reply=\"" + esc(href) + "\" data-direct=\"" + (direct ? "1" : "0") + "\" data-name=\"" + esc(row.name || "") + "\">Reply</button>" : "";
+        var doneBtn = row.thread_key && row.message_id ? "<button type=\"button\" class=\"btn secondary\" data-pay-done=\"" + esc(row.thread_key) + "\" data-message=\"" + esc(row.message_id) + "\">Done</button>" : "";
+        var late = waitingLate(row.at);
+        var wait = waitingLabel(row.at);
+        var waitHtml = wait ? "<div" + (late ? " style=\"color:#ffd6d6;font-weight:700\"" : "") + ">" + esc(wait) + "</div>" : "";
+        var shot = row.image_url ? "<img class=\"unpaid-shot\" alt=\"Payment screenshot\" data-shot=\"" + esc(row.image_url) + "\">" : "<span class=\"muted\">No image</span>";
+        return "<tr" + (late ? " class=\"tone-row tone-absent\"" : "") + "><td>" + esc(row.name || "Facebook user") + "</td><td>" + shot + "</td><td>" + esc(row.preview || "") + "</td><td>" + esc(row.time || "") + waitHtml + "</td><td>" + reply + "</td><td>" + doneBtn + "</td></tr>";
       }).join("");
-      var countLine = shown.length + " unprocessed payments right now" + (loadingMore ? " so far" : "");
+      var countLine = rows.length + " unprocessed payments right now" + (loadingMore ? " so far" : "");
       var updatedLine = updatedAt ? "<p class=\"muted inbox-updated\">Updated " + esc(manilaClock(updatedAt)) + "</p>" : "";
-      var doneNote = doneReady ? "" : "<p class=\"muted\">Done is unavailable until the manual-done migration is applied.</p>";
-      shell("<section class=\"panel\"><h1>Unprocessed Payments <span class=\"inbox-count\">" + shown.length + "</span></h1>" +
+      shell("<section class=\"panel\"><h1>Unprocessed Payments <span class=\"inbox-count\">" + rows.length + "</span></h1>" +
         "<p class=\"inbox-count-line\">" + esc(countLine) + "</p>" +
         updatedLine +
-        "<p class=\"muted\">All unprocessed payments, newest first. Philippine Time. A row stays here until it is linked to a payment, a logbook entry, or a client, or an admin marks it done. This page does not send Messenger replies.</p>" +
+        "<p class=\"muted\">A customer payment screenshot with no receipt after it. Philippine Time. Reply opens the inbox and copies the name. This page does not send Messenger replies.</p>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"unpaid-refresh\">Refresh</button></div>" +
-        doneNote +
-        (loadingMore ? "<p class=\"muted\">Loading more payments…</p>" : "") +
+        (doneNote ? "<p class=\"muted\">" + esc(doneNote) + "</p>" : "") +
+        (loadingMore ? "<p class=\"muted\">Loading more conversations…</p>" : "") +
         (message ? "<p>" + esc(message) + "</p>" : "") +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Timestamp</th><th>Account</th><th>Ref number</th><th>Amount</th><th>Client name</th><th></th><th></th></tr></thead><tbody>" +
-        (body || "<tr><td colspan=\"7\">No unprocessed payments.</td></tr>") + "</tbody></table></div></section>");
+        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Screenshot</th><th>Last message</th><th>Time</th><th></th><th></th></tr></thead><tbody>" +
+        (body || "<tr><td colspan=\"6\">No unprocessed payments.</td></tr>") + "</tbody></table></div></section>");
       document.getElementById("unpaid-refresh").onclick = function () { load(false); };
-      app.querySelectorAll("[data-open-messenger]").forEach(function (button) {
-        button.onclick = function () { window.open(button.getAttribute("data-open-messenger"), "_blank", "noopener"); };
+      app.querySelectorAll("[data-reply]").forEach(function (button) {
+        button.onclick = function () {
+          var url = button.getAttribute("data-reply");
+          var name = button.getAttribute("data-name") || "";
+          window.open(url, "_blank", "noopener");
+          if (button.getAttribute("data-direct") !== "1") copyReplyName(name);
+        };
       });
-      app.querySelectorAll("[data-unpaid-done]").forEach(function (button) {
-        button.onclick = function () { markDone(button.getAttribute("data-unpaid-done")); };
+      app.querySelectorAll("[data-pay-done]").forEach(function (button) {
+        button.onclick = function () { markDone(button.getAttribute("data-pay-done"), button.getAttribute("data-message")); };
       });
+      showShots();
     }
-    function markDone(id) {
-      if (!id) return;
+    function markDone(key, messageId) {
+      if (!key || !messageId) return;
       if (!window.confirm("Mark this payment as done? It will leave the unprocessed list.")) return;
-      db.from("gcash_refs").update({
-        manual_done_at: new Date().toISOString(),
-        manual_done_by: sessionEmail || null
-      }).eq("id", id).then(function (result) {
+      db.from("messenger_payment_done").insert({
+        thread_key: key,
+        message_id: messageId,
+        done_by: sessionEmail || null
+      }).then(function (result) {
         if (gen !== viewGen) return;
         if (result.error) return flash(errText(result.error));
-        rows = rows.filter(function (row) { return row.id !== id; });
+        done[key + "\n" + messageId] = true;
         updatedAt = new Date();
         flash("Marked done.", true);
         draw("");
       });
     }
-    function loadLogLinks() {
-      var size = 1000;
-      var all = [];
-      function next(from) {
-        return db.from("virtual_logbook").select("id, gcash_ref_id, client_name, customers(name, messenger)").not("gcash_ref_id", "is", null).order("id").range(from, from + size - 1).then(function (result) {
-          if (result.error) return result;
-          var chunk = result.data || [];
-          all = all.concat(chunk);
-          if (chunk.length < size) return { data: all, error: null };
-          return next(from + size);
-        });
+    function noteDone(saved) {
+      if (!saved || saved.error) {
+        doneNote = "Done marks could not be read. Apply the messenger payment done migration.";
+        return;
       }
-      return next(0);
-    }
-    function applyBooks(list) {
-      books = {};
-      (list || []).forEach(function (entry) {
-        var prev = books[entry.gcash_ref_id];
-        if (!prev || (!prev.client_name && entry.client_name)) books[entry.gcash_ref_id] = entry;
-      });
-    }
-    function pullRefs(from, currentTicket) {
-      return db.from("gcash_refs").select(refColumns).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + 999).then(function (result) {
-        if (currentTicket !== ticket || gen !== viewGen) return;
-        if (result.error && refColumns.indexOf("manual_done_at") !== -1) {
-          doneReady = false;
-          refColumns = "id, created_at, ref_number, amount, payment_id, gcash_account_id, gcash_accounts(name), payments(id, customers(name, messenger))";
-          return pullRefs(from, currentTicket);
-        }
-        if (result.error) {
-          loadingMore = false;
-          draw(errText(result.error));
-          return;
-        }
-        var chunk = result.data || [];
-        rows = rows.concat(chunk);
-        loadingMore = chunk.length === 1000;
-        if (!loadingMore) updatedAt = new Date();
-        draw("");
-        if (loadingMore) return pullRefs(from + 1000, currentTicket);
+      doneNote = "";
+      (saved.data || []).forEach(function (row) {
+        if (row.thread_key && row.message_id) done[row.thread_key + "\n" + row.message_id] = true;
       });
     }
     function load(silent) {
@@ -6877,23 +6891,50 @@ var names = { left: "left", right: "right", nod: "nod" };
       fetching = true;
       var currentTicket = ++ticket;
       if (!silent) {
-        rows = [];
-        books = {};
+        threads = [];
+        done = {};
+        doneNote = "";
         loadingMore = true;
         shell("<section class=\"panel\"><h1>Unprocessed Payments</h1><p class=\"muted\">Loading…</p></section>");
       }
-      loadLogLinks().then(function (linked) {
-        if (currentTicket !== ticket || gen !== viewGen) return;
-        if (linked.error) {
-          loadingMore = false;
-          draw("Logbook links could not be loaded. " + errText(linked.error));
-          return;
+      db.auth.getSession().then(function (result) {
+        var token = result && result.data && result.data.session && result.data.session.access_token;
+        if (!token) return draw("Sign in required.");
+        accessToken = token;
+        db.from("messenger_payment_done").select("thread_key, message_id").then(function (saved) {
+          if (currentTicket !== ticket || gen !== viewGen) return;
+          noteDone(saved);
+          if (threads.length) draw("");
+        });
+        function pull(cursor) {
+          var path = "/api/messenger/unprocessed-payments" + (cursor ? "?page_cursor=" + encodeURIComponent(cursor) : "");
+          return fetch(path, { headers: { Authorization: "Bearer " + token } }).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (payload) {
+              return { ok: response.ok, payload: payload };
+            });
+          }).then(function (loaded) {
+            if (currentTicket !== ticket || gen !== viewGen) return;
+            if (!loaded.ok) {
+              loadingMore = false;
+              draw((loaded.payload && loaded.payload.error) || "Could not load unprocessed payments.");
+              return;
+            }
+            var batch = (loaded.payload && loaded.payload.threads) || [];
+            var seen = {};
+            threads.forEach(function (row) { seen[row.thread_key + "\n" + row.message_id] = true; });
+            batch.forEach(function (row) {
+              var id = row.thread_key + "\n" + row.message_id;
+              if (!seen[id]) threads.push(row);
+            });
+            if (loaded.payload && loaded.payload.done_ready === false) doneNote = "Done marks could not be read. Apply the messenger payment done migration.";
+            var next = loaded.payload && loaded.payload.next_cursor;
+            loadingMore = !!next;
+            if (!loadingMore) updatedAt = new Date();
+            draw("");
+            if (next) return pull(next);
+          });
         }
-        applyBooks(linked.data);
-        if (!silent) rows = [];
-        else rows = [];
-        loadingMore = true;
-        return pullRefs(0, currentTicket);
+        return pull(silent ? "" : "");
       }).catch(function (error) {
         if (currentTicket !== ticket || gen !== viewGen) return;
         loadingMore = false;
@@ -6905,6 +6946,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     function reloadSilent() {
       if (fetching || gen !== viewGen || route().name !== "unprocessed") return;
       if (document.visibilityState !== "visible") return;
+      threads = [];
       load(true);
     }
     function watchUnpaid() {
@@ -6931,10 +6973,22 @@ var names = { left: "left", right: "right", nod: "nod" };
       }
       unpaidVis = onVisible;
       document.addEventListener("visibilitychange", onVisible);
-      unpaidChannel = db.channel("unpaid-refs-" + gen).on(
+      unpaidChannel = db.channel("unpaid-done-" + gen).on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "gcash_refs" },
-        function () { reloadSilent(); }
+        { event: "*", schema: "public", table: "messenger_payment_done" },
+        function (payload) {
+          if (gen !== viewGen) return;
+          var eventName = payload && (payload.eventType || payload.event) || "";
+          var row = eventName === "DELETE" ? (payload.old || {}) : (payload.new || {});
+          if (row.thread_key && row.message_id) {
+            if (eventName === "DELETE") delete done[row.thread_key + "\n" + row.message_id];
+            else done[row.thread_key + "\n" + row.message_id] = true;
+            updatedAt = new Date();
+            draw("");
+            return;
+          }
+          reloadSilent();
+        }
       ).subscribe();
     }
     watchUnpaid();

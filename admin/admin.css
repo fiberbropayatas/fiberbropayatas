@@ -1340,6 +1340,7 @@ button.dtr-card.is-off { opacity: 0.78; }
 .log-pic { background: transparent; border: 0; color: inherit; cursor: pointer; padding: 0.1rem; }
 .log-missing, .log-pic.is-broken { color: #e6b000; }
 .log-accounts summary { cursor: pointer; font-size: 0.75rem; color: rgba(255, 255, 255, 0.62); margin: 0.35rem 0.2rem; }
+.unpaid-shot { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; background: rgba(255,255,255,0.08); display: block; }
 @media (max-width: 959px) {
   .log-sheet table, .log-sheet thead, .log-sheet tbody, .log-sheet tr, .log-sheet th, .log-sheet td { display: revert; }
   .log-sheet thead { display: table-header-group; }
