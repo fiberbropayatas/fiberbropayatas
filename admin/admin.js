@@ -6822,7 +6822,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     function draw(message) {
       if (gen !== viewGen) return;
       var rows = threads.filter(stillOpen);
-      rows.sort(function (a, b) { return String(b.at || "").localeCompare(String(a.at || "")); });
+      rows.sort(function (a, b) { return String(a.at || "").localeCompare(String(b.at || "")); });
       unpaidCount = rows.length;
       var body = rows.map(function (row) {
         var direct = row.reply_url && String(row.reply_url).indexOf("http") === 0;
