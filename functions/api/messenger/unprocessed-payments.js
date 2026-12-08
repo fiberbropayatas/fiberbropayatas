@@ -353,7 +353,7 @@ export async function onRequestGet(context) {
         image_url: publicImageUrl(shot.imageUrl) || null
       });
     });
-    threads.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    threads.sort(function (a, b) { return String(a.at || "").localeCompare(String(b.at || "")); });
     return json({
       threads: threads,
       next_cursor: nextCursor(payload) || null,

@@ -83,6 +83,13 @@ var gif = {
 };
 check("GIF sticker is not listed", openScreenshot([gif], pageId), null);
 
+var ordered = [
+  { at: "2026-12-08T01:00:00+0000" },
+  { at: "2026-12-07T01:00:00+0000" }
+];
+ordered.sort(function (a, b) { return String(a.at || "").localeCompare(String(b.at || "")); });
+check("oldest unprocessed payment is first", [ordered[0].at, ordered[1].at], ["2026-12-07T01:00:00+0000", "2026-12-08T01:00:00+0000"]);
+
 if (failed) {
   console.error(failed + " failed");
   process.exit(1);
