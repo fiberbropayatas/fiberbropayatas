@@ -1,4 +1,4 @@
-import { parsePromise, classifyAccount, oldestUnpaidDue, dueCutoff, sortDisconnectRows, createFetchBudget, NO_CONVERSATION_NOTE, FETCH_CAP } from "../functions/api/admin/promise-rule.js";
+import { parsePromise, classifyAccount, latestBillPeriod, latestBillDue, dueCutoff, sortDisconnectRows, createFetchBudget, NO_CONVERSATION_NOTE, FETCH_CAP } from "../functions/api/admin/promise-rule.js";
 
 var failed = 0;
 function check(name, actual, expected) {
@@ -24,14 +24,17 @@ var quiet = classifyAccount({ due: "2026-11-01", today: "2026-12-08", hasConvers
 check("no conversation is group 1", quiet && quiet.group, "No reply in 14 days");
 check("no conversation note", quiet && quiet.note, NO_CONVERSATION_NOTE);
 check("cutoff is 14 days earlier", dueCutoff("2026-12-08"), "2026-11-24");
-check("oldest unpaid due skips paid and recent", oldestUnpaidDue([
-  { sheet_status: "paid", due_date: "2026-01-01" },
-  { sheet_status: "unpaid", due_date: "2026-12-01" },
-  { sheet_status: "unpaid", due_date: "2026-11-01" },
-  { sheet_status: "Unpaid", due_date: "2026-10-15" },
-  { sheet_status: "unknown", due_date: "2025-01-01" }
-], "2026-12-08"), "2026-10-15");
-check("pending counts as unpaid", oldestUnpaidDue([{ status: "pending", due_date: "2026-10-01" }], "2026-12-08"), "2026-10-01");
+check("latest bill period is November 2026", latestBillPeriod("2026-12-08"), "2026-11");
+check("only the latest period bill qualifies", latestBillDue([
+  { period: "2026-03", sheet_status: "unpaid", due_date: "2026-03-15" },
+  { period: "2025-12", sheet_status: "unpaid", due_date: "2025-12-15" },
+  { period: "2026-11", sheet_status: "paid", due_date: "2026-11-05" },
+  { period: "2026-11", sheet_status: "unpaid", due_date: "2026-12-05" },
+  { period: "2026-12", sheet_status: "unpaid", due_date: "2026-03-15" },
+  { period: "2026-11", sheet_status: "unpaid", due_date: "2026-11-10" }
+], "2026-11", "2026-12-08"), "2026-11-10");
+check("pending latest bill counts", latestBillDue([{ period: "2026-11", status: "pending", due_date: "2026-11-01" }], "2026-11", "2026-12-08"), "2026-11-01");
+check("paid latest bill does not qualify", latestBillDue([{ period: "2026-11", sheet_status: "paid", due_date: "2026-11-01" }], "2026-11", "2026-12-08"), "");
 var ordered = sortDisconnectRows([
   { due: "2026-11-20", note: "", group: "No reply in 14 days" },
   { due: "2026-10-01", note: NO_CONVERSATION_NOTE, group: "No reply in 14 days" },

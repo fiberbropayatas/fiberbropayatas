@@ -1,5 +1,5 @@
 import { isRealPhoto, isReceiptMessage } from "../messenger/payment-rule.js";
-import { parsePromise, classifyAccount, daysPast, oldestUnpaidDue, dueCutoff, sortDisconnectRows, createFetchBudget } from "./promise-rule.js";
+import { parsePromise, classifyAccount, daysPast, latestBillPeriod, latestBillDue, sortDisconnectRows, createFetchBudget } from "./promise-rule.js";
 
 var SUPABASE_URL = "https://lrzfaxhaujrrxivvphls.supabase.co";
 var SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxyemZheGhhdWpycnhpdnZwaGxzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM5NDUwNjksImV4cCI6MjEwOTUyMTA2OX0.xU2bFJrz0PM_CY3z5N0otOCog4lwoP6Jg4Quwv3sXp0";
@@ -265,9 +265,9 @@ export async function onRequestGet(context) {
     if (!admin.ok) return json({ error: admin.error }, admin.status);
     if (!token) return json({ error: "Messenger is not configured." }, 503);
     var today = manilaDay(new Date());
-    var cutoff = dueCutoff(today);
+    var period = latestBillPeriod(today);
     var people = await pagedGet(admin.access, "/rest/v1/customers?select=id,name,account_number,stage,facebook_name,fb_account,messenger&stage=eq.active&order=id", budget);
-    var bills = await pagedGet(admin.access, "/rest/v1/billing_history?select=customer_id,due_date,sheet_status&sheet_status=in.(unpaid,pending)&due_date=lte." + cutoff + "&order=customer_id", budget);
+    var bills = await pagedGet(admin.access, "/rest/v1/billing_history?select=customer_id,period,due_date,sheet_status&period=eq." + encodeURIComponent(period) + "&sheet_status=in.(unpaid,pending)&order=customer_id", budget);
     if (!people.ok) return json({ error: "Could not load customers." }, 502);
     if (!bills.ok) return json({ error: "Could not load billing history." }, 502);
     var byBill = {};
@@ -277,7 +277,7 @@ export async function onRequestGet(context) {
       byBill[bill.customer_id].push(bill);
     });
     var dueCustomers = (people.rows || []).filter(function (row) { return row.stage === "active"; }).map(function (row) {
-      return { row: row, due: oldestUnpaidDue(byBill[row.id], today) };
+      return { row: row, due: latestBillDue(byBill[row.id], period, today) };
     }).filter(function (item) { return item.due && daysPast(item.due, today) >= 14; });
     var partial = !!(people.capped || bills.capped);
     var conversations = [];

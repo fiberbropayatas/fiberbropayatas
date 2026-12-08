@@ -141,9 +141,20 @@ function unpaidBillStatus(status) {
   return value === "unpaid" || value === "pending";
 }
 
-function oldestUnpaidDue(bills, today) {
+function latestBillPeriod(today) {
+  var year = Number(String(today).slice(0, 4));
+  var month = Number(String(today).slice(5, 7)) - 1;
+  if (month < 1) {
+    month = 12;
+    year -= 1;
+  }
+  return year + "-" + (month < 10 ? "0" + month : String(month));
+}
+
+function latestBillDue(bills, period, today) {
   var best = "";
   (bills || []).forEach(function (bill) {
+    if (String(bill.period || "") !== String(period || "")) return;
     var status = bill.sheet_status != null ? bill.sheet_status : bill.status;
     var due = String(bill.due_date || "").slice(0, 10);
     if (!unpaidBillStatus(status) || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return;
@@ -224,7 +235,8 @@ export {
   isPromiseText,
   classifyAccount,
   daysPast,
-  oldestUnpaidDue,
+  latestBillPeriod,
+  latestBillDue,
   dueCutoff,
   sortDisconnectRows,
   createFetchBudget,
