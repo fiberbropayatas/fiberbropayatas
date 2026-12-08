@@ -1900,3 +1900,85 @@ body.dash-home .home .card-head .seg button.is-on {
   border-color: #fff;
 }
 body.dash-home .home .qa { color: #1c1e21; }
+
+/* Leaflet zoom buttons: admin link and box-sizing rules were hiding the glyphs. */
+body .leaflet-container a.leaflet-control-zoom-in,
+body .leaflet-container a.leaflet-control-zoom-out {
+  box-sizing: content-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  line-height: 1;
+  font-size: 18px;
+  font-weight: 700;
+  font-family: "Lucida Console", Monaco, monospace;
+  color: #1c1e21;
+  background: #fff;
+  text-indent: 0;
+  overflow: visible;
+}
+.leaflet-container.leaflet-touch a.leaflet-control-zoom-in,
+.leaflet-container.leaflet-touch a.leaflet-control-zoom-out {
+  width: 30px;
+  height: 30px;
+  font-size: 22px;
+}
+
+.bill-layout { min-width: 0; flex-wrap: wrap; }
+.bill-figs { flex: 1 1 9rem; min-width: 0; }
+.bill-figs div { min-width: 0; }
+.bill-figs dd {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+@media (max-width: 1280px) {
+  .ring-wrap, .ring { width: 108px; height: 108px; }
+  .ring-label { font-size: 1.15rem; }
+  .bill-figs dd { font-size: 0.92rem; }
+}
+@media (max-width: 1100px) {
+  .home-bot { grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.9fr); }
+}
+
+body.dash-home .home #recent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+}
+body.dash-home .home #recent-chips .chip {
+  background: #fff;
+  color: #1c1e21;
+  border: 1px solid #c5c9d1;
+}
+body.dash-home .home #recent-chips .chip-on,
+body.dash-home .home #recent-chips .chip-on:hover {
+  background: #b00000;
+  color: #fff;
+  border-color: #b00000;
+}
+
+body.dash-home .home .card-head .seg { flex-wrap: wrap; }
+body.dash-home .home .card-head .month-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: #fff;
+  color: #1c1e21;
+  border: 1px solid #fff;
+  border-radius: 999px;
+  padding: 0.28rem 0.7rem;
+  font-size: 0.85rem;
+}
+body.dash-home .home .card-head .month-custom input {
+  color: #1c1e21;
+  background: #fff;
+  color-scheme: light;
+  width: 9.5rem;
+  min-height: 1.5rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
