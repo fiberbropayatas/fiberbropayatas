@@ -553,6 +553,10 @@
   var unpaidPoll = null;
   var unpaidVis = null;
   var unpaidChannel = null;
+  var dashPoll = null;
+  var dashVis = null;
+  var dashPayChannel = null;
+  var dashInboxChannel = null;
 
   function iconSvg(name, className) {
     return "<svg class=\"" + className + "\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">" + (ICON_SHAPES[name] || "") + "</svg>";
@@ -2475,6 +2479,10 @@
       }));
       shell("<section class=\"panel\"><h1>Dashboard</h1></section>" + attentionHtml +
         "<section class=\"panel dash-section\"><h2>Collections</h2><p class=\"muted\">Money in today, this month, and items waiting on you.</p>" + moneyCards + "</section>" +
+        "<section class=\"panel dash-section\" id=\"dash-queues\"><h2>Live queues</h2><div class=\"dash-grid\">" +
+        "<article class=\"card\" id=\"dash-unprocessed\"><h3>Unprocessed Payments</h3><p class=\"muted\">Loading…</p></article>" +
+        "<article class=\"card\" id=\"dash-inbox\"><h3>Unreplied Messenger</h3><p class=\"muted\">Loading…</p></article>" +
+        "</div></section>" +
         "<section class=\"panel dash-section\"><h2>Billing</h2><p class=\"muted\">Bills coming due and what is still unpaid.</p>" + billCards + "</section>" +
         "<section class=\"panel dash-section\"><h2>Customers pipeline</h2><p class=\"muted\">Tap a stage to open that list.</p><div class=\"dash-funnel\">" + funnel +
         "<span class=\"funnel-total\"><span class=\"stat-label\">Total customers</span><span class=\"stat-value\">" + esc(customers.length) + "</span></span></div></section>" +
@@ -2492,6 +2500,7 @@
         };
       });
       paintTechStatus(gen);
+      startDashLive(gen);
       app.querySelectorAll("[data-copy]").forEach(function (button) {
         button.onclick = function () {
           var text = button.getAttribute("data-copy");
@@ -7017,6 +7026,198 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (unpaidChannel) { db.removeChannel(unpaidChannel); unpaidChannel = null; }
   }
 
+  function queueWaitingLabel(at) {
+    var then = new Date(at).getTime();
+    if (!at || isNaN(then)) return "";
+    var elapsed = Date.now() - then;
+    if (elapsed < 0) elapsed = 0;
+    var minutes = Math.floor(elapsed / 60000);
+    var hours = Math.floor(minutes / 60);
+    var days = Math.floor(hours / 24);
+    if (days > 0) return "Waiting " + days + "d " + (hours % 24) + "h";
+    if (hours > 0) return "Waiting " + hours + "h";
+    return "Waiting " + minutes + "m";
+  }
+
+  function queueWaitingLate(at) {
+    var then = new Date(at).getTime();
+    if (!at || isNaN(then)) return false;
+    return Date.now() - then > 24 * 60 * 60 * 1000;
+  }
+
+  function queueManilaClock(date) {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Manila",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false
+    }).format(date);
+  }
+
+  function queueManilaWhen(value) {
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Manila",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit"
+    }).format(date);
+  }
+
+  function oldestQueue(rows) {
+    var oldest = null;
+    (rows || []).forEach(function (row) {
+      if (!row.at) return;
+      if (!oldest || String(row.at) < String(oldest.at)) oldest = row;
+    });
+    if (!oldest) return "None waiting";
+    var when = oldest.time || queueManilaWhen(oldest.at);
+    var wait = queueWaitingLabel(oldest.at);
+    return when + (wait ? " · " + wait : "") + " · " + queueManilaClock(new Date(oldest.at));
+  }
+
+  function stopDashLive() {
+    if (dashPoll) { clearInterval(dashPoll); dashPoll = null; }
+    if (dashVis) { document.removeEventListener("visibilitychange", dashVis); dashVis = null; }
+    if (dashPayChannel && db) { db.removeChannel(dashPayChannel); dashPayChannel = null; }
+    if (dashInboxChannel && db) { db.removeChannel(dashInboxChannel); dashInboxChannel = null; }
+  }
+
+  function startDashLive(gen) {
+    stopDashLive();
+    var payBox = document.getElementById("dash-unprocessed");
+    var inboxBox = document.getElementById("dash-inbox");
+    if (!payBox || !inboxBox || !db) return;
+    function paintPay(html) { if (gen === viewGen && document.getElementById("dash-unprocessed")) document.getElementById("dash-unprocessed").innerHTML = html; }
+    function paintInbox(html) { if (gen === viewGen && document.getElementById("dash-inbox")) document.getElementById("dash-inbox").innerHTML = html; }
+    function sessionToken() {
+      return db.auth.getSession().then(function (result) {
+        return result && result.data && result.data.session && result.data.session.access_token || "";
+      });
+    }
+    function loadPay() {
+      return sessionToken().then(function (token) {
+        if (!token || gen !== viewGen) return;
+        var threads = [];
+        var partial = false;
+        function pull(cursor) {
+          var path = "/api/messenger/unprocessed-payments" + (cursor ? "?page_cursor=" + encodeURIComponent(cursor) : "");
+          return fetch(path, { headers: { Authorization: "Bearer " + token } }).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (payload) {
+              return { ok: response.ok, payload: payload || {} };
+            });
+          }).then(function (loaded) {
+            if (gen !== viewGen) return;
+            if (loaded.payload && loaded.payload.partial) { partial = true; return; }
+            if (!loaded.ok) {
+              if (threads.length) partial = true;
+              else partial = true;
+              return;
+            }
+            threads = threads.concat(loaded.payload.threads || []);
+            if (loaded.payload.next_cursor) return pull(loaded.payload.next_cursor);
+          });
+        }
+        return pull("").then(function () {
+          if (gen !== viewGen) return;
+          return db.from("messenger_payment_done").select("thread_key, message_id").then(function (saved) {
+            if (gen !== viewGen) return;
+            var done = {};
+            if (!saved.error) (saved.data || []).forEach(function (row) {
+              if (row.thread_key && row.message_id) done[row.thread_key + "\n" + row.message_id] = true;
+            });
+            var open = threads.filter(function (row) {
+              if (!row.thread_key || !row.message_id) return true;
+              return !done[row.thread_key + "\n" + row.message_id];
+            });
+            var late = open.filter(function (row) { return queueWaitingLate(row.at); }).length;
+            unpaidCount = open.length;
+            paintNav();
+            var warn = partial ? "<p class=\"muted\">Some conversations could not be loaded.</p>" : "";
+            paintPay("<h3>Unprocessed Payments</h3><p class=\"stat-value\">" + open.length + "</p>" +
+              "<p class=\"muted\">" + late + " waiting more than a day</p>" +
+              "<p class=\"muted\">Oldest: " + esc(oldestQueue(open)) + "</p>" + warn +
+              "<p><a class=\"btn secondary\" href=\"#unprocessed\">Open Unprocessed Payments</a></p>");
+          });
+        });
+      }).catch(function () {
+        if (gen !== viewGen) return;
+        paintPay("<h3>Unprocessed Payments</h3><p class=\"muted\">Some conversations could not be loaded.</p><p><a class=\"btn secondary\" href=\"#unprocessed\">Open Unprocessed Payments</a></p>");
+      });
+    }
+    function loadInbox() {
+      return sessionToken().then(function (token) {
+        if (!token || gen !== viewGen) return;
+        var threads = [];
+        var partial = false;
+        function pull(cursor, left) {
+          var path = "/api/messenger/unreplied" + (cursor ? "?page_cursor=" + encodeURIComponent(cursor) : "");
+          return fetch(path, { headers: { Authorization: "Bearer " + token } }).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (payload) {
+              return { ok: response.ok, payload: payload || {} };
+            });
+          }).then(function (loaded) {
+            if (gen !== viewGen) return;
+            if (!loaded.ok) { partial = true; return; }
+            threads = threads.concat(loaded.payload.threads || []);
+            var next = loaded.payload.next_cursor;
+            if (next && left > 1) return pull(next, left - 1);
+          });
+        }
+        return pull("", 3).then(function () {
+          if (gen !== viewGen) return;
+          return db.from("messenger_handled").select("thread_key, last_message_at").then(function (saved) {
+            if (gen !== viewGen) return;
+            var handled = {};
+            if (!saved.error) (saved.data || []).forEach(function (row) { handled[row.thread_key] = row; });
+            var open = threads.filter(function (row) {
+              if (!row.thread_key) return true;
+              var mark = handled[row.thread_key];
+              if (!mark || !mark.last_message_at || !row.at) return true;
+              var savedAt = new Date(mark.last_message_at).getTime();
+              var messageAt = new Date(row.at).getTime();
+              if (isNaN(savedAt) || isNaN(messageAt)) return true;
+              return savedAt < messageAt;
+            });
+            inboxCount = open.length;
+            paintNav();
+            var warn = partial ? "<p class=\"muted\">Some conversations could not be loaded.</p>" : "";
+            paintInbox("<h3>Unreplied Messenger</h3><p class=\"stat-value\">" + open.length + "</p>" +
+              "<p class=\"muted\">Oldest: " + esc(oldestQueue(open)) + "</p>" + warn +
+              "<p><a class=\"btn secondary\" href=\"#inbox\">Open Unreplied Messenger</a></p>");
+          });
+        });
+      }).catch(function () {
+        if (gen !== viewGen) return;
+        paintInbox("<h3>Unreplied Messenger</h3><p class=\"muted\">Some conversations could not be loaded.</p><p><a class=\"btn secondary\" href=\"#inbox\">Open Unreplied Messenger</a></p>");
+      });
+    }
+    function refreshAll() {
+      if (gen !== viewGen || route().name !== "dashboard") return;
+      if (document.visibilityState && document.visibilityState !== "visible") return;
+      loadPay();
+      loadInbox();
+    }
+    loadPay();
+    loadInbox();
+    dashPoll = setInterval(refreshAll, 60000);
+    dashVis = function () {
+      if (gen !== viewGen || route().name !== "dashboard") {
+        document.removeEventListener("visibilitychange", dashVis);
+        dashVis = null;
+        return;
+      }
+      if (document.visibilityState === "visible") refreshAll();
+    };
+    document.addEventListener("visibilitychange", dashVis);
+    dashPayChannel = db.channel("dash-pay-" + gen).on("postgres_changes", { event: "*", schema: "public", table: "messenger_payment_done" }, function () { loadPay(); }).subscribe();
+    dashInboxChannel = db.channel("dash-inbox-" + gen).on("postgres_changes", { event: "*", schema: "public", table: "messenger_handled" }, function () { loadInbox(); }).subscribe();
+  }
+
   function stopInboxLive() {
     if (inboxPoll) { clearInterval(inboxPoll); inboxPoll = null; }
     if (inboxVis) { document.removeEventListener("visibilitychange", inboxVis); inboxVis = null; }
@@ -7027,6 +7228,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     viewGen += 1;
     stopInboxLive();
     stopUnpaidLive();
+    stopDashLive();
     if (dispatchTimer) { clearInterval(dispatchTimer); dispatchTimer = null; }
     var current = route();
     var needed = NAV_PERM[current.name];
