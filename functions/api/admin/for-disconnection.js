@@ -266,7 +266,7 @@ export async function onRequestGet(context) {
     if (!token) return json({ error: "Messenger is not configured." }, 503);
     var today = manilaDay(new Date());
     var period = latestBillPeriod(today);
-    var people = await pagedGet(admin.access, "/rest/v1/customers?select=id,name,account_number,stage,account_status,facebook_name,fb_account,messenger&stage=eq.active&order=id", budget);
+    var people = await pagedGet(admin.access, "/rest/v1/customers?select=id,name,account_number,stage,account_status,referral_account,facebook_name,fb_account,messenger&stage=eq.active&order=id", budget);
     var bills = await pagedGet(admin.access, "/rest/v1/billing_history?select=customer_id,period,due_date,sheet_status&period=eq." + encodeURIComponent(period) + "&sheet_status=in.(unpaid,pending)&order=customer_id", budget);
     if (!people.ok) return json({ error: "Could not load customers." }, 502);
     if (!bills.ok) return json({ error: "Could not load billing history." }, 502);
@@ -342,6 +342,7 @@ export async function onRequestGet(context) {
         id: item.row.id,
         name: item.row.name || "Unnamed",
         account_number: item.row.account_number || "",
+        referral_account: String(item.row.referral_account || "").trim(),
         group: grouped.group,
         note: grouped.note || "",
         due: item.due,

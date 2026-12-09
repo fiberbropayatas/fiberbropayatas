@@ -1221,6 +1221,39 @@ button.dtr-card.is-off { opacity: 0.78; }
 .dtr-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.55rem 0.8rem; margin: 0.4rem 0 0.8rem; }
 .dtr-facts dt { font-size: 0.72rem; color: rgba(255, 255, 255, 0.55); }
 .dtr-facts dd { margin: 0; font-weight: 700; }
+.account-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.account-card {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0.3rem 0.55rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.account-card-name { font-weight: 700; }
+.account-card.is-on {
+  background: rgba(255, 0, 0, 0.28);
+  border-color: #ff0000;
+  box-shadow: inset 0 0 0 1px #ff0000;
+}
+@media (max-width: 700px) {
+  .account-cards { gap: 6px; }
+  .account-card { min-height: 32px; padding: 0.22rem 0.42rem; font-size: 0.78rem; }
+}
 .master-layout { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 12px; align-items: start; }
 .master-agents { display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow: auto; }
 .master-agent { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 0.35rem 0.5rem; color: inherit; cursor: pointer; font: inherit; }

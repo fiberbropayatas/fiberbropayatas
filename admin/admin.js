@@ -134,7 +134,7 @@
   var sessionEmail = "";
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", masterShown: 100, discQ: "", discAgent: "", discShown: 100 };
+  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", masterShown: 100, discQ: "", discAgent: "", discShown: 100, disconnectAccount: "" };
   var gcashUi = { account: "", q: "", from: "", to: "", limit: 300, detail: "", add: false, totals: null, books: {}, timer: 0, esc: false };
   var logUi = { account: "", q: "", from: "", to: "", limit: 300, add: false, totals: null, timer: 0, focusQ: false };
   var masterDetailId = "";
@@ -1018,6 +1018,22 @@
     });
   }
 
+  function appendAccountCard(parent, label, count, value, on, attr) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "account-card" + (on ? " is-on" : "");
+    button.setAttribute(attr || "data-agent", value);
+    var name = document.createElement("span");
+    name.className = "account-card-name";
+    name.textContent = label;
+    var badge = document.createElement("span");
+    badge.className = "nav-inbox-count";
+    badge.textContent = String(count);
+    button.appendChild(name);
+    button.appendChild(badge);
+    parent.appendChild(button);
+  }
+
   function renderMasterlist(mode) {
     var disconnectedOnly = mode === "disconnected";
     if (!disconnectedOnly) {
@@ -1196,11 +1212,6 @@
           "<td>" + (disconnectedOnly ? statusBadge(masterBucket(row)) : (hasMonthBill(row) ? "<span class=\"master-badge is-active\">EXISTING</span>" : "<span class=\"master-badge is-new\">NEW</span>")) + "</td></tr>";
       });
     });
-    var agentButtons = "<button type=\"button\" class=\"master-agent" + (ui[agentKey] ? "" : " is-on") + "\" data-agent=\"\">All <span class=\"nav-inbox-count\">" + searched.length + "</span></button>" +
-      agents.map(function (agent) {
-        var on = String(ui[agentKey]).toLowerCase() === agent.toLowerCase() ? " is-on" : "";
-        return "<button type=\"button\" class=\"master-agent" + on + "\" data-agent=\"" + esc(agent) + "\">" + esc(agent) + " <span class=\"nav-inbox-count\">" + agentCounts[agent] + "</span></button>";
-      }).join("");
     var more = matched.length > seen
       ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-more\">Show more</button><span class=\"muted\">" + seen + " of " + matched.length + "</span></div>"
       : "<p class=\"muted\">" + matched.length + " customers.</p>";
@@ -1216,15 +1227,23 @@
       "<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Customers") + "</h1></div>" +
       "<p class=\"muted\">" + (disconnectedOnly ? "Disconnected accounts on the masterlist." : "New and existing accounts on the masterlist.") + "</p>" +
       "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui[qKey]) + "\"></div>" +
-      "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Agent\">" + agentButtons + "</nav>" +
+      "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
       "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
       "<div class=\"table-card master-sheet\"><table><thead><tr>" +
       "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr></thead><tbody>" +
       (body || "<tr><td colspan=\"11\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
       (selected ? masterDetailShell(selected) : "") +
-      "</div></div>" + more
+      "</div>" + more
     );
+    var accountCards = document.getElementById("account-cards");
+    if (accountCards) {
+      appendAccountCard(accountCards, "All", searched.length, "", !ui[agentKey]);
+      agents.forEach(function (agent) {
+        var on = String(ui[agentKey]).toLowerCase() === agent.toLowerCase();
+        appendAccountCard(accountCards, agent, agentCounts[agent], agent, on);
+      });
+    }
     document.getElementById("master-q").addEventListener("input", function (event) {
       ui[qKey] = event.target.value.trim().toLowerCase();
       ui[shownKey] = 100;
@@ -7740,30 +7759,66 @@ var names = { left: "left", right: "right", nod: "nod" };
         var rows = loaded.payload.rows || [];
         disconnectCount = rows.length;
         paintNav();
-        var body = rows.map(function (row) {
-          var promise = row.promise;
-          var promiseText = "No";
-          if (promise) {
-            promiseText = "Yes · " + (promise.snippet || "") + " · " + (promise.date || "") + (promise.estimated ? " · estimated" : "");
+        function accountName(row) {
+          return String(row.referral_account || "").trim();
+        }
+        function paint() {
+          if (gen !== viewGen) return;
+          var counts = {};
+          rows.forEach(function (row) {
+            var account = accountName(row);
+            if (account) counts[account] = (counts[account] || 0) + 1;
+          });
+          var names = Object.keys(counts).sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: "base" }); });
+          var picked = "";
+          names.forEach(function (name) {
+            if (name.toLowerCase() === String(ui.disconnectAccount || "").toLowerCase()) picked = name;
+          });
+          ui.disconnectAccount = picked;
+          var shown = rows.filter(function (row) {
+            if (!picked) return true;
+            return accountName(row).toLowerCase() === picked.toLowerCase();
+          });
+          var body = shown.map(function (row) {
+            var promise = row.promise;
+            var promiseText = "No";
+            if (promise) {
+              promiseText = "Yes · " + (promise.snippet || "") + " · " + (promise.date || "") + (promise.estimated ? " · estimated" : "");
+            }
+            var pay = "None";
+            if (row.last_screenshot_at || row.last_receipt_at) {
+              pay = "Screenshot " + (row.last_screenshot_at || "none") + " · Receipt " + (row.last_receipt_at || "none");
+            }
+            return "<tr><td><a href=\"#customer/" + esc(row.id) + "\">" + esc(row.name || "Unnamed") + "</a></td>" +
+              "<td>" + esc(row.group || "") + (row.note ? "<div class=\"muted\">" + esc(row.note) + "</div>" : "") + "</td>" +
+              "<td>" + esc(row.due || "") + "</td><td>" + esc(row.days_past_due) + "</td><td>" + esc(promiseText) + "</td>" +
+              "<td>" + esc(row.last_customer_at || "No reply on record") + "</td><td>" + esc(pay) + "</td></tr>";
+          }).join("");
+          var note = loaded.payload.partial ? "<p class=\"muted\">Some older conversations could not be loaded. Try Refresh.</p>" : "";
+          shell("<section class=\"panel\"><h1>For Disconnection <span class=\"inbox-count\">" + rows.length + "</span></h1>" +
+            "<p class=\"muted\">Active customers 14 or more days past due, oldest due date first. Read only. This page does not disconnect anyone and does not send Messenger replies.</p>" +
+            note +
+            "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
+            "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"disconnect-refresh\">Refresh</button></div>" +
+            "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Group</th><th>Due date</th><th>Days past due</th><th>Promise</th><th>Last customer message</th><th>Messenger payment</th></tr></thead><tbody>" +
+            (body || "<tr><td colspan=\"7\">No customers in these groups.</td></tr>") + "</tbody></table></div></section>");
+          var cards = document.getElementById("account-cards");
+          if (cards) {
+            appendAccountCard(cards, "All", rows.length, "", !picked, "data-account-filter");
+            names.forEach(function (name) {
+              appendAccountCard(cards, name, counts[name], name, name === picked, "data-account-filter");
+            });
+            cards.querySelectorAll("[data-account-filter]").forEach(function (button) {
+              button.onclick = function () {
+                ui.disconnectAccount = button.getAttribute("data-account-filter") || "";
+                paint();
+              };
+            });
           }
-          var pay = "None";
-          if (row.last_screenshot_at || row.last_receipt_at) {
-            pay = "Screenshot " + (row.last_screenshot_at || "none") + " · Receipt " + (row.last_receipt_at || "none");
-          }
-          return "<tr><td><a href=\"#customer/" + esc(row.id) + "\">" + esc(row.name || "Unnamed") + "</a></td>" +
-            "<td>" + esc(row.group || "") + (row.note ? "<div class=\"muted\">" + esc(row.note) + "</div>" : "") + "</td>" +
-            "<td>" + esc(row.due || "") + "</td><td>" + esc(row.days_past_due) + "</td><td>" + esc(promiseText) + "</td>" +
-            "<td>" + esc(row.last_customer_at || "No reply on record") + "</td><td>" + esc(pay) + "</td></tr>";
-        }).join("");
-        var note = loaded.payload.partial ? "<p class=\"muted\">Some older conversations could not be loaded. Try Refresh.</p>" : "";
-        shell("<section class=\"panel\"><h1>For Disconnection <span class=\"inbox-count\">" + rows.length + "</span></h1>" +
-          "<p class=\"muted\">Active customers 14 or more days past due, oldest due date first. Read only. This page does not disconnect anyone and does not send Messenger replies.</p>" +
-          note +
-          "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"disconnect-refresh\">Refresh</button></div>" +
-          "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Group</th><th>Due date</th><th>Days past due</th><th>Promise</th><th>Last customer message</th><th>Messenger payment</th></tr></thead><tbody>" +
-          (body || "<tr><td colspan=\"7\">No customers in these groups.</td></tr>") + "</tbody></table></div></section>");
-        var refresh = document.getElementById("disconnect-refresh");
-        if (refresh) refresh.onclick = function () { renderForDisconnect(); };
+          var refresh = document.getElementById("disconnect-refresh");
+          if (refresh) refresh.onclick = function () { renderForDisconnect(); };
+        }
+        paint();
       });
     }).catch(function (error) {
       if (gen !== viewGen) return;
