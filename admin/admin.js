@@ -5852,7 +5852,7 @@
     return esc(text);
   }
 
-  var LOG_COLUMNS = "id, collection_date, created_at, investor_account, entry_type, client_name, fb_account, mode, amount, gcash_ref, remarks, period_label, content_type, unique_code, status, logged_by, customer_id, match_reason, cutoff, payment_id, source, processed_at";
+  var LOG_COLUMNS = "id, collection_date, created_at, investor_account, entry_type, client_name, fb_account, mode, amount, gcash_ref, remarks, period_label, content_type, unique_code, status, logged_by, customer_id, match_reason, cutoff, payment_id, source, processed_at, payments(proof_path)";
 
   function logQuery(from, to) {
     var query = db.from("virtual_logbook").select(LOG_COLUMNS).order("collection_date", { ascending: false }).order("created_at", { ascending: false });
@@ -5937,8 +5937,6 @@
       return "<option value=\"" + row.id + "\">" + esc((row.account_number ? row.account_number + " · " : "") + (row.name || "Customer")) + "</option>";
     }).join("");
     var check = "<svg class=\"log-check\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z\"/></svg>";
-    var cam = "<svg class=\"log-cam\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M9 3l1.8 2H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3.2L9 3zm3 5a5 5 0 1 0 .01 10.01A5 5 0 0 0 12 8z\"/></svg>";
-    var warn = "<svg class=\"log-warn\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z\"/></svg>";
     var groups = [];
     var byDate = {};
     rows.forEach(function (row) {
@@ -5955,9 +5953,13 @@
       group.rows.forEach(function (row) {
         var done = row.status === "processed" ? " is-done" : "";
         var remarks = row.period_label || row.remarks || "";
-        var pic = row.content_type
-          ? "<button type=\"button\" class=\"log-pic\" data-pic=\"" + row.id + "\" aria-label=\"Proof image\">" + cam + "</button>"
-          : "<span class=\"log-missing\" title=\"No proof\">" + warn + "</span>";
+        var proof = window.FiberBroLogImage ? FiberBroLogImage.proofPath(row.payments && row.payments.proof_path) : "";
+        var hasShot = window.FiberBroLogImage && FiberBroLogImage.type(row.content_type);
+        var pic = hasShot
+          ? "<button type=\"button\" class=\"log-shot\" data-log-shot=\"" + esc(row.id) + "\" aria-label=\"Payment screenshot\"><img class=\"unpaid-shot\" alt=\"Payment screenshot\"></button>"
+          : (proof
+            ? "<button type=\"button\" class=\"log-shot\" data-log-proof=\"" + esc(proof) + "\" aria-label=\"Payment screenshot\"><img class=\"unpaid-shot\" alt=\"Payment screenshot\"></button>"
+            : "<span class=\"muted\">—</span>");
         html += "<tr class=\"log-row" + done + "\">" +
           "<td>" + (done ? check : "") + "</td>" +
           "<td>" + esc(logDateLabel(row.collection_date)) + "</td>" +
@@ -5991,7 +5993,7 @@
       "<div class=\"field\"><label for=\"log-ref\">GCash ref</label><input id=\"log-ref\" required></div>" +
       "<div class=\"field\"><label for=\"log-amount\">Amount</label><input id=\"log-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
       "<div class=\"field\"><label for=\"log-month\">Month / remarks</label><input id=\"log-month\" placeholder=\"Nov_2026\"></div>" +
-      "<div class=\"field\"><label for=\"log-file\">Screenshot from Messenger</label><input id=\"log-file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"><a id=\"log-preview-link\" target=\"_blank\" rel=\"noopener\" hidden><img id=\"log-preview\" alt=\"Screenshot preview\" style=\"display:block;margin-top:8px;max-width:100%;max-height:480px;border-radius:8px;border:1px solid #444\"></a></div>" +
+      "<div class=\"field\"><label for=\"log-file\">Screenshot from Messenger</label><input id=\"log-file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp,image/gif\"><img id=\"log-preview\" alt=\"Screenshot preview\" hidden style=\"display:block;margin-top:8px;max-width:100%;max-height:480px;border-radius:8px;border:1px solid #444\"></div>" +
       "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save to queue</button><button type=\"button\" class=\"btn secondary\" id=\"log-ocr\">Read screenshot</button></div></form></section>" +
       "<div class=\"filters cust-filters\"><input id=\"log-q\" placeholder=\"Search name, ref, or account\" value=\"" + esc(logUi.q) + "\"></div>" +
       "<p class=\"muted\">" + esc(note) + "</p>" +
@@ -6051,15 +6053,19 @@
         renderLogbook();
       };
     });
-    app.querySelectorAll("[data-pic]").forEach(function (button) {
-      button.onclick = function () { openLogPicture(button); };
-    });
+    loadLogShots();
     document.getElementById("log-file").onchange = function () {
-      var f = this.files[0], img = document.getElementById("log-preview"), a = document.getElementById("log-preview-link");
-      if (!img || !a) return;
+      var f = this.files[0];
+      var img = document.getElementById("log-preview");
+      if (!img) return;
       if (img.src && img.src.indexOf("blob:") === 0) URL.revokeObjectURL(img.src);
-      if (f && /^image\/(jpeg|png|webp)$/.test(f.type)) { var u = URL.createObjectURL(f); img.src = u; a.href = u; a.hidden = false; }
-      else { img.removeAttribute("src"); a.removeAttribute("href"); a.hidden = true; }
+      if (f && /^(image\/jpeg|image\/png|image\/webp|image\/gif)$/.test(f.type)) {
+        img.src = URL.createObjectURL(f);
+        img.hidden = false;
+      } else {
+        img.removeAttribute("src");
+        img.hidden = true;
+      }
     };
     document.getElementById("log-ocr").onclick = function () {
       var file = document.getElementById("log-file").files[0];
@@ -6164,32 +6170,92 @@
     });
   }
 
-  function openLogPicture(button) {
-    var id = button.getAttribute("data-pic");
-    db.from("virtual_logbook").select("content_type, image_base64").eq("id", id).maybeSingle().then(function (result) {
-      if (result.error || !result.data || !result.data.image_base64) {
-        button.classList.add("is-broken");
-        return flash("No proof image for this entry.");
-      }
-      var box = document.getElementById("log-light");
-      if (!box) {
-        box = document.createElement("div");
-        box.id = "log-light";
-        box.className = "photo-lightbox";
-        box.innerHTML = "<img alt=\"Proof image\"><button type=\"button\" class=\"btn secondary\">Close</button>";
-        document.body.appendChild(box);
-        box.addEventListener("click", function (event) {
-          if (event.target === box || event.target.tagName === "BUTTON") box.hidden = true;
+  function logShotDash(button) {
+    var dash = document.createElement("span");
+    dash.className = "muted";
+    dash.textContent = "—";
+    if (button.parentNode) button.parentNode.replaceChild(dash, button);
+  }
+
+  function showLogShot(src) {
+    if (!src) return;
+    var box = document.getElementById("log-light");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "log-light";
+      box.className = "photo-lightbox";
+      box.hidden = true;
+      var img = document.createElement("img");
+      img.alt = "Payment screenshot";
+      var close = document.createElement("button");
+      close.type = "button";
+      close.className = "btn secondary";
+      close.textContent = "Close";
+      box.appendChild(img);
+      box.appendChild(close);
+      document.body.appendChild(box);
+      box.addEventListener("click", function (event) {
+        if (event.target === box || event.target === close) box.hidden = true;
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") box.hidden = true;
+      });
+    }
+    var picture = box.querySelector("img");
+    picture.alt = "Payment screenshot";
+    picture.src = src;
+    box.hidden = false;
+  }
+
+  function loadLogShots() {
+    var shots = [];
+    app.querySelectorAll("[data-log-shot]").forEach(function (button) {
+      var id = button.getAttribute("data-log-shot") || "";
+      if (/^[0-9a-f-]{36}$/i.test(id)) shots.push(id);
+      button.onclick = function () { if (button._logSrc) showLogShot(button._logSrc); };
+    });
+    var index = 0;
+    function next() {
+      if (route().name !== "logbook") return;
+      var slice = shots.slice(index, index + 15);
+      index += slice.length;
+      if (!slice.length) return;
+      db.from("virtual_logbook").select("id, content_type, image_base64").in("id", slice).then(function (result) {
+        if (route().name !== "logbook") return;
+        if (result.error) return next();
+        var map = {};
+        (result.data || []).forEach(function (row) { map[row.id] = row; });
+        slice.forEach(function (id) {
+          if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+          var button = app.querySelector("[data-log-shot=\"" + id + "\"]");
+          if (!button) return;
+          var row = map[id];
+          var src = row && window.FiberBroLogImage ? FiberBroLogImage.src(row.content_type, row.image_base64) : "";
+          var img = button.querySelector("img");
+          if (!src || !img) return logShotDash(button);
+          img.src = src;
+          button._logSrc = src;
         });
-      }
-      var img = box.querySelector("img");
-      img.alt = "Proof image";
-      img.onerror = function () {
-        img.alt = "Photo not available";
-        button.classList.add("is-broken");
-      };
-      img.src = "data:" + (result.data.content_type || "image/jpeg") + ";base64," + result.data.image_base64;
-      box.hidden = false;
+        next();
+      });
+    }
+    next();
+    app.querySelectorAll("[data-log-proof]").forEach(function (button) {
+      var path = button.getAttribute("data-log-proof");
+      button.onclick = function () { if (button._logSrc) showLogShot(button._logSrc); };
+      if (!path) return logShotDash(button);
+      db.storage.from("payment-proofs").createSignedUrl(path, 3600).then(function (signed) {
+        if (route().name !== "logbook" || !button.parentNode) return;
+        var url = "";
+        try {
+          var parsed = new URL(signed && signed.data && signed.data.signedUrl || "");
+          if (parsed.protocol === "https:" && /(^|\.)supabase\.co$/i.test(parsed.hostname)) url = parsed.href;
+        } catch (err) {}
+        var img = button.querySelector("img");
+        if (!url || !img) return logShotDash(button);
+        img.src = url;
+        button._logSrc = url;
+      }, function () { logShotDash(button); });
     });
   }
 
