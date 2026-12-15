@@ -3701,7 +3701,7 @@
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Billing</h1><p class=\"muted\">Loading bills…</p></section>");
     Promise.all([
-      db.from("invoices").select("*, customers(id, name, account_number, facebook_name, fb_account, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
+      db.from("invoices").select("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
       db.from("payments").select("*, customers(name, account_number, stage), invoices(period, id)").order("submitted_at", { ascending: false }),
       db.from("app_settings").select("key, value").in("key", ["grace_days"])
     ]).then(function (parts) {
@@ -3753,7 +3753,7 @@
       years.sort();
       function searchBlob(row) {
         var person = row.customers || {};
-        return ((person.name || "") + " " + (person.facebook_name || "") + " " + (person.fb_account || "") + " " + (person.account_number || "") + " " + (row.period || "") + " " + (row.id || "")).toLowerCase();
+        return ((person.name || "") + " " + (person.facebook_name || "") + " " + (person.fb_account || "") + " " + messengerStatusLabel(person.messenger_match) + " " + (person.account_number || "") + " " + (row.period || "") + " " + (row.id || "")).toLowerCase();
       }
       function billTone(row) {
         var person = row.customers || {};
@@ -3766,12 +3766,20 @@
         var text = String((person && (person.facebook_name || person.fb_account)) || "").trim();
         return text || "—";
       }
+      function messengerStatusLabel(match) {
+        if (match === "ambiguous" || match === "duplicate") return "duplicate FB name";
+        if (match === "matched" || match === "stored_psid" || match === "facebook_name" || match === "customer_name") return "matched";
+        return "no match";
+      }
+      function facebookCell(person) {
+        return esc(facebookLabel(person)) + "<br><span class=\"muted\">" + esc(messengerStatusLabel(person && person.messenger_match)) + "</span>";
+      }
       function billRow(row) {
         var person = row.customers || {};
         var tone = billTone(row);
         return "<tr class=\"tone-row tone-" + tone[0] + "\" data-search=\"" + esc(searchBlob(row)) + "\" data-status=\"" + esc(row.status) + "\" data-period=\"" + esc(row.period) + "\" data-month=\"" + esc(String(row.period || row.due_date || "").slice(5, 7)) + "\" data-year=\"" + esc(String(row.period || row.due_date || "").slice(0, 4)) + "\" data-bucket=\"" + esc(row._bucket) + "\">" +
           "<td data-label=\"Customer\">" + esc(person.name || "") + "<br><span class=\"muted\">" + esc(person.account_number || "") + "</span></td>" +
-          "<td data-label=\"Facebook name\">" + esc(facebookLabel(person)) + "</td>" +
+          "<td data-label=\"Facebook name\">" + facebookCell(person) + "</td>" +
           "<td data-label=\"Period\">" + esc(row.period) + "</td><td data-label=\"Amount\">" + esc(money(row.amount)) + "</td>" +
           "<td data-label=\"Old balance\">" + esc(money(row.previous_balance || 0)) + (newestOpen[row.customer_id] && newestOpen[row.customer_id].id !== row.id && Number(row.previous_balance) ? " <span class=\"muted\">on newer bill</span>" : "") + "</td>" +
           "<td data-label=\"Total due\">" + esc(money(rowDue(row))) + "</td>" +
