@@ -271,6 +271,65 @@ function tokenShapeOk(token) {
   return /^[a-f0-9]{64}$/.test(String(token || ""));
 }
 
+// One Pages invocation stays under the Workers free-plan cap of 50
+// subrequests. 45 leaves room for the list call and, on the first pass,
+// bill generation. A live send is 5 calls: inbound lookup, claim, text,
+// PDF upload, and the finish write. Any other automatic result is 1 log.
+var CRON_SUBREQUEST_CAP = 45;
+var CRON_PAGE_LIMIT = 40;
+var CRON_MAX_PASSES = 30;
+
+function cleanCursor(value) {
+  var text = String(value || "").trim();
+  if (!text) return "";
+  if (!/^[A-Za-z0-9-]{1,40}$/.test(text)) return "";
+  return text;
+}
+
+function cronAttemptCost(row, mode, allowlist) {
+  var normalized = normalizeMode(mode);
+  if (!row || !row.messenger_psid || row.messenger_match !== "matched") return 1;
+  if (normalized === "off" || normalized === "dry_run") return 1;
+  if (normalized === "allowlist" && !allowlistHas(allowlist, row.messenger_psid)) return 1;
+  return 5;
+}
+
+function cronPage(rows, mode, allowlist, alreadyUsed) {
+  var used = Number(alreadyUsed) || 0;
+  var taken = [];
+  var i;
+  for (i = 0; i < (rows || []).length; i++) {
+    var cost = cronAttemptCost(rows[i], mode, allowlist);
+    if (used + cost > CRON_SUBREQUEST_CAP) break;
+    used += cost;
+    taken.push(rows[i]);
+  }
+  return { taken: taken, used: used, stoppedEarly: taken.length < (rows || []).length };
+}
+
+function cronContinuation(fetched, taken, stoppedEarly, lastBill, pageLimit) {
+  var limit = pageLimit || CRON_PAGE_LIMIT;
+  if (!fetched || !taken || !lastBill) return { done: true, nextCursor: "" };
+  if (stoppedEarly || fetched >= limit) return { done: false, nextCursor: String(lastBill) };
+  return { done: true, nextCursor: "" };
+}
+
+function cronSkipsInvoice(sends, today) {
+  var day = String(today || "");
+  return (sends || []).some(function (row) {
+    if (!row) return false;
+    if (row.status === "sent" || row.status === "sending") return true;
+    return !!day && String(row.sent_on || "") === day;
+  });
+}
+
+function readCronStep(ok, body, cursor) {
+  if (!ok || !body || body.done || !body.next_cursor) return { stop: true, cursor: String(cursor || "") };
+  var next = cleanCursor(body.next_cursor);
+  if (!next || next === String(cursor || "")) return { stop: true, cursor: String(cursor || "") };
+  return { stop: false, cursor: next };
+}
+
 function esc(value) {
   return String(value == null ? "" : value)
     .replace(/&/g, "&amp;")
@@ -316,5 +375,14 @@ export {
   soaFileName,
   tokenShapeOk,
   renderSoaPage,
-  peso
+  peso,
+  CRON_SUBREQUEST_CAP,
+  CRON_PAGE_LIMIT,
+  CRON_MAX_PASSES,
+  cleanCursor,
+  cronAttemptCost,
+  cronPage,
+  cronContinuation,
+  cronSkipsInvoice,
+  readCronStep
 };
