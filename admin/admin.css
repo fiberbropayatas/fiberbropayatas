@@ -2018,3 +2018,50 @@ body.dash-home .home .card-head .month-custom input {
 
 .manual-wrap { margin: 0 0 16px; }
 .manual-body { margin-top: 12px; }
+
+/* Shared data-table sheet, matched to the Client Management masterlist. */
+.table-card.fb-table,
+.fb-table {
+  background: #1a1014;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+@media (min-width: 721px) {
+  .fb-table {
+    overflow: auto;
+    max-height: calc(100vh - 220px);
+    padding: 0;
+  }
+  .fb-table table {
+    font-size: 0.8rem;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .fb-table th,
+  .fb-table td {
+    padding: 0.32rem 0.45rem;
+    white-space: nowrap;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    vertical-align: middle;
+  }
+  .fb-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #1a1014;
+    color: rgba(255, 255, 255, 0.62);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .fb-table tbody tr:nth-child(even):not(.tone-row):not(.master-group) td {
+    background: rgba(255, 255, 255, 0.035);
+  }
+  .fb-table .master-group td {
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.06);
+    padding-top: 0.55rem;
+  }
+}
