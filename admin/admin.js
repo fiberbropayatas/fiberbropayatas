@@ -144,6 +144,13 @@
   var masterBillPeriod = "";
   var masterBillGen = 0;
   var billingTab = "bills";
+  var BILLING_TABS = { bills: "Bills", due: "Due date" };
+
+  function rememberBillingTab(tab) {
+    billingTab = BILLING_TABS[tab] ? tab : "bills";
+    try { sessionStorage.setItem("fiberbro-billing-tab", billingTab); } catch (err) {}
+    return billingTab;
+  }
 
   function esc(value) {
     return String(value == null ? "" : value)
@@ -3775,28 +3782,9 @@
       var dueRows = invoices.filter(function (row) {
         return (row.status === "unpaid" || row.status === "pending") && row.due_date && dayStart(row.due_date) >= today;
       }).slice().sort(function (a, b) { return String(a.due_date).localeCompare(String(b.due_date)); });
-      var pendingPays = payments.filter(function (row) { return row.status === "pending"; });
-      var confirmedPays = payments.filter(function (row) { return row.status === "confirmed"; });
-      function payRow(row) {
-        var person = row.customers || {};
-        var bill = row.invoices || {};
-        return "<tr data-search=\"" + esc(((person.name || "") + " " + (person.account_number || "") + " " + (bill.period || "") + " " + (row.id || "")).toLowerCase()) + "\" data-status=\"" + esc(row.status) + "\" data-month=\"" + esc(String(row.submitted_at || "").slice(5, 7)) + "\" data-year=\"" + esc(String(row.submitted_at || "").slice(0, 4)) + "\">" +
-          "<td data-label=\"Customer\">" + esc(person.name || "") + "<br><span class=\"muted\">" + esc(person.account_number || "") + "</span></td>" +
-          "<td data-label=\"Bill\">" + esc(bill.period || "") + "</td>" +
-          "<td data-label=\"Amount\">" + esc(money(row.amount)) + "</td>" +
-          "<td data-label=\"Method\">" + esc(row.method || "") + "</td>" +
-          "<td data-label=\"Reference\">" + esc(row.reference_no || "—") + "</td>" +
-          "<td data-label=\"When\">" + esc(manilaTime(row.submitted_at)) + "</td>" +
-          "<td data-label=\"Status\">" + statusPill(row.status) + (row.reject_reason ? "<br><span class=\"muted\">" + esc(row.reject_reason) + "</span>" : "") + "</td>" +
-          "<td data-label=\"Proof\"><div id=\"proof-" + row.id + "\"></div>" +
-          (row.proof_path ? "" : "<button type=\"button\" class=\"btn secondary\" data-view-proof=\"" + row.id + "\">View</button>") + "</td>" +
-          (row.status === "pending" ? "<td data-label=\"\"><input id=\"reject-" + row.id + "\" placeholder=\"Reject reason\"><div class=\"actions\"><button type=\"button\" class=\"btn\" data-confirm=\"" + row.id + "\">Confirm</button><button type=\"button\" class=\"btn secondary\" data-reject=\"" + row.id + "\">Reject</button></div></td>" : "<td></td>") +
-          "</tr>";
-      }
       var monthNow = manilaPeriod();
-      var tabs = ["bills", "due", "proofs", "history"].map(function (tab) {
-        var label = { bills: "Bills", due: "Due date", proofs: "Proof of payments", history: "Confirmed history" }[tab];
-        return "<button type=\"button\" data-bill-tab=\"" + tab + "\"" + (billingTab === tab ? " class=\"active\"" : "") + ">" + label + "</button>";
+      var tabs = Object.keys(BILLING_TABS).map(function (tab) {
+        return "<button type=\"button\" data-bill-tab=\"" + tab + "\"" + (billingTab === tab ? " class=\"active\"" : "") + ">" + BILLING_TABS[tab] + "</button>";
       }).join("");
       shell("<section class=\"panel\"><h1>Billing</h1><div class=\"stat-grid\">" + cards + "</div>" +
         "<p class=\"muted\">Grace period is " + graceDays + " day(s) after the due date. Change it under Settings.</p>" +
@@ -3820,13 +3808,8 @@
         (invoices.map(billRow).join("") || "<tr><td colspan=\"8\">No bills yet.</td></tr>") + "</tbody></table></div>" +
         "<div class=\"table-card fb-table\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
         (dueRows.map(billRow).join("") || "<tr><td colspan=\"8\">No upcoming due dates.</td></tr>") + "</tbody></table></div>" +
-        "<div class=\"table-card fb-table\" id=\"pane-proofs\"" + (billingTab === "proofs" ? "" : " hidden") + "><table id=\"bill-proof-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
-        (pendingPays.map(payRow).join("") || "<tr><td colspan=\"9\">No proofs waiting for review.</td></tr>") + "</tbody></table></div>" +
-        "<div class=\"table-card fb-table\" id=\"pane-history\"" + (billingTab === "history" ? "" : " hidden") + "><table id=\"bill-history-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
-        (confirmedPays.map(payRow).join("") || "<tr><td colspan=\"9\">No confirmed payments yet.</td></tr>") + "</tbody></table></div>" +
         "<section class=\"panel\" id=\"soa-log\"><h2>SOA Messenger log</h2><p class=\"muted\">Loading…</p></section>");
       if (parts[1].error) flash("Payments could not be loaded. Apply supabase/migrations/20261119_finance_billing.sql if reject reasons are missing. " + errText(parts[1].error));
-      pendingPays.concat(confirmedPays).forEach(function (row) { if (row.proof_path) proofThumb(row.proof_path, "proof-" + row.id); });
       document.getElementById("bill-customer").onchange = function (event) {
         var row = state.customers.filter(function (item) { return item.id === event.target.value; })[0];
         if (row) document.getElementById("bill-amount").value = row.monthly_bill || row.price || "";
@@ -3855,8 +3838,8 @@
       };
       document.querySelectorAll("[data-bill-tab]").forEach(function (button) {
         button.onclick = function () {
-          billingTab = button.getAttribute("data-bill-tab");
-          ["bills", "due", "proofs", "history"].forEach(function (tab) {
+          rememberBillingTab(button.getAttribute("data-bill-tab"));
+          Object.keys(BILLING_TABS).forEach(function (tab) {
             var pane = document.getElementById("pane-" + tab);
             if (pane) pane.hidden = tab !== billingTab;
             if (button.parentNode) {
@@ -3870,7 +3853,7 @@
         var status = document.getElementById("bill-status").value;
         var month = document.getElementById("bill-month").value;
         var year = document.getElementById("bill-year").value;
-        app.querySelectorAll("#bill-table tbody tr, #bill-due-table tbody tr, #bill-proof-table tbody tr, #bill-history-table tbody tr").forEach(function (row) {
+        app.querySelectorAll("#bill-table tbody tr, #bill-due-table tbody tr").forEach(function (row) {
           if (!row.getAttribute("data-search")) return;
           var statusOk = !status || (status === "open" ? (row.getAttribute("data-status") === "unpaid" || row.getAttribute("data-status") === "pending") : (row.getAttribute("data-status") === status || row.getAttribute("data-bucket") === status));
           row.hidden = (q && row.getAttribute("data-search").indexOf(q) === -1) || !statusOk ||
@@ -3917,49 +3900,7 @@
         button.onclick = function () { downloadReceipt(button.getAttribute("data-rcpt"), button.getAttribute("data-invoice")); };
       });
       loadReceiptPanel(gen);
-      app.querySelectorAll("[data-view-proof]").forEach(function (button) {
-        button.onclick = function () { showStoredProof(button.getAttribute("data-view-proof")); };
-      });
-      app.querySelectorAll("[data-confirm]").forEach(function (button) {
-        button.onclick = function () { reviewPayment(button.getAttribute("data-confirm"), "confirmed", ""); };
-      });
-      app.querySelectorAll("[data-reject]").forEach(function (button) {
-        button.onclick = function () {
-          var id = button.getAttribute("data-reject");
-          var reasonEl = document.getElementById("reject-" + id);
-          reviewPayment(id, "rejected", reasonEl ? reasonEl.value.trim() : "");
-        };
-      });
     }).catch(function (error) { flash(errText(error)); });
-  }
-
-  function reviewPayment(id, status, reason) {
-    if (status === "rejected" && !reason) return flash("Add a reject reason.");
-    var patch = {
-      status: status,
-      confirmed_by: sessionEmail,
-      confirmed_at: new Date().toISOString()
-    };
-    if (status === "rejected") patch.reject_reason = reason;
-    db.from("payments").update(patch).eq("id", id).then(function (update) {
-      if (update.error) return flash(errText(update.error));
-      flash(status === "confirmed" ? "Payment confirmed." : "Payment rejected.", true);
-      renderBilling();
-    });
-  }
-
-  function showStoredProof(paymentId) {
-    var box = document.getElementById("proof-" + paymentId);
-    if (!box) return;
-    box.innerHTML = "<p class=\"muted\">Loading…</p>";
-    db.from("payment_proof_files").select("content_type, image_base64").eq("payment_id", paymentId).maybeSingle().then(function (result) {
-      if (result.error || !result.data) {
-        box.innerHTML = "<p class=\"muted\">No stored screenshot for this payment.</p>";
-        return;
-      }
-      var src = "data:" + result.data.content_type + ";base64," + result.data.image_base64;
-      box.innerHTML = "<a href=\"" + src + "\" target=\"_blank\" rel=\"noopener\"><img class=\"id-thumb\" alt=\"Payment proof\" src=\"" + src + "\"></a>";
-    });
   }
 
   function openBillDocument(customerId, invoiceId, kind) {
@@ -8526,7 +8467,20 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (current.name === "technicians") return renderPeople("technicians");
     if (current.name === "tickets") return renderTickets();
     if (current.name === "admins") return renderAdmins();
-    if (current.name === "billing") return renderBilling();
+    if (current.name === "billing") {
+      if (current.id === "proofs" || current.id === "history") {
+        rememberBillingTab("bills");
+        location.hash = "billing";
+        return;
+      }
+      if (BILLING_TABS[current.id]) rememberBillingTab(current.id);
+      else {
+        var storedTab = "";
+        try { storedTab = sessionStorage.getItem("fiberbro-billing-tab") || ""; } catch (err) { storedTab = ""; }
+        rememberBillingTab(storedTab || billingTab);
+      }
+      return renderBilling();
+    }
     if (current.name === "finance") return renderFinance();
     if (current.name === "gcash") return renderGcash();
     if (current.name === "logbook") return renderLogbook();
