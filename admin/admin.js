@@ -1034,7 +1034,7 @@
       "<div class=\"filters cust-filters\"><input id=\"q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui.q) + "\">" +
       "<select id=\"area\">" + areaOptions + "</select></div>" +
       toneLegend([["paid", "No balance"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
-      "<div class=\"table-card cust-table\"><table><thead><tr><th>Name</th><th>Account</th><th>Mobile</th><th>Area</th><th>Stage</th><th></th></tr></thead><tbody>" +
+      "<div class=\"table-card fb-table cust-table\"><table><thead><tr><th>Name</th><th>Account</th><th>Mobile</th><th>Area</th><th>Stage</th><th></th></tr></thead><tbody>" +
       (rows || "<tr><td colspan=\"6\">No customers in this view.</td></tr>") + "</tbody></table></div>"
     );
     document.getElementById("q").addEventListener("input", function (event) {
@@ -1270,7 +1270,7 @@
       "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui[qKey]) + "\"></div>" +
       "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
       "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
-      "<div class=\"table-card master-sheet\"><table><thead><tr>" +
+      "<div class=\"table-card fb-table master-sheet\"><table><thead><tr>" +
       "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr></thead><tbody>" +
       (body || "<tr><td colspan=\"11\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
@@ -2243,7 +2243,7 @@
       "<label class=\"field check\"><input id=\"p-active\" type=\"checkbox\" checked> Active</label>" +
       "<input type=\"hidden\" id=\"p-id\"><div class=\"actions\"><button class=\"btn\" type=\"submit\">Save</button><button class=\"btn secondary\" type=\"button\" id=\"p-clear\">Clear</button></div></form>") +
       "</section>" +
-      "<div class=\"table-card\"><table><thead><tr><th>Name</th><th>Details</th><th>Status</th><th></th></tr></thead><tbody>" + (body || "<tr><td colspan=\"4\">No records yet.</td></tr>") + "</tbody></table></div>"
+      "<div class=\"table-card fb-table\"><table><thead><tr><th>Name</th><th>Details</th><th>Status</th><th></th></tr></thead><tbody>" + (body || "<tr><td colspan=\"4\">No records yet.</td></tr>") + "</tbody></table></div>"
     );
     document.getElementById("person-form").onsubmit = function (event) {
       event.preventDefault();
@@ -2352,7 +2352,7 @@
           "<option value=\"resolved\"" + (filter === "resolved" ? " selected" : "") + ">Resolved</option>" +
           "<option value=\"all\"" + (filter === "all" ? " selected" : "") + ">All</option>" +
           "</select></label></section>" +
-          "<div class=\"table-card\"><table><thead><tr><th>Ticket no</th><th>Customer</th><th>Status</th><th>Technician</th><th>Created</th></tr></thead><tbody>" +
+          "<div class=\"table-card fb-table\"><table><thead><tr><th>Ticket no</th><th>Customer</th><th>Status</th><th>Technician</th><th>Created</th></tr></thead><tbody>" +
           (body || "<tr><td colspan=\"5\">No tickets yet.</td></tr>") + "</tbody></table></div>");
         var picker = document.getElementById("install-filter");
         if (picker) picker.onchange = function () { filter = picker.value; paint(); };
@@ -2385,7 +2385,7 @@
     shell("<section class=\"panel\"><h1>Admins</h1><p class=\"muted\">Only these Gmail addresses can use the portal. The check is in the database, not only on this page.</p>" +
       manualSection("admins", "<form id=\"admin-form\" class=\"toolbar\"><input id=\"admin-email\" type=\"email\" placeholder=\"name@gmail.com\" required><button class=\"btn\" type=\"submit\">Add admin</button></form>") +
       "</section>" +
-      "<div class=\"table-card\"><table><thead><tr><th>Email</th><th></th></tr></thead><tbody>" + (body || "<tr><td colspan=\"2\">No admins yet.</td></tr>") + "</tbody></table></div>");
+      "<div class=\"table-card fb-table\"><table><thead><tr><th>Email</th><th></th></tr></thead><tbody>" + (body || "<tr><td colspan=\"2\">No admins yet.</td></tr>") + "</tbody></table></div>");
     document.getElementById("admin-form").onsubmit = function (event) {
       event.preventDefault();
       var email = document.getElementById("admin-email").value.trim().toLowerCase();
@@ -3607,7 +3607,7 @@
       "<div class=\"filters\"><select id=\"history-year\"><option value=\"\">All years</option>" + years.map(function (year) { return "<option>" + esc(year) + "</option>"; }).join("") + "</select>" +
       "<select id=\"history-month\"><option value=\"\">All months</option>" + ["01","02","03","04","05","06","07","08","09","10","11","12"].map(function (month) { return "<option value=\"" + month + "\">" + month + "</option>"; }).join("") + "</select>" +
       "<select id=\"history-method\"><option value=\"\">All methods</option><option>gcash</option><option>maya</option><option>bank</option><option>cash</option><option>other</option></select></div>" +
-      "<div class=\"table-card\"><table id=\"history-table\"><thead><tr><th>When</th><th>Type</th><th>Method</th><th>Status</th><th>Charge</th><th>Credit</th><th>Balance</th></tr></thead><tbody>" +
+      "<div class=\"table-card fb-table\"><table id=\"history-table\"><thead><tr><th>When</th><th>Type</th><th>Method</th><th>Status</th><th>Charge</th><th>Credit</th><th>Balance</th></tr></thead><tbody>" +
       (rows || "<tr><td colspan=\"7\">No transactions yet.</td></tr>") + "</tbody></table></div>");
   }
 
@@ -3816,13 +3816,13 @@
         "<select id=\"bill-month\"><option value=\"\">All months</option>" + ["01","02","03","04","05","06","07","08","09","10","11","12"].map(function (month) { return "<option value=\"" + month + "\">" + month + "</option>"; }).join("") + "</select>" +
         "<select id=\"bill-year\"><option value=\"\">All years</option>" + years.map(function (year) { return "<option>" + esc(year) + "</option>"; }).join("") + "</select></div>" +
         toneLegend([["paid", "Paid"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
-        "<div class=\"table-card\" id=\"pane-bills\"" + (billingTab === "bills" ? "" : " hidden") + "><table id=\"bill-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\" id=\"pane-bills\"" + (billingTab === "bills" ? "" : " hidden") + "><table id=\"bill-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
         (invoices.map(billRow).join("") || "<tr><td colspan=\"8\">No bills yet.</td></tr>") + "</tbody></table></div>" +
-        "<div class=\"table-card\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
         (dueRows.map(billRow).join("") || "<tr><td colspan=\"8\">No upcoming due dates.</td></tr>") + "</tbody></table></div>" +
-        "<div class=\"table-card\" id=\"pane-proofs\"" + (billingTab === "proofs" ? "" : " hidden") + "><table id=\"bill-proof-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\" id=\"pane-proofs\"" + (billingTab === "proofs" ? "" : " hidden") + "><table id=\"bill-proof-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
         (pendingPays.map(payRow).join("") || "<tr><td colspan=\"9\">No proofs waiting for review.</td></tr>") + "</tbody></table></div>" +
-        "<div class=\"table-card\" id=\"pane-history\"" + (billingTab === "history" ? "" : " hidden") + "><table id=\"bill-history-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\" id=\"pane-history\"" + (billingTab === "history" ? "" : " hidden") + "><table id=\"bill-history-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
         (confirmedPays.map(payRow).join("") || "<tr><td colspan=\"9\">No confirmed payments yet.</td></tr>") + "</tbody></table></div>" +
         "<section class=\"panel\" id=\"soa-log\"><h2>SOA Messenger log</h2><p class=\"muted\">Loading…</p></section>");
       if (parts[1].error) flash("Payments could not be loaded. Apply supabase/migrations/20261119_finance_billing.sql if reject reasons are missing. " + errText(parts[1].error));
@@ -4052,7 +4052,7 @@
         return "<tr><td>" + esc(row.bill_number || "—") + "</td><td>" + esc(soaSendLabel(row.status)) + "</td><td>" + esc(row.mode || "") + "</td><td>" + esc(row.sent_at || "") + "</td><td>" + esc(row.graph_message || "") + "</td></tr>";
       }).join("");
       box.innerHTML = "<h2>SOA Messenger log</h2><p class=\"muted\">Read only. Automatic sending stays off until SOA send mode is changed.</p>" +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Bill number</th><th>Result</th><th>Mode</th><th>When</th><th>Note</th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Bill number</th><th>Result</th><th>Mode</th><th>When</th><th>Note</th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"5\">No SOA messages yet.</td></tr>") + "</tbody></table></div>";
     });
   }
@@ -4100,11 +4100,11 @@
     db.from("receipt_docs").select("id, receipt_no, kind, amount, voided, void_reason, created_at, customers(name)").order("created_at", { ascending: false }).limit(15).then(function (res) {
       if (gen !== viewGen || res.error || !app) return;
       var rows = res.data || [];
-      var html = "<section class=\"panel\"><h2>Receipt numbers</h2>" + (rows.length ? "<table><thead><tr><th>Number</th><th>Customer</th><th>Kind</th><th>Amount</th><th></th></tr></thead><tbody>" + rows.map(function (row) {
+      var html = "<section class=\"panel\"><h2>Receipt numbers</h2>" + (rows.length ? "<div class=\"table-card fb-table\"><table><thead><tr><th>Number</th><th>Customer</th><th>Kind</th><th>Amount</th><th></th></tr></thead><tbody>" + rows.map(function (row) {
         var person = row.customers || {};
         return "<tr><td>" + esc(row.receipt_no) + (row.voided ? " · VOID" : "") + "</td><td>" + esc(person.name || "") + "</td><td>" + esc(row.kind) + "</td><td>" + esc(money(row.amount)) + "</td><td>" +
           (row.voided ? esc(row.void_reason || "") : "<button type=\"button\" class=\"btn secondary\" data-void-rcpt=\"" + esc(row.id) + "\">Void</button>") + "</td></tr>";
-      }).join("") + "</tbody></table>" : "<p class=\"muted\">No numbered receipts yet.</p>") + "</section>";
+      }).join("") + "</tbody></table></div>" : "<p class=\"muted\">No numbered receipts yet.</p>") + "</section>";
       app.insertAdjacentHTML("beforeend", html);
       app.querySelectorAll("[data-void-rcpt]").forEach(function (button) {
         button.onclick = function () {
@@ -4138,13 +4138,13 @@
       var roleOptions = "<option value=\"\">No role</option>" + roles.map(function (role) {
         return "<option value=\"" + esc(role.id) + "\">" + esc(role.name) + "</option>";
       }).join("");
-      var matrix = "<table><thead><tr><th>Module</th>" + PERM_ACTIONS.map(function (action) {
+      var matrix = "<div class=\"table-card fb-table\"><table><thead><tr><th>Module</th>" + PERM_ACTIONS.map(function (action) {
         return "<th>" + esc(action) + "</th>";
       }).join("") + "</tr></thead><tbody>" + PERM_MODULES.map(function (mod) {
         return "<tr><td>" + esc(mod) + "</td>" + PERM_ACTIONS.map(function (action) {
           return "<td><input type=\"checkbox\" data-grant=\"" + esc(mod) + "|" + esc(action) + "\"></td>";
         }).join("") + "</tr>";
-      }).join("") + "</tbody></table>";
+      }).join("") + "</tbody></table></div>";
       shell(
         "<section class=\"panel\"><h1>Roles and permissions</h1>" +
         manualSection("roles",
@@ -4249,10 +4249,10 @@
         if (res.error) { body.innerHTML = "<p>" + esc(errText(res.error)) + "</p>"; return; }
         var rows = res.data || [];
         var total = res.count || 0;
-        body.innerHTML = "<p class=\"muted\">" + esc(String(total)) + " rows</p><table><thead><tr><th>When</th><th>User</th><th>Action</th><th>Table</th><th>Record</th><th></th></tr></thead><tbody>" +
+        body.innerHTML = "<p class=\"muted\">" + esc(String(total)) + " rows</p><div class=\"table-card fb-table\"><table><thead><tr><th>When</th><th>User</th><th>Action</th><th>Table</th><th>Record</th><th></th></tr></thead><tbody>" +
           rows.map(function (row) {
             return "<tr><td>" + esc(row.at || "") + "</td><td>" + esc(row.actor) + "</td><td>" + esc(row.action) + "</td><td>" + esc(row.table_name) + "</td><td>" + esc(row.record_id || "") + "</td><td><button type=\"button\" class=\"btn secondary\" data-audit=\"" + esc(row.id) + "\">View</button></td></tr>";
-          }).join("") + "</tbody></table><p id=\"audit-detail\"></p>" +
+          }).join("") + "</tbody></table></div><p id=\"audit-detail\"></p>" +
           "<button type=\"button\" class=\"btn secondary\" id=\"audit-prev\"" + (start ? "" : " disabled") + ">Previous</button> " +
           "<button type=\"button\" class=\"btn secondary\" id=\"audit-next\"" + (start + 50 < total ? "" : " disabled") + ">Next</button>";
         var prev = document.getElementById("audit-prev");
@@ -4307,11 +4307,11 @@
         "<label>Serial<input id=\"md-serial\" required></label><label>Customer id<input id=\"md-cust\"></label>" +
         "<label>Event<select id=\"md-event\"><option>install</option><option>return</option></select></label>" +
         "<button class=\"btn\" type=\"submit\">Save modem</button></form>") +
-        "<table><thead><tr><th>SKU</th><th>Name</th><th>Available</th><th>Reserved</th><th>Issued</th><th>Damaged</th><th>Min</th><th>Location</th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>SKU</th><th>Name</th><th>Available</th><th>Reserved</th><th>Issued</th><th>Damaged</th><th>Min</th><th>Location</th></tr></thead><tbody>" +
         items.map(function (row) {
           var low = Number(row.qty_available) <= Number(row.min_level);
           return "<tr" + (low ? " style=\"background:#fff4e8\"" : "") + "><td>" + esc(row.sku) + "</td><td>" + esc(row.name) + (low ? " · Low" : "") + "</td><td>" + esc(row.qty_available) + "</td><td>" + esc(row.qty_reserved) + "</td><td>" + esc(row.qty_issued) + "</td><td>" + esc(row.qty_damaged) + "</td><td>" + esc(row.min_level) + "</td><td>" + esc(row.location || "") + "</td></tr>";
-        }).join("") + "</tbody></table></section>" +
+        }).join("") + "</tbody></table></div></section>" +
         "<section class=\"panel\"><h2>Recent movements</h2><ul>" +
         (parts[1].error ? [] : (parts[1].data || [])).map(function (row) {
           var item = row.inventory_items || {};
@@ -4379,11 +4379,11 @@
         if (res.error) { box.innerHTML = "<p>" + esc(errText(res.error)) + "</p>"; return; }
         var rows = res.data || [];
         var legend = toneLegend([["unassigned", "Unassigned"], ["assigned", "Assigned"], ["progress", "In Progress"], ["resolved", "Resolved"]]);
-        box.innerHTML = legend + (rows.length ? "<table><thead><tr><th>Technician</th><th>Status</th></tr></thead><tbody>" + rows.map(function (row) {
+        box.innerHTML = legend + (rows.length ? "<div class=\"table-card fb-table\"><table><thead><tr><th>Technician</th><th>Status</th></tr></thead><tbody>" + rows.map(function (row) {
           var kind = (row.status === "working") ? "progress" : ((row.status === "assigned" || row.status === "on_the_way") ? "assigned" : "unassigned");
           var label = kind === "progress" ? "In Progress" : (kind === "assigned" ? "Assigned" : "Unassigned");
           return "<tr class=\"tone-row tone-" + kind + "\"><td data-label=\"Technician\">" + esc(row.name || "") + "</td><td data-label=\"Status\">" + toneChip(kind, label) + " <span class=\"muted\">" + esc(labels[row.status] || row.status || "") + "</span></td></tr>";
-        }).join("") + "</tbody></table>" : "<p>No active technicians.</p>");
+        }).join("") + "</tbody></table></div>" : "<p>No active technicians.</p>");
       });
     }
     pull();
@@ -4556,7 +4556,7 @@
           "<div class=\"field\"><label for=\"expense-receipt\">Receipt photo</label><input id=\"expense-receipt\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></div>" +
           "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save expense</button><button type=\"button\" class=\"btn secondary\" id=\"expense-read\">Read amount</button><button type=\"button\" class=\"btn secondary\" id=\"expense-cancel\">Cancel</button></div>" +
           "</form></div></div>") +
-          "<div class=\"table-card\"><table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Remarks</th><th>Status</th><th>Receipt</th><th></th></tr></thead><tbody>" +
+          "<div class=\"table-card fb-table\"><table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Remarks</th><th>Status</th><th>Receipt</th><th></th></tr></thead><tbody>" +
           (body || "<tr><td colspan=\"7\">No expenses for this filter.</td></tr>") + "</tbody></table></div></section>");
         ["fin-month", "fin-year", "fin-category", "fin-status"].forEach(function (id) {
           document.getElementById(id).onchange = function () {
@@ -5780,7 +5780,7 @@
       "</div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"GCash account\">" + side + "</nav>" +
       "<div class=\"gcash-split" + (detail ? " is-open" : "") + "\">" +
-      "<div class=\"table-card gcash-sheet\"><table><thead><tr>" +
+      "<div class=\"table-card fb-table gcash-sheet\"><table><thead><tr>" +
       "<th>Timestamp</th><th>GCash Account</th><th>Date</th><th>Ref number</th><th>Amount</th><th>Status</th><th>Client Name</th><th>Processed By</th><th>GCash Screenshot</th><th>Account</th><th>Duplicate</th><th></th>" +
       "</tr></thead><tbody>" + (body || "<tr><td colspan=\"12\">No refs in this view.</td></tr>") + "</tbody></table></div>" +
       detail + "</div></div>"
@@ -6167,7 +6167,7 @@
       (flags.full && !logUi.q ? "<button type=\"button\" class=\"btn secondary\" id=\"log-more\">Show more</button>" : "") +
       "</div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Account\">" + side + "</nav>" +
-      "<div class=\"table-card log-sheet\"><table><thead><tr>" +
+      "<div class=\"table-card fb-table log-sheet\"><table><thead><tr>" +
       "<th></th><th>Collection Date</th><th>Account</th><th>Type</th><th>Name</th><th>FB Account</th><th>Mode</th><th>Amount</th><th>GCash Ref number</th><th>Remarks</th><th>Picture</th><th>Unique Code</th><th>Status</th><th>Logged By</th><th></th>" +
       "</tr></thead><tbody>" + (body || "<tr><td colspan=\"15\">No entries in this view.</td></tr>") + "</tbody></table></div></div>" +
       "<section class=\"panel\" id=\"log-detail\" hidden><h2>Review</h2><div id=\"log-detail-body\"></div></section>"
@@ -6398,7 +6398,7 @@
         "<div class=\"field\"><label>Gmail</label><input id=\"staff-email\" type=\"email\" required></div>" +
         "<div class=\"field\"><label>Role</label><select id=\"staff-role\"><option value=\"tech\">tech</option><option value=\"admin\">admin</option><option value=\"payroll_admin\">payroll_admin</option><option value=\"investor\">investor</option></select></div>" +
         "<button class=\"btn\" type=\"submit\">Add staff</button></form>") + "</section>" +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Duty</th><th>Active</th><th></th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Duty</th><th>Active</th><th></th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"6\">No staff yet.</td></tr>") + "</tbody></table></div>");
       document.getElementById("staff-form").onsubmit = function (event) {
         event.preventDefault();
@@ -6463,9 +6463,9 @@
         "<div class=\"field\"><label>Date</label><input id=\"pull-date\" type=\"date\"></div>" +
         "<button class=\"btn\" type=\"submit\">Record pullout</button></form>") +
         "</section>" +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Serial</th><th>Brand</th><th>Type</th><th>Condition</th><th>Availability</th><th>Customer</th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Serial</th><th>Brand</th><th>Type</th><th>Condition</th><th>Availability</th><th>Customer</th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"6\">No modems yet.</td></tr>") + "</tbody></table></div>" +
-        "<section class=\"panel\"><h2>In / out log</h2><div class=\"table-wrap\"><table><thead><tr><th>When</th><th>Action</th><th>Note</th><th>By</th></tr></thead><tbody>" +
+        "<section class=\"panel\"><h2>In / out log</h2><div class=\"table-card fb-table\"><table><thead><tr><th>When</th><th>Action</th><th>Note</th><th>By</th></tr></thead><tbody>" +
         (logBody || "<tr><td colspan=\"4\">No log yet.</td></tr>") + "</tbody></table></div></section>");
       document.getElementById("modem-form").onsubmit = function (event) {
         event.preventDefault();
@@ -6542,7 +6542,7 @@
         "<div class=\"field\"><label>Address</label><input id=\"in-address\"></div>" +
         "<div class=\"field check\"><input id=\"in-consent\" type=\"checkbox\"><label for=\"in-consent\">Customer agreed to the data privacy notice</label></div>" +
         "<button class=\"btn\" type=\"submit\">Save client and open installation</button></form>") + "</section>" +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Ticket</th><th>Type</th><th>Customer</th><th>Issue</th><th>Status</th><th>Tech</th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Ticket</th><th>Type</th><th>Customer</th><th>Issue</th><th>Status</th><th>Tech</th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"6\">No tickets yet.</td></tr>") + "</tbody></table></div>");
       document.getElementById("ops-form").onsubmit = function (event) {
         event.preventDefault();
@@ -6809,7 +6809,7 @@
         "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"face-cam\">Open camera</button><button class=\"btn\" id=\"face-save\" type=\"submit\">Save face</button></div></form>") +
         "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"kiosk-reg\">Register office phone</button></div>" +
         "<p id=\"kiosk-token\" class=\"muted\"></p></section>" +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Position</th><th>Rate</th><th>Monthly</th><th>Shift</th><th>Rest day</th><th>Active</th><th>Face</th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Name</th><th>Position</th><th>Rate</th><th>Monthly</th><th>Shift</th><th>Rest day</th><th>Active</th><th>Face</th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"8\">No employees yet.</td></tr>") + "</tbody></table></div>" +
         "<div id=\"face-modal\" class=\"modal\" hidden><div class=\"modal-card\"><img id=\"face-large\" alt=\"Enrolled face\" style=\"width:100%;height:auto;border-radius:12px\"><button type=\"button\" class=\"btn secondary\" id=\"face-close\">Close</button></div></div>");
       function clearEmployee() {
@@ -7141,7 +7141,7 @@ var names = { left: "left", right: "right", nod: "nod" };
           return "<tr><td>" + esc(row.work_date) + "</td><td>" + esc(row.punch_type) + "</td><td>" + esc(manilaTime(row.punched_at)) + "</td><td>" + esc(row.source) + "</td><td>" + esc(row.reason || "") + "</td><td>" + esc(livenessText(row.liveness)) + "</td>" +
             "<td><button type=\"button\" class=\"btn secondary\" data-selfie=\"" + row.id + "\">Photos</button></td></tr>";
         }).join("");
-        out.innerHTML = "<div class=\"table-wrap\"><table><thead><tr><th>Date</th><th>Punch</th><th>Time</th><th>Source</th><th>Reason</th><th>Liveness</th><th></th></tr></thead><tbody>" +
+        out.innerHTML = "<div class=\"table-card fb-table\"><table><thead><tr><th>Date</th><th>Punch</th><th>Time</th><th>Source</th><th>Reason</th><th>Liveness</th><th></th></tr></thead><tbody>" +
           (body || "<tr><td colspan=\"7\">No punches in this cut-off.</td></tr>") + "</tbody></table></div>" +
           "<p class=\"muted\">Half days: " + esc(days.filter(function (row) { return row.half_day; }).map(function (row) { return row.work_date; }).join(", ") || "none") + "</p>";
         bindPhotos(out);
@@ -7179,7 +7179,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         "<div><dt>Clock in</dt><dd>" + esc(clockIn ? clock(clockIn.punched_at) : "No Clock In Yet") + "</dd></div>" +
         "<div><dt>Work status</dt><dd>" + toneChip(status.tone, status.label) + "</dd></div>" +
         "</dl>" +
-        "<h3>Punches</h3><div class=\"table-wrap\"><table><thead><tr><th>Type</th><th>Time</th><th>Source</th><th>Liveness</th><th></th></tr></thead><tbody>" +
+        "<h3>Punches</h3><div class=\"table-card fb-table\"><table><thead><tr><th>Type</th><th>Time</th><th>Source</th><th>Liveness</th><th></th></tr></thead><tbody>" +
         (punchRows || "<tr><td colspan=\"5\">No punches this day.</td></tr>") + "</tbody></table></div><div id=\"photo-strip\"></div>" +
         manualSection("dtr", "<h3>Manual punch</h3><form id=\"man-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Date</label><input id=\"man-date\" type=\"date\" value=\"" + esc(state.date) + "\" required></div>" +
@@ -7406,7 +7406,7 @@ var names = { left: "left", right: "right", nod: "nod" };
           }).join("");
           document.getElementById("pay-out").innerHTML = "<p>Status: " + esc(run.status) + "</p>" +
             (run.status === "draft" ? "<button type=\"button\" class=\"btn\" id=\"pay-lock\">Lock cut-off</button>" : "<button type=\"button\" class=\"btn secondary\" id=\"pay-unlock\">Unlock</button>") +
-            "<div class=\"table-wrap\"><table><thead><tr><th>Employee</th><th>Rate</th><th>Days</th><th>Half</th><th>Earnings</th><th>Late</th><th>Net</th><th></th></tr></thead><tbody>" +
+            "<div class=\"table-card fb-table\"><table><thead><tr><th>Employee</th><th>Rate</th><th>Days</th><th>Half</th><th>Earnings</th><th>Late</th><th>Net</th><th></th></tr></thead><tbody>" +
             (body || "<tr><td colspan=\"8\">No payslips.</td></tr>") + "</tbody></table></div>";
           var lock = document.getElementById("pay-lock");
           if (lock) lock.onclick = function () {
@@ -7471,7 +7471,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         "<div class=\"field\"><label>Parties</label><textarea id=\"party-list\" placeholder=\"ANN&#10;ANN-AINA\"></textarea></div>" +
         "<button class=\"btn\" type=\"submit\">Save parties</button></form>") +
         "</section>" +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Code</th><th>Label</th><th>Kind</th><th>Parties</th><th></th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Code</th><th>Label</th><th>Kind</th><th>Parties</th><th></th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"5\">No accounts yet.</td></tr>") + "</tbody></table></div>");
       document.getElementById("acct-form").onsubmit = function (event) {
         event.preventDefault();
@@ -7559,7 +7559,7 @@ var names = { left: "left", right: "right", nod: "nod" };
           document.getElementById("com-out").innerHTML = "<p>Status: " + esc(run.status) + "</p>" +
             "<div class=\"actions\">" + (run.status === "draft" ? "<button type=\"button\" class=\"btn\" id=\"com-lock\">Lock</button>" : "") +
             "<button type=\"button\" class=\"btn secondary\" id=\"com-pdf\">Export PDF</button></div>" +
-            "<div class=\"table-wrap\"><table><thead><tr><th>Account</th><th>Gross</th><th>Operational</th><th>Amount left</th><th>Shares</th></tr></thead><tbody>" +
+            "<div class=\"table-card fb-table\"><table><thead><tr><th>Account</th><th>Gross</th><th>Operational</th><th>Amount left</th><th>Shares</th></tr></thead><tbody>" +
             (body || "<tr><td colspan=\"5\">No accounts.</td></tr>") + "</tbody></table></div>";
           var lock = document.getElementById("com-lock");
           if (lock) lock.onclick = function () {
@@ -7684,7 +7684,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         (handledNote ? "<p class=\"muted\">" + esc(handledNote) + "</p>" : "") +
         (loadingMore ? "<p class=\"muted\">Loading more conversations…</p>" : "") +
         (message ? "<p>" + esc(message) + "</p>" : "") +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Last message</th><th>Time</th><th></th><th></th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Name</th><th>Last message</th><th>Time</th><th></th><th></th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"5\">No unreplied conversations.</td></tr>") + "</tbody></table></div></section>");
       document.getElementById("inbox-refresh").onclick = load;
       document.querySelectorAll("[data-reply]").forEach(function (button) {
@@ -7966,7 +7966,7 @@ var names = { left: "left", right: "right", nod: "nod" };
             note +
             "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
             "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"disconnect-refresh\">Refresh</button></div>" +
-            "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Group</th><th>Due date</th><th>Days past due</th><th>Promise</th><th>Last customer message</th><th>Messenger payment</th></tr></thead><tbody>" +
+            "<div class=\"table-card fb-table\"><table><thead><tr><th>Name</th><th>Group</th><th>Due date</th><th>Days past due</th><th>Promise</th><th>Last customer message</th><th>Messenger payment</th></tr></thead><tbody>" +
             (body || "<tr><td colspan=\"7\">No customers in these groups.</td></tr>") + "</tbody></table></div></section>");
           var cards = document.getElementById("account-cards");
           if (cards) {
@@ -8088,7 +8088,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         (pageNote ? "<p class=\"muted\">" + esc(pageNote) + "</p>" : "") +
         (loadingMore ? "<p class=\"muted\">Loading more conversations…</p>" : "") +
         (message ? "<p>" + esc(message) + "</p>" : "") +
-        "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Screenshot</th><th>Last message</th><th>Time</th><th></th><th></th></tr></thead><tbody>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Name</th><th>Screenshot</th><th>Last message</th><th>Time</th><th></th><th></th></tr></thead><tbody>" +
         (body || "<tr><td colspan=\"6\">No unprocessed payments.</td></tr>") + "</tbody></table></div></section>");
       document.getElementById("unpaid-refresh").onclick = function () { load(false); };
       app.querySelectorAll("[data-reply]").forEach(function (button) {
