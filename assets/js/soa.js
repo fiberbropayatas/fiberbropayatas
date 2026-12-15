@@ -174,7 +174,7 @@
   }
 
   function html(model) {
-    var title = model.kind === "receipt" ? "OFFICIAL RECEIPT" : "SERVICE INVOICE";
+    var title = model.kind === "receipt" ? "OFFICIAL RECEIPT" : "STATEMENT OF ACCOUNT";
     var origin = model.origin || "";
     var logo = model.logoUrl || (origin + "/assets/img/soa-logo.png");
     var qr = model.qrUrl || (origin + "/assets/img/soa-instapay-qr.png");

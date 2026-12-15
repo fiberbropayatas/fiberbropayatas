@@ -233,8 +233,8 @@ function renderSoaPage(payload) {
   if (!dates) return "";
   var amount = Number(invoice.amount) || 0;
   var previous = Number(invoice.previous_balance) || 0;
-  return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>FiberBro SERVICE INVOICE</title></head><body>" +
-    "<h1>SERVICE INVOICE</h1>" +
+  return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>FiberBro STATEMENT OF ACCOUNT</title></head><body>" +
+    "<h1>STATEMENT OF ACCOUNT</h1>" +
     "<p><strong>Name:</strong> " + esc(customer.name || "Customer") + "</p>" +
     "<p><strong>Account number:</strong> " + esc(customer.account_number || "—") + "</p>" +
     "<p><strong>Bill number:</strong> " + esc(invoice.bill_number || "—") + "</p>" +

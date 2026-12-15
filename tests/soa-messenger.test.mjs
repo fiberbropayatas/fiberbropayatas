@@ -67,6 +67,8 @@ var html = renderSoaPage({
   customer: { name: "Juan Dela Cruz", account_number: "FB-1020", due_date_number: 20 },
   invoice: { bill_number: "20261215001411", due_date: "2026-12-20", period: "2026-12", amount: 1000, previous_balance: 0, status: "unpaid" }
 });
+check("public statement heading is STATEMENT OF ACCOUNT", html.indexOf("STATEMENT OF ACCOUNT") !== -1, true);
+check("public statement does not say SERVICE INVOICE", html.indexOf("SERVICE INVOICE") === -1, true);
 check("public statement says Bill number", html.indexOf("Bill number:") !== -1, true);
 check("public statement does not say Invoice number", html.indexOf("Invoice number") === -1, true);
 check("public statement shows the due-day period", html.indexOf("November 21, 2026 to December 20, 2026") !== -1, true);
