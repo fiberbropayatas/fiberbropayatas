@@ -4008,8 +4008,39 @@
     });
   }
 
+  function savePdfBlob(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = name || "SOA.pdf";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+  }
+
   function downloadSoa(customerId, invoiceId) {
-    openBillDocument(customerId, invoiceId, "soa");
+    if (!invoiceId) return openBillDocument(customerId, invoiceId, "soa");
+    if (db && customerId) db.rpc("issue_receipt", { p_customer: customerId, p_invoice: invoiceId, p_kind: "soa" });
+    db.auth.getSession().then(function (result) {
+      var token = result && result.data && result.data.session && result.data.session.access_token;
+      if (!token) throw new Error("Sign in required.");
+      return fetch("/api/admin/soa-pdf", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify({ invoice_id: invoiceId })
+      });
+    }).then(function (response) {
+      var type = response.headers.get("content-type") || "";
+      if (!response.ok || type.indexOf("application/pdf") !== 0) throw new Error("pdf");
+      var match = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") || "");
+      return response.blob().then(function (blob) {
+        savePdfBlob(blob, match ? match[1] : "SOA.pdf");
+      });
+    }).catch(function () {
+      flash("Could not download the PDF. Opening the printable statement.");
+      openBillDocument(customerId, invoiceId, "soa");
+    });
   }
 
   function downloadReceipt(customerId, invoiceId) {
