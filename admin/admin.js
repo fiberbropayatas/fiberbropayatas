@@ -3719,6 +3719,8 @@
           "<td data-label=\"Due\">" + esc(row.due_date || "—") + "</td><td data-label=\"Status\">" + toneChip(tone[0], tone[1]) + " " + statusPill(row._bucket === "grace" || row._bucket === "overdue" ? row._bucket : row.status) + "</td>" +
           "<td data-label=\"\">" +
           "<button type=\"button\" class=\"btn secondary\" data-soa=\"" + esc(person.id || row.customer_id) + "\" data-invoice=\"" + row.id + "\">Download SOA</button> " +
+          "<button type=\"button\" class=\"btn secondary\" data-send-soa=\"" + esc(row.id) + "\">Send SOA</button> " +
+          "<span class=\"muted\" id=\"soa-send-" + esc(row.id) + "\"></span> " +
           "<button type=\"button\" class=\"btn secondary\" data-rcpt=\"" + esc(person.id || row.customer_id) + "\" data-invoice=\"" + row.id + "\">Receipt</button> " +
           (row.status === "void" ? "" : "<button type=\"button\" class=\"btn secondary\" data-void=\"" + row.id + "\">Void</button>") +
           "</td></tr>";
@@ -3751,7 +3753,8 @@
       }).join("");
       shell("<section class=\"panel\"><h1>Billing</h1><div class=\"stat-grid\">" + cards + "</div>" +
         "<p class=\"muted\">Grace period is " + graceDays + " day(s) after the due date. Change it under Settings.</p>" +
-        "<div class=\"toolbar\"><button type=\"button\" class=\"btn\" id=\"generate-bills\">Generate bills for</button><input id=\"generate-period\" type=\"month\" value=\"" + monthNow + "\"></div>" +
+        "<div class=\"toolbar\"><button type=\"button\" class=\"btn\" id=\"generate-bills\">Generate bills for</button><input id=\"generate-period\" type=\"month\" value=\"" + monthNow + "\"><button type=\"button\" class=\"btn secondary\" id=\"soa-match\">Match Messenger IDs</button></div>" +
+        "<p class=\"muted\" id=\"soa-match-note\"></p>" +
         "<form id=\"add-bill\" class=\"grid two\">" +
         "<div class=\"field\"><label for=\"bill-customer\">Customer</label><select id=\"bill-customer\" required><option value=\"\">Select</option>" + customerChoices() + "</select></div>" +
         "<div class=\"field\"><label for=\"bill-period\">Period</label><input id=\"bill-period\" type=\"month\" required value=\"" + monthNow + "\"></div>" +
@@ -3759,7 +3762,7 @@
         "<div class=\"field\"><label for=\"bill-due\">Due date</label><input id=\"bill-due\" type=\"date\"></div>" +
         "<button class=\"btn\" type=\"submit\">Add bill</button></form></section>" +
         "<div class=\"tabs\" id=\"bill-tabs\">" + tabs + "</div>" +
-        "<div class=\"filters\"><input id=\"bill-q\" placeholder=\"Search name, account, or invoice\">" +
+        "<div class=\"filters\"><input id=\"bill-q\" placeholder=\"Search name, account, or bill number\">" +
         "<select id=\"bill-status\"><option value=\"\">All statuses</option><option value=\"open\">unpaid or pending</option><option>unpaid</option><option>pending</option><option>paid</option><option>void</option><option>grace</option><option>overdue</option></select>" +
         "<select id=\"bill-month\"><option value=\"\">All months</option>" + ["01","02","03","04","05","06","07","08","09","10","11","12"].map(function (month) { return "<option value=\"" + month + "\">" + month + "</option>"; }).join("") + "</select>" +
         "<select id=\"bill-year\"><option value=\"\">All years</option>" + years.map(function (year) { return "<option>" + esc(year) + "</option>"; }).join("") + "</select></div>" +
@@ -3771,7 +3774,8 @@
         "<div class=\"table-card\" id=\"pane-proofs\"" + (billingTab === "proofs" ? "" : " hidden") + "><table id=\"bill-proof-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
         (pendingPays.map(payRow).join("") || "<tr><td colspan=\"9\">No proofs waiting for review.</td></tr>") + "</tbody></table></div>" +
         "<div class=\"table-card\" id=\"pane-history\"" + (billingTab === "history" ? "" : " hidden") + "><table id=\"bill-history-table\"><thead><tr><th>Customer</th><th>Bill</th><th>Amount</th><th>Method</th><th>Reference</th><th>When</th><th>Status</th><th>Proof</th><th></th></tr></thead><tbody>" +
-        (confirmedPays.map(payRow).join("") || "<tr><td colspan=\"9\">No confirmed payments yet.</td></tr>") + "</tbody></table></div>");
+        (confirmedPays.map(payRow).join("") || "<tr><td colspan=\"9\">No confirmed payments yet.</td></tr>") + "</tbody></table></div>" +
+        "<section class=\"panel\" id=\"soa-log\"><h2>SOA Messenger log</h2><p class=\"muted\">Loading…</p></section>");
       if (parts[1].error) flash("Payments could not be loaded. Apply supabase/migrations/20261119_finance_billing.sql if reject reasons are missing. " + errText(parts[1].error));
       pendingPays.concat(confirmedPays).forEach(function (row) { if (row.proof_path) proofThumb(row.proof_path, "proof-" + row.id); });
       document.getElementById("bill-customer").onchange = function (event) {
@@ -3854,6 +3858,12 @@
       app.querySelectorAll("[data-soa]").forEach(function (button) {
         button.onclick = function () { downloadSoa(button.getAttribute("data-soa"), button.getAttribute("data-invoice")); };
       });
+      app.querySelectorAll("[data-send-soa]").forEach(function (button) {
+        button.onclick = function () { sendSoa(button.getAttribute("data-send-soa")); };
+      });
+      var matchButton = document.getElementById("soa-match");
+      if (matchButton) matchButton.onclick = function () { matchSoaMessenger(); };
+      loadSoaLog(gen);
       app.querySelectorAll("[data-rcpt]").forEach(function (button) {
         button.onclick = function () { downloadReceipt(button.getAttribute("data-rcpt"), button.getAttribute("data-invoice")); };
       });
@@ -3921,6 +3931,81 @@
       model.origin = location.origin;
       if (!FiberBroSoa.open(model)) flash("Allow pop-ups to open the bill, then use Print to save the PDF.");
     }).catch(function (error) { flash(errText(error)); });
+  }
+
+  function soaSendLabel(status) {
+    var labels = {
+      sent: "Sent",
+      outside_24h: "Outside 24 hours",
+      no_match: "No Messenger match",
+      off: "Sending is off",
+      dry_run: "Dry run, not sent",
+      already_sent: "Already sent",
+      not_allowlisted: "Not on the allowlist",
+      graph_error: "Messenger refused the message"
+    };
+    return labels[status] || "Could not send";
+  }
+
+  function sendSoa(invoiceId) {
+    var note = document.getElementById("soa-send-" + invoiceId);
+    if (note) note.textContent = "Sending…";
+    db.auth.getSession().then(function (result) {
+      var token = result && result.data && result.data.session && result.data.session.access_token;
+      if (!token) throw new Error("Sign in required.");
+      return fetch("/api/admin/soa-send", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify({ invoice_id: invoiceId })
+      });
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; });
+    }).then(function (payload) {
+      if (note) note.textContent = soaSendLabel(payload && payload.status);
+      loadSoaLog(viewGen);
+    }).catch(function () {
+      if (note) note.textContent = "Could not send";
+    });
+  }
+
+  function matchSoaMessenger() {
+    var note = document.getElementById("soa-match-note");
+    if (note) note.textContent = "Matching Messenger IDs…";
+    db.auth.getSession().then(function (result) {
+      var token = result && result.data && result.data.session && result.data.session.access_token;
+      if (!token) throw new Error("Sign in required.");
+      return fetch("/api/admin/soa-match", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "content-type": "application/json" },
+        body: "{}"
+      });
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; });
+    }).then(function (payload) {
+      var counts = payload && payload.counts || {};
+      if (note) note.textContent = "Matched " + (counts.matched || 0) + ", duplicates " + (counts.duplicate || 0) + ", unmatched " + (counts.unmatched || 0) + ".";
+    }).catch(function () {
+      if (note) note.textContent = "Could not match Messenger IDs.";
+    });
+  }
+
+  function loadSoaLog(gen) {
+    var box = document.getElementById("soa-log");
+    if (!box || !db) return;
+    db.from("soa_sends").select("bill_number, status, mode, graph_message, sent_at").order("sent_at", { ascending: false }).limit(30).then(function (result) {
+      if (gen !== viewGen || !document.getElementById("soa-log")) return;
+      if (result.error) {
+        box.innerHTML = "<h2>SOA Messenger log</h2><p class=\"muted\">SOA send log is not ready. Apply the SOA messenger migration.</p>";
+        return;
+      }
+      var rows = result.data || [];
+      var body = rows.map(function (row) {
+        return "<tr><td>" + esc(row.bill_number || "—") + "</td><td>" + esc(soaSendLabel(row.status)) + "</td><td>" + esc(row.mode || "") + "</td><td>" + esc(row.sent_at || "") + "</td><td>" + esc(row.graph_message || "") + "</td></tr>";
+      }).join("");
+      box.innerHTML = "<h2>SOA Messenger log</h2><p class=\"muted\">Read only. Automatic sending stays off until SOA send mode is changed.</p>" +
+        "<div class=\"table-wrap\"><table><thead><tr><th>Bill number</th><th>Result</th><th>Mode</th><th>When</th><th>Note</th></tr></thead><tbody>" +
+        (body || "<tr><td colspan=\"5\">No SOA messages yet.</td></tr>") + "</tbody></table></div>";
+    });
   }
 
   function downloadSoa(customerId, invoiceId) {

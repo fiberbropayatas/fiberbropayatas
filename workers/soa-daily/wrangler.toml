@@ -1,0 +1,6 @@
+name = "fiberbro-soa-daily"
+main = "src/index.js"
+compatibility_date = "2026-12-15"
+
+[triggers]
+crons = ["10 16 * * *"]

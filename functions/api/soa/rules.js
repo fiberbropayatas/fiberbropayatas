@@ -1,0 +1,320 @@
+var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+var GRACE_DAYS = 14;
+var PAGE_ID = "721922910999905";
+
+function daysInMonth(year, month) {
+  return new Date(year, month, 0).getDate();
+}
+
+function clampDue(year, month, day) {
+  var last = daysInMonth(year, month);
+  var use = Math.min(Math.max(Number(day) || 1, 1), last);
+  return new Date(year, month - 1, use);
+}
+
+function addDays(date, count) {
+  var next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  next.setDate(next.getDate() + count);
+  return next;
+}
+
+function isoDate(date) {
+  var month = date.getMonth() + 1;
+  var day = date.getDate();
+  return date.getFullYear() + "-" + (month < 10 ? "0" : "") + month + "-" + (day < 10 ? "0" : "") + day;
+}
+
+function formatLong(date) {
+  return MONTHS[date.getMonth()] + " " + date.getDate() + ", " + date.getFullYear();
+}
+
+function parseIsoDate(value) {
+  var match = String(value || "").slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+}
+
+function customerDueDay(customer) {
+  if (!customer || customer.due_date_number == null || customer.due_date_number === "") return null;
+  var day = Number(customer.due_date_number);
+  if (isNaN(day) || day < 1) return null;
+  return day;
+}
+
+function billingDates(invoice, customer) {
+  var dueParts = parseIsoDate(invoice && invoice.due_date);
+  var period = String(invoice && invoice.period || "").match(/^(\d{4})-(\d{2})/);
+  var preferred = customerDueDay(customer);
+  var due = null;
+  var day = preferred;
+  if (dueParts) {
+    due = new Date(dueParts.year, dueParts.month - 1, dueParts.day);
+    if (preferred) {
+      var clamped = clampDue(dueParts.year, dueParts.month, preferred);
+      day = clamped.getTime() === due.getTime() ? preferred : dueParts.day;
+    } else day = dueParts.day;
+  } else if (period && preferred) {
+    due = clampDue(Number(period[1]), Number(period[2]), preferred);
+    day = preferred;
+  }
+  if (!due || !day) return null;
+  var year = due.getFullYear();
+  var month = due.getMonth() + 1;
+  var previousDue = clampDue(month === 1 ? year - 1 : year, month === 1 ? 12 : month - 1, day);
+  var periodStart = addDays(previousDue, 1);
+  var invoiceDate = addDays(due, -10);
+  var graceEnd = addDays(due, GRACE_DAYS);
+  return {
+    dueIso: isoDate(due),
+    periodStartIso: isoDate(periodStart),
+    periodEndIso: isoDate(due),
+    invoiceDateIso: isoDate(invoiceDate),
+    graceEndIso: isoDate(graceEnd),
+    dueLabel: formatLong(due),
+    periodStartLabel: formatLong(periodStart),
+    periodEndLabel: formatLong(due),
+    invoiceDateLabel: formatLong(invoiceDate),
+    graceEndLabel: formatLong(graceEnd),
+    graceDays: GRACE_DAYS
+  };
+}
+
+function formatBillNumber(invoiceDate, sequence) {
+  var parts = parseIsoDate(invoiceDate);
+  if (!parts) return "";
+  var n = Number(sequence);
+  if (!isFinite(n) || n < 1 || Math.floor(n) !== n) return "";
+  var date = isoDate(new Date(parts.year, parts.month - 1, parts.day)).replace(/-/g, "");
+  var tail = String(n);
+  if (tail.length > 6) return "";
+  while (tail.length < 6) tail = "0" + tail;
+  return date + tail;
+}
+
+function threadKeyFromText(value) {
+  var text = String(value || "");
+  var selected = text.match(/[?&]selected_item_id=(\d+)/);
+  if (selected) return selected[1];
+  var inbox = text.match(/\/inbox\/(\d+)/);
+  if (inbox) return inbox[1];
+  return "";
+}
+
+function customerPsid(conversation, pageId) {
+  var people = ((conversation && conversation.participants && conversation.participants.data) || []).filter(function (person) {
+    return person && person.id && String(person.id) !== String(pageId);
+  });
+  if (people.length !== 1) return "";
+  return String(people[0].id);
+}
+
+function matchPsids(customers, conversations, pageId) {
+  var byThread = {};
+  (customers || []).forEach(function (row) {
+    var key = threadKeyFromText(row && row.messenger);
+    if (!key || !row.id) return;
+    if (!byThread[key]) byThread[key] = [];
+    if (byThread[key].indexOf(row.id) < 0) byThread[key].push(row.id);
+  });
+  var assigned = {};
+  var updates = {};
+  function mark(id, status, psid, thread) {
+    var prev = updates[id];
+    if (prev && prev.status === "duplicate") return;
+    if (prev && prev.status === "matched" && (prev.psid !== psid || status !== "matched")) {
+      updates[id] = { customerId: id, status: "duplicate", psid: "", threadKey: "" };
+      return;
+    }
+    updates[id] = { customerId: id, status: status, psid: status === "matched" ? psid : "", threadKey: status === "matched" ? thread : "" };
+  }
+  var counts = { matched: 0, duplicate: 0, unmatched: 0 };
+  (conversations || []).forEach(function (conversation) {
+    var thread = threadKeyFromText(conversation && conversation.link);
+    var psid = customerPsid(conversation, pageId);
+    var ids = thread ? (byThread[thread] || []) : [];
+    if (!thread || !psid || !ids.length) {
+      counts.unmatched += 1;
+      return;
+    }
+    if (ids.length > 1) {
+      counts.duplicate += ids.length;
+      ids.forEach(function (id) { mark(id, "duplicate", "", thread); });
+      return;
+    }
+    var id = ids[0];
+    if (assigned[id] && assigned[id] !== psid) {
+      counts.duplicate += 1;
+      mark(id, "duplicate", "", thread);
+      return;
+    }
+    assigned[id] = psid;
+    counts.matched += 1;
+    mark(id, "matched", psid, thread);
+  });
+  return { updates: Object.keys(updates).map(function (id) { return updates[id]; }), counts: counts };
+}
+
+function lastInboundAt(messages, pageId) {
+  var best = "";
+  (messages || []).forEach(function (row) {
+    if (!row || !row.created_time || !row.from || String(row.from.id) === String(pageId)) return;
+    if (String(row.created_time) > best) best = String(row.created_time);
+  });
+  return best;
+}
+
+function within24h(lastInbound, now) {
+  var then = new Date(lastInbound).getTime();
+  var current = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  if (!lastInbound || isNaN(then) || isNaN(current)) return false;
+  var elapsed = current - then;
+  return elapsed >= 0 && elapsed <= 24 * 60 * 60 * 1000;
+}
+
+function normalizeMode(mode) {
+  var value = String(mode || "off").trim().toLowerCase();
+  if (value === "dry_run" || value === "allowlist" || value === "live") return value;
+  return "off";
+}
+
+function allowlistHas(list, psid) {
+  var items = String(list || "").split(",").map(function (item) { return item.trim(); }).filter(Boolean);
+  return items.indexOf(String(psid || "")) !== -1;
+}
+
+function planSend(input) {
+  var mode = normalizeMode(input && input.mode);
+  if (input && input.alreadySent) return { status: "already_sent", callGraph: false, mode: mode };
+  if (!input || !input.psid || input.match !== "matched") return { status: "no_match", callGraph: false, mode: mode };
+  if (mode === "off") return { status: "off", callGraph: false, mode: mode };
+  if (mode === "dry_run") return { status: "dry_run", callGraph: false, mode: mode };
+  if (mode === "allowlist" && !allowlistHas(input.allowlist, input.psid)) return { status: "not_allowlisted", callGraph: false, mode: mode };
+  if (!within24h(input.lastInbound, input.now || new Date())) return { status: "outside_24h", callGraph: false, mode: mode };
+  return { status: "sent", callGraph: true, mode: mode };
+}
+
+function peso(amount) {
+  var num = Number(amount);
+  if (isNaN(num)) num = 0;
+  return "₱" + num.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function firstName(name) {
+  var text = String(name || "").trim();
+  if (!text) return "customer";
+  return text.split(/\s+/)[0];
+}
+
+function soaMessage(row) {
+  var dates = row.dates;
+  return "Hi " + firstName(row.name) + ", here is your FiberBro statement for bill " + row.billNumber +
+    ": " + peso(row.amount) + " due " + dates.dueLabel +
+    ". 14-day grace until " + dates.graceEndLabel +
+    ". Please pay via GCash and send your reference number. Thank you!";
+}
+
+function statementFromRow(row) {
+  var customer = {
+    name: row.name,
+    address: row.address,
+    area: row.area,
+    account_number: row.account_number,
+    plan_speed: row.plan_speed || row.plan,
+    plan: row.plan,
+    due_date_number: row.due_date_number
+  };
+  var invoice = {
+    id: row.id || "bill",
+    due_date: row.due_date,
+    period: row.period,
+    amount: row.amount,
+    previous_balance: row.previous_balance,
+    bill_number: row.bill_number,
+    status: row.status || "unpaid"
+  };
+  var dates = billingDates(invoice, customer);
+  if (!dates) return null;
+  var current = Number(invoice.amount) || 0;
+  var previousBalance = Number(invoice.previous_balance) || 0;
+  var paymentsReceived = Number(row.payments_received) || 0;
+  var paidOnInvoice = Number(row.paid_on_invoice) || 0;
+  var previousBill = row.previous_bill == null ? previousBalance : Number(row.previous_bill) || 0;
+  var total = invoice.status === "void" ? 0 : current + previousBalance - paidOnInvoice;
+  var speed = customer.plan_speed || customer.plan || "";
+  return {
+    kind: "soa",
+    name: customer.name || "Customer",
+    address: [customer.address, customer.area].filter(Boolean).join(", ") || "—",
+    accountNumber: customer.account_number || "—",
+    invoiceNumber: invoice.bill_number || "—",
+    plan: speed ? String(speed).replace(/–/g, " - ") + " " + peso(current) : peso(current),
+    periodStart: dates.periodStartLabel,
+    periodEnd: dates.periodEndLabel,
+    invoiceDate: dates.invoiceDateLabel,
+    dueDate: dates.dueLabel,
+    graceEnd: dates.graceEndLabel,
+    previousBill: previousBill,
+    paymentsReceived: paymentsReceived,
+    previousBalance: previousBalance,
+    currentCharges: current,
+    paidOnInvoice: paidOnInvoice,
+    totalDue: total
+  };
+}
+
+function soaFileName(billNumber) {
+  var safe = String(billNumber || "statement").replace(/[^A-Za-z0-9-]/g, "");
+  return "SOA-" + (safe || "statement") + ".pdf";
+}
+
+function tokenShapeOk(token) {
+  return /^[a-f0-9]{64}$/.test(String(token || ""));
+}
+
+function esc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderSoaPage(payload) {
+  var invoice = payload && payload.invoice || {};
+  var customer = payload && payload.customer || {};
+  var dates = billingDates(invoice, customer);
+  if (!dates) return "";
+  var amount = Number(invoice.amount) || 0;
+  var previous = Number(invoice.previous_balance) || 0;
+  return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>FiberBro STATEMENT OF ACCOUNT</title></head><body>" +
+    "<h1>STATEMENT OF ACCOUNT</h1>" +
+    "<p><strong>Name:</strong> " + esc(customer.name || "Customer") + "</p>" +
+    "<p><strong>Account number:</strong> " + esc(customer.account_number || "—") + "</p>" +
+    "<p><strong>Bill number:</strong> " + esc(invoice.bill_number || "—") + "</p>" +
+    "<p><strong>Invoice Period:</strong> " + esc(dates.periodStartLabel) + " to " + esc(dates.periodEndLabel) + "</p>" +
+    "<p><strong>Invoice Date:</strong> " + esc(dates.invoiceDateLabel) + "</p>" +
+    "<p><strong>Due date:</strong> " + esc(dates.dueLabel) + "</p>" +
+    "<p><strong>Amount:</strong> " + esc(peso(amount)) + "</p>" +
+    "<p><strong>Previous balance:</strong> " + esc(peso(previous)) + "</p>" +
+    "<p>A 14-day grace period runs until " + esc(dates.graceEndLabel) + ". After that, service is temporarily disconnected if there is no payment and no promissory note.</p>" +
+    "</body></html>";
+}
+
+export {
+  PAGE_ID,
+  billingDates,
+  formatBillNumber,
+  threadKeyFromText,
+  customerPsid,
+  matchPsids,
+  lastInboundAt,
+  within24h,
+  normalizeMode,
+  planSend,
+  soaMessage,
+  statementFromRow,
+  soaFileName,
+  tokenShapeOk,
+  renderSoaPage,
+  peso
+};

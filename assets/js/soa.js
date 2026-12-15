@@ -174,7 +174,7 @@
   }
 
   function html(model) {
-    var title = model.kind === "receipt" ? "OFFICIAL RECEIPT" : "SERVICE INVOICE";
+    var title = model.kind === "receipt" ? "OFFICIAL RECEIPT" : "STATEMENT OF ACCOUNT";
     var origin = model.origin || "";
     var logo = model.logoUrl || (origin + "/assets/img/soa-logo.png");
     var qr = model.qrUrl || (origin + "/assets/img/soa-instapay-qr.png");
@@ -223,7 +223,7 @@
       "<p><strong>Invoice Period:</strong> " + esc(model.periodStart) + " to " + esc(model.periodEnd) + "</p>" +
       "<p><strong>Invoice Date:</strong> " + esc(model.invoiceDate) + "</p></div><div>" +
       "<p><strong>Account number:</strong> " + esc(model.accountNumber) + "</p>" +
-      "<p><strong>Invoice number:</strong> " + esc(model.invoiceNumber) + "</p>" +
+      "<p><strong>Bill number:</strong> " + esc(model.invoiceNumber) + "</p>" +
       "<p><strong>Plan:</strong> " + esc(model.plan) + "</p></div></div>" +
       "<h1>" + esc(title) + "</h1>" +
       "<table><thead><tr><th>BILL SUMMARY</th><th class=\"amt\">AMOUNT</th></tr></thead><tbody>" +
