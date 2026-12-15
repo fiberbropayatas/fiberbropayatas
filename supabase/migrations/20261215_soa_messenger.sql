@@ -368,8 +368,9 @@ begin
   return coalesce((
     select json_agg(row_to_json(item))
     from (
-      select i.id, i.bill_number, i.amount, i.due_date, i.period, i.previous_balance,
-             c.name, c.due_date_number, c.messenger_psid, c.messenger_match
+      select i.id, i.bill_number, i.amount, i.due_date, i.period, i.previous_balance, i.status,
+             c.name, c.address, c.area, c.account_number, c.plan, c.plan_speed,
+             c.due_date_number, c.messenger_psid, c.messenger_match
       from public.invoices i
       join public.customers c on c.id = i.customer_id
       where i.invoice_kind = 'monthly'
@@ -413,6 +414,13 @@ begin
     'due_date', inv.due_date,
     'period', inv.period,
     'name', cust.name,
+    'address', cust.address,
+    'area', cust.area,
+    'account_number', cust.account_number,
+    'plan', cust.plan,
+    'plan_speed', cust.plan_speed,
+    'previous_balance', inv.previous_balance,
+    'status', inv.status,
     'due_date_number', cust.due_date_number,
     'messenger_psid', cust.messenger_psid,
     'messenger_match', cust.messenger_match,

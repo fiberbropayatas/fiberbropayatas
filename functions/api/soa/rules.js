@@ -213,6 +213,55 @@ function soaMessage(row) {
     ". Please pay via GCash and send your reference number. Thank you!";
 }
 
+function statementFromRow(row) {
+  var customer = {
+    name: row.name,
+    address: row.address,
+    area: row.area,
+    account_number: row.account_number,
+    plan_speed: row.plan_speed || row.plan,
+    plan: row.plan,
+    due_date_number: row.due_date_number
+  };
+  var invoice = {
+    id: row.id || "bill",
+    due_date: row.due_date,
+    period: row.period,
+    amount: row.amount,
+    previous_balance: row.previous_balance,
+    bill_number: row.bill_number,
+    status: row.status || "unpaid"
+  };
+  var dates = billingDates(invoice, customer);
+  if (!dates) return null;
+  var current = Number(invoice.amount) || 0;
+  var previousBalance = Number(invoice.previous_balance) || 0;
+  var paymentsReceived = Number(row.payments_received) || 0;
+  var paidOnInvoice = Number(row.paid_on_invoice) || 0;
+  var previousBill = row.previous_bill == null ? previousBalance : Number(row.previous_bill) || 0;
+  var total = invoice.status === "void" ? 0 : current + previousBalance - paidOnInvoice;
+  var speed = customer.plan_speed || customer.plan || "";
+  return {
+    kind: "soa",
+    name: customer.name || "Customer",
+    address: [customer.address, customer.area].filter(Boolean).join(", ") || "—",
+    accountNumber: customer.account_number || "—",
+    invoiceNumber: invoice.bill_number || "—",
+    plan: speed ? String(speed).replace(/–/g, " - ") + " " + peso(current) : peso(current),
+    periodStart: dates.periodStartLabel,
+    periodEnd: dates.periodEndLabel,
+    invoiceDate: dates.invoiceDateLabel,
+    dueDate: dates.dueLabel,
+    graceEnd: dates.graceEndLabel,
+    previousBill: previousBill,
+    paymentsReceived: paymentsReceived,
+    previousBalance: previousBalance,
+    currentCharges: current,
+    paidOnInvoice: paidOnInvoice,
+    totalDue: total
+  };
+}
+
 function soaFileName(billNumber) {
   var safe = String(billNumber || "statement").replace(/[^A-Za-z0-9-]/g, "");
   return "SOA-" + (safe || "statement") + ".pdf";
@@ -263,6 +312,7 @@ export {
   normalizeMode,
   planSend,
   soaMessage,
+  statementFromRow,
   soaFileName,
   tokenShapeOk,
   renderSoaPage,

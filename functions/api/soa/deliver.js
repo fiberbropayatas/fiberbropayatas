@@ -1,4 +1,4 @@
-import { PAGE_ID, billingDates, planSend, soaMessage } from "./rules.js";
+import { PAGE_ID, billingDates, planSend, soaMessage, statementFromRow } from "./rules.js";
 import { clean, rpc } from "./http.js";
 import { buildSoaPdf } from "./pdf.js";
 
@@ -91,7 +91,7 @@ async function deliverInvoice(options) {
   });
   var note = "";
   if (plan.status === "dry_run" || plan.callGraph) {
-    var pdf = await buildSoaPdf(Object.assign({}, row, { dates: dates }), options.logoPng);
+    var pdf = await buildSoaPdf(statementFromRow(row) || Object.assign({}, row, { dates: dates }));
     if (!pdf) return { status: "no_match" };
     note = "pdf_bytes=" + pdf.bytes.length;
     if (plan.status === "dry_run") {
