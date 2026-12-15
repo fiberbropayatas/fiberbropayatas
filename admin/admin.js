@@ -3905,7 +3905,7 @@
 
   function openBillDocument(customerId, invoiceId, kind) {
     Promise.all([
-      db.from("customers").select("name, account_number, plan, plan_speed, address, area").eq("id", customerId).single(),
+      db.from("customers").select("name, account_number, plan, plan_speed, address, area, due_date_number").eq("id", customerId).single(),
       db.from("invoices").select("*").eq("customer_id", customerId).order("period"),
       db.from("payments").select("*").eq("customer_id", customerId),
       db.rpc("issue_receipt", { p_customer: customerId, p_invoice: invoiceId || null, p_kind: kind })

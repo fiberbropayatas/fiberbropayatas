@@ -36,24 +36,86 @@
     return amount + old - confirmedPaid(payments, invoice.id);
   }
 
-  function periodRange(period) {
-    var match = String(period || "").match(/^(\d{4})-(\d{2})/);
-    if (!match) return { start: period || "—", end: "—" };
-    var start = new Date(Number(match[1]), Number(match[2]) - 1, 1);
-    var end = new Date(Number(match[1]), Number(match[2]), 0);
-    var fmt = new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric", year: "numeric" });
-    return { start: fmt.format(start), end: fmt.format(end) };
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  var GRACE_DAYS = 14;
+
+  function daysInMonth(year, month) {
+    return new Date(year, month, 0).getDate();
   }
 
-  function longDate(value, fallback) {
-    if (!value) return fallback || "—";
-    var date = new Date(value);
-    if (isNaN(date.getTime())) {
-      var day = String(value).slice(0, 10);
-      date = new Date(day + "T00:00:00");
+  function clampDue(year, month, day) {
+    var last = daysInMonth(year, month);
+    var use = Math.min(Math.max(Number(day) || 1, 1), last);
+    return new Date(year, month - 1, use);
+  }
+
+  function addDays(date, count) {
+    var next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    next.setDate(next.getDate() + count);
+    return next;
+  }
+
+  function isoDate(date) {
+    var month = date.getMonth() + 1;
+    var day = date.getDate();
+    return date.getFullYear() + "-" + (month < 10 ? "0" : "") + month + "-" + (day < 10 ? "0" : "") + day;
+  }
+
+  function formatLong(date) {
+    return MONTHS[date.getMonth()] + " " + date.getDate() + ", " + date.getFullYear();
+  }
+
+  function parseIsoDate(value) {
+    var match = String(value || "").slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+  }
+
+  function customerDueDay(customer) {
+    if (!customer || customer.due_date_number == null || customer.due_date_number === "") return null;
+    var day = Number(customer.due_date_number);
+    if (isNaN(day) || day < 1) return null;
+    return day;
+  }
+
+  function billingDates(invoice, customer) {
+    var dueParts = parseIsoDate(invoice && invoice.due_date);
+    var period = String(invoice && invoice.period || "").match(/^(\d{4})-(\d{2})/);
+    var preferred = customerDueDay(customer);
+    var due = null;
+    var day = preferred;
+    if (dueParts) {
+      due = new Date(dueParts.year, dueParts.month - 1, dueParts.day);
+      if (preferred) {
+        var clamped = clampDue(dueParts.year, dueParts.month, preferred);
+        day = clamped.getTime() === due.getTime() ? preferred : dueParts.day;
+      } else {
+        day = dueParts.day;
+      }
+    } else if (period && preferred) {
+      due = clampDue(Number(period[1]), Number(period[2]), preferred);
+      day = preferred;
     }
-    if (isNaN(date.getTime())) return String(value);
-    return new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric", year: "numeric" }).format(date);
+    if (!due || !day) return null;
+    var year = due.getFullYear();
+    var month = due.getMonth() + 1;
+    var previousDue = clampDue(month === 1 ? year - 1 : year, month === 1 ? 12 : month - 1, day);
+    var periodStart = addDays(previousDue, 1);
+    var invoiceDate = addDays(due, -10);
+    var graceEnd = addDays(due, GRACE_DAYS);
+    return {
+      dueIso: isoDate(due),
+      periodStartIso: isoDate(periodStart),
+      periodEndIso: isoDate(due),
+      invoiceDateIso: isoDate(invoiceDate),
+      graceEndIso: isoDate(graceEnd),
+      dueLabel: formatLong(due),
+      periodStartLabel: formatLong(periodStart),
+      periodEndLabel: formatLong(due),
+      invoiceDateLabel: formatLong(invoiceDate),
+      graceEndLabel: formatLong(graceEnd),
+      graceDays: GRACE_DAYS
+    };
   }
 
   function esc(value) {
@@ -81,7 +143,7 @@
     var current = Number(invoice.amount) || 0;
     var paidHere = confirmedPaid(payments, invoice.id);
     var total = invoice.status === "void" ? 0 : current + countedOld - paidHere;
-    var range = periodRange(invoice.period);
+    var dates = billingDates(invoice, customer) || {};
     var speed = customer.plan_speed || customer.plan || "";
     var plan = speed ? String(speed).replace(/–/g, " - ") + " " + pesos(current) : pesos(current);
     return {
@@ -91,10 +153,17 @@
       accountNumber: customer.account_number || "—",
       invoiceNumber: invoice.bill_number || "—",
       plan: plan,
-      periodStart: range.start,
-      periodEnd: range.end,
-      invoiceDate: longDate(invoice.created_at, range.start),
-      dueDate: longDate(invoice.due_date, "—"),
+      periodStart: dates.periodStartLabel || "—",
+      periodEnd: dates.periodEndLabel || "—",
+      invoiceDate: dates.invoiceDateLabel || "—",
+      dueDate: dates.dueLabel || "—",
+      graceEnd: dates.graceEndLabel || "—",
+      graceDays: dates.graceDays || GRACE_DAYS,
+      periodStartIso: dates.periodStartIso || "",
+      periodEndIso: dates.periodEndIso || "",
+      invoiceDateIso: dates.invoiceDateIso || "",
+      dueDateIso: dates.dueIso || "",
+      graceEndIso: dates.graceEndIso || "",
       previousBill: previousBill,
       paymentsReceived: previousPaid,
       previousBalance: countedOld,
@@ -170,8 +239,9 @@
       "<tr class=\"grand\"><td>TOTAL DUE (OVERDUE + CURRENT)</td><td class=\"amt\">" + esc(pesos(model.totalDue)) + "</td></tr>" +
       "</tbody></table>" +
       "<div class=\"foot\"><div class=\"qr\"><img src=\"" + esc(qr) + "\" alt=\"InstaPay QR code\"><p>Scan to pay via InstaPay / GCash</p></div>" +
-      "<div class=\"remind\"><h2>IMPORTANT REMINDERS</h2><p>Please make sure to pay the full balance on or before " + esc(model.dueDate) +
-      " to avoid service disconnection. Check the charges in this invoice and message us on our Facebook Page about any discrepancies within 15 days of the invoice date. If no issue is raised, the charges in this invoice will be considered correct.</p></div></div>" +
+      "<div class=\"remind\"><h2>IMPORTANT REMINDERS</h2><p>Please pay the full balance on or before " + esc(model.dueDate) +
+      ". A 14-day grace period runs until " + esc(model.graceEnd) +
+      ". After that, service is temporarily disconnected if there is no payment and no promissory note. Check the charges in this invoice and message us on our Facebook Page about any discrepancies within 15 days of the invoice date. If no issue is raised, the charges in this invoice will be considered correct.</p></div></div>" +
       "</div></article></body></html>";
   }
 
@@ -189,6 +259,7 @@
     confirmedPaid: confirmedPaid,
     newestOpenId: newestOpenId,
     dueFor: dueFor,
+    billingDates: billingDates,
     build: build,
     html: html,
     open: open
