@@ -3973,22 +3973,62 @@
 
   function matchSoaMessenger() {
     var note = document.getElementById("soa-match-note");
-    if (note) note.textContent = "Matching Messenger IDs…";
+    var button = document.getElementById("soa-match");
+    if (note) note.textContent = "Reading chats…";
+    if (button) button.disabled = true;
+    function finish(text) {
+      if (note) note.textContent = text;
+      if (button) button.disabled = false;
+    }
     db.auth.getSession().then(function (result) {
       var token = result && result.data && result.data.session && result.data.session.access_token;
       if (!token) throw new Error("Sign in required.");
-      return fetch("/api/admin/soa-match", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + token, "content-type": "application/json" },
-        body: "{}"
+      var cursor = "";
+      var read = 0;
+      var total = 0;
+      var pages = 0;
+      var capped = false;
+      function post(body) {
+        return fetch("/api/admin/soa-match", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + token, "content-type": "application/json" },
+          body: JSON.stringify(body)
+        }).then(function (response) {
+          return response.json().catch(function () { return {}; }).then(function (payload) {
+            if (!response.ok) throw new Error((payload && payload.error) || "Could not match Messenger IDs.");
+            return payload || {};
+          });
+        });
+      }
+      function readPage() {
+        var sent = cursor;
+        return post({ cursor: cursor, reset: cursor === "" }).then(function (payload) {
+          pages += 1;
+          read += Number(payload.page_count) || 0;
+          if (Number(payload.total) > 0) total = Number(payload.total);
+          if (note) note.textContent = total ? ("Reading chats " + read + "/" + total + "…") : ("Reading chats " + read + "…");
+          var next = typeof payload.next_cursor === "string" ? payload.next_cursor : "";
+          if (!next || next === sent || pages >= 100) {
+            if (pages >= 100 && next && next !== sent) capped = true;
+            return post({ finalize: true });
+          }
+          cursor = next;
+          return readPage();
+        });
+      }
+      return readPage().then(function (payload) {
+        return { payload: payload, capped: capped };
       });
-    }).then(function (response) {
-      return response.json().catch(function () { return {}; });
-    }).then(function (payload) {
+    }).then(function (result) {
+      var payload = result && result.payload;
       var counts = payload && payload.counts || {};
-      if (note) note.textContent = "Matched " + (counts.matched || 0) + ", duplicates " + (counts.duplicate || 0) + ", unmatched " + (counts.unmatched || 0) + ".";
+      var duplicate = counts.duplicate != null ? counts.duplicate : counts.ambiguous;
+      var unmatched = counts.unmatched != null ? counts.unmatched : counts.no_match;
+      var text = "Matched " + (counts.matched || 0) + ", duplicates " + (duplicate || 0) + ", unmatched " + (unmatched || 0) + ", stored " + (counts.stored_psid || 0) + ".";
+      if (result && result.capped) text = "Stopped after 100 pages. " + text;
+      finish(text);
     }).catch(function () {
-      if (note) note.textContent = "Could not match Messenger IDs.";
+      finish("Could not match Messenger IDs.");
     });
   }
 

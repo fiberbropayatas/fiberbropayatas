@@ -204,6 +204,145 @@ function matchPsids(customers, conversations, pageId) {
   return { updates: updates, counts: counts };
 }
 
+// One Graph page of conversations. 100 is the largest page this edge accepts.
+var MATCH_CONVERSATION_LIMIT = 100;
+var MATCH_PAGE_CAP = 100;
+
+function participantsFromConversations(conversations, pageId) {
+  var byPsid = {};
+  (conversations || []).forEach(function (conversation) {
+    var link = String(conversation && conversation.link || "");
+    var threadKey = threadKeyFromText(link);
+    var people = (conversation && conversation.participants && conversation.participants.data) || [];
+    people.forEach(function (person) {
+      if (!person || !person.id || String(person.id) === String(pageId)) return;
+      var psid = String(person.id);
+      if (byPsid[psid]) return;
+      var name = String(person.name || "");
+      byPsid[psid] = {
+        psid: psid,
+        name: name,
+        folded_name: foldName(name),
+        thread_link: link,
+        thread_key: threadKey
+      };
+    });
+  });
+  return Object.keys(byPsid).map(function (psid) { return byPsid[psid]; });
+}
+
+// Same decision as soa_finalize_messenger_match. A stored PSID is left
+// unchanged. Everyone else is matched only when the folded name is unique
+// on both sides. Archived customers are left out. Statuses stay inside
+// matched / duplicate / unmatched.
+function matchMessengerRoster(customers, people, pageId) {
+  var byName = {};
+  (people || []).forEach(function (person) {
+    if (!person || !person.psid || String(person.psid) === String(pageId)) return;
+    var key = person.folded_name != null ? foldName(person.folded_name) : foldName(person.name);
+    if (!key) return;
+    if (!byName[key]) byName[key] = [];
+    var psid = String(person.psid);
+    if (!byName[key].some(function (item) { return item.psid === psid; })) {
+      byName[key].push({ psid: psid, threadKey: String(person.thread_key || person.threadKey || "") });
+    }
+  });
+  var rows = (customers || []).filter(function (row) {
+    return row && row.id && row.stage !== "archived";
+  });
+  var keyCount = {};
+  function specFor(row) {
+    var facebook = foldName(facebookNameOf(row));
+    if (facebook) return { method: "facebook_name", key: facebook };
+    var name = foldName(row && row.name);
+    if (name) return { method: "customer_name", key: name };
+    return null;
+  }
+  rows.forEach(function (row) {
+    var spec = specFor(row);
+    if (!spec) return;
+    var id = spec.method + "\n" + spec.key;
+    keyCount[id] = (keyCount[id] || 0) + 1;
+  });
+  var updates = [];
+  var counts = { matched: 0, duplicate: 0, ambiguous: 0, unmatched: 0, no_match: 0, stored_psid: 0 };
+  rows.forEach(function (row) {
+    var stored = String(row.messenger_psid || "").trim();
+    if (stored) {
+      updates.push({
+        customerId: row.id,
+        status: "stored_psid",
+        psid: stored,
+        threadKey: String(row.messenger_thread_key || ""),
+        write: false
+      });
+      counts.stored_psid += 1;
+      return;
+    }
+    var spec = specFor(row);
+    var status = "unmatched";
+    var psid = "";
+    var threadKey = "";
+    if (spec) {
+      var group = byName[spec.key] || [];
+      var customersWithKey = keyCount[spec.method + "\n" + spec.key] || 0;
+      if (customersWithKey === 1 && group.length === 1) {
+        status = "matched";
+        psid = group[0].psid;
+        threadKey = group[0].threadKey;
+      } else if (customersWithKey > 1 || group.length > 1) status = "duplicate";
+    }
+    updates.push({ customerId: row.id, status: status, psid: psid, threadKey: threadKey, write: true });
+    if (status === "matched") counts.matched += 1;
+    else if (status === "duplicate") {
+      counts.duplicate += 1;
+      counts.ambiguous += 1;
+    } else {
+      counts.unmatched += 1;
+      counts.no_match += 1;
+    }
+  });
+  return { updates: updates, counts: counts };
+}
+
+function matchProgressNote(read, total) {
+  var seen = Number(read) || 0;
+  var all = Number(total) || 0;
+  if (all > 0) return "Reading chats " + seen + "/" + all + "…";
+  return "Reading chats " + seen + "…";
+}
+
+function matchResultNote(counts) {
+  var row = counts || {};
+  var duplicate = row.duplicate != null ? row.duplicate : row.ambiguous;
+  var unmatched = row.unmatched != null ? row.unmatched : row.no_match;
+  return "Matched " + (row.matched || 0) + ", duplicates " + (duplicate || 0) + ", unmatched " + (unmatched || 0) + ", stored " + (row.stored_psid || 0) + ".";
+}
+
+function matchLoopStep(state, payload) {
+  var prior = state || {};
+  var body = payload || {};
+  var read = (Number(prior.read) || 0) + (Number(body.page_count) || 0);
+  var total = Number(body.total) > 0 ? Number(body.total) : (Number(prior.total) || 0);
+  var pages = (Number(prior.pages) || 0) + 1;
+  var previous = String(prior.cursor || "");
+  var next = typeof body.next_cursor === "string" ? body.next_cursor : "";
+  var repeated = !!next && next === previous;
+  var capped = pages >= MATCH_PAGE_CAP && !!next && !repeated;
+  var finalize = !next || repeated || capped;
+  var note = matchProgressNote(read, total);
+  if (capped) note = "Stopped after " + MATCH_PAGE_CAP + " pages. " + note;
+  return {
+    read: read,
+    total: total,
+    pages: pages,
+    cursor: finalize ? "" : next,
+    note: note,
+    finalize: finalize,
+    capped: capped
+  };
+}
+
 function lastInboundAt(messages, pageId) {
   var best = "";
   (messages || []).forEach(function (row) {
@@ -437,6 +576,13 @@ export {
   messengerStatusLabel,
   matchPsids,
   applyResolvedMatch,
+  MATCH_CONVERSATION_LIMIT,
+  MATCH_PAGE_CAP,
+  participantsFromConversations,
+  matchMessengerRoster,
+  matchProgressNote,
+  matchResultNote,
+  matchLoopStep,
   lastInboundAt,
   within24h,
   normalizeMode,
