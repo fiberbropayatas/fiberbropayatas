@@ -237,7 +237,7 @@ function renderSoaPage(payload) {
     "<h1>SERVICE INVOICE</h1>" +
     "<p><strong>Name:</strong> " + esc(customer.name || "Customer") + "</p>" +
     "<p><strong>Account number:</strong> " + esc(customer.account_number || "—") + "</p>" +
-    "<p><strong>Invoice number:</strong> " + esc(invoice.bill_number || "—") + "</p>" +
+    "<p><strong>Bill number:</strong> " + esc(invoice.bill_number || "—") + "</p>" +
     "<p><strong>Invoice Period:</strong> " + esc(dates.periodStartLabel) + " to " + esc(dates.periodEndLabel) + "</p>" +
     "<p><strong>Invoice Date:</strong> " + esc(dates.invoiceDateLabel) + "</p>" +
     "<p><strong>Due date:</strong> " + esc(dates.dueLabel) + "</p>" +

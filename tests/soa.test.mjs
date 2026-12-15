@@ -60,6 +60,8 @@ check("sample current charge", fallback.currentCharges, 1000);
 check("sample total due", fallback.totalDue, 1000);
 
 var page = soa.html(fallback);
+check("statement says Bill number", page.indexOf("Bill number:") !== -1, true);
+check("statement does not say Invoice number", page.indexOf("Invoice number") === -1, true);
 check("reminder states 14 days", page.indexOf("14-day grace period") !== -1, true);
 check("reminder names the grace end", page.indexOf("January 3, 2027") !== -1, true);
 check("reminder mentions a promissory note", page.indexOf("promissory note") !== -1, true);
