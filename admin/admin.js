@@ -3701,7 +3701,7 @@
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Billing</h1><p class=\"muted\">Loading bills…</p></section>");
     Promise.all([
-      db.from("invoices").select("*, customers(id, name, account_number, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
+      db.from("invoices").select("*, customers(id, name, account_number, facebook_name, fb_account, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
       db.from("payments").select("*, customers(name, account_number, stage), invoices(period, id)").order("submitted_at", { ascending: false }),
       db.from("app_settings").select("key, value").in("key", ["grace_days"])
     ]).then(function (parts) {
@@ -3753,7 +3753,7 @@
       years.sort();
       function searchBlob(row) {
         var person = row.customers || {};
-        return ((person.name || "") + " " + (person.account_number || "") + " " + (row.period || "") + " " + (row.id || "")).toLowerCase();
+        return ((person.name || "") + " " + (person.facebook_name || "") + " " + (person.fb_account || "") + " " + (person.account_number || "") + " " + (row.period || "") + " " + (row.id || "")).toLowerCase();
       }
       function billTone(row) {
         var person = row.customers || {};
@@ -3762,11 +3762,16 @@
         if (row.status === "void") return ["unassigned", "Void"];
         return ["due", "With balance"];
       }
+      function facebookLabel(person) {
+        var text = String((person && (person.facebook_name || person.fb_account)) || "").trim();
+        return text || "—";
+      }
       function billRow(row) {
         var person = row.customers || {};
         var tone = billTone(row);
         return "<tr class=\"tone-row tone-" + tone[0] + "\" data-search=\"" + esc(searchBlob(row)) + "\" data-status=\"" + esc(row.status) + "\" data-period=\"" + esc(row.period) + "\" data-month=\"" + esc(String(row.period || row.due_date || "").slice(5, 7)) + "\" data-year=\"" + esc(String(row.period || row.due_date || "").slice(0, 4)) + "\" data-bucket=\"" + esc(row._bucket) + "\">" +
           "<td data-label=\"Customer\">" + esc(person.name || "") + "<br><span class=\"muted\">" + esc(person.account_number || "") + "</span></td>" +
+          "<td data-label=\"Facebook name\">" + esc(facebookLabel(person)) + "</td>" +
           "<td data-label=\"Period\">" + esc(row.period) + "</td><td data-label=\"Amount\">" + esc(money(row.amount)) + "</td>" +
           "<td data-label=\"Old balance\">" + esc(money(row.previous_balance || 0)) + (newestOpen[row.customer_id] && newestOpen[row.customer_id].id !== row.id && Number(row.previous_balance) ? " <span class=\"muted\">on newer bill</span>" : "") + "</td>" +
           "<td data-label=\"Total due\">" + esc(money(rowDue(row))) + "</td>" +
@@ -3804,10 +3809,10 @@
         "<select id=\"bill-month\"><option value=\"\">All months</option>" + ["01","02","03","04","05","06","07","08","09","10","11","12"].map(function (month) { return "<option value=\"" + month + "\">" + month + "</option>"; }).join("") + "</select>" +
         "<select id=\"bill-year\"><option value=\"\">All years</option>" + years.map(function (year) { return "<option>" + esc(year) + "</option>"; }).join("") + "</select></div>" +
         toneLegend([["paid", "Paid"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
-        "<div class=\"table-card fb-table\" id=\"pane-bills\"" + (billingTab === "bills" ? "" : " hidden") + "><table id=\"bill-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
-        (invoices.map(billRow).join("") || "<tr><td colspan=\"8\">No bills yet.</td></tr>") + "</tbody></table></div>" +
-        "<div class=\"table-card fb-table\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
-        (dueRows.map(billRow).join("") || "<tr><td colspan=\"8\">No upcoming due dates.</td></tr>") + "</tbody></table></div>" +
+        "<div class=\"table-card fb-table\" id=\"pane-bills\"" + (billingTab === "bills" ? "" : " hidden") + "><table id=\"bill-table\"><thead><tr><th>Customer</th><th>Facebook name</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
+        (invoices.map(billRow).join("") || "<tr><td colspan=\"9\">No bills yet.</td></tr>") + "</tbody></table></div>" +
+        "<div class=\"table-card fb-table\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Facebook name</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
+        (dueRows.map(billRow).join("") || "<tr><td colspan=\"9\">No upcoming due dates.</td></tr>") + "</tbody></table></div>" +
         "<section class=\"panel\" id=\"soa-log\"><h2>SOA Messenger log</h2><p class=\"muted\">Loading…</p></section>");
       if (parts[1].error) flash("Payments could not be loaded. Apply supabase/migrations/20261119_finance_billing.sql if reject reasons are missing. " + errText(parts[1].error));
       document.getElementById("bill-customer").onchange = function (event) {

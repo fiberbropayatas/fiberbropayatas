@@ -11,7 +11,7 @@ export async function onRequestPost(context) {
   if (!token) return json({ error: "Messenger is not configured." }, 503);
   var body = await context.request.json().catch(function () { return {}; });
   var cursor = typeof body.cursor === "string" && /^[A-Za-z0-9_=-]{1,800}$/.test(body.cursor) ? body.cursor : "";
-  var url = GRAPH + PAGE_ID + "/conversations?platform=messenger&limit=20&fields=" + encodeURIComponent("participants,link");
+  var url = GRAPH + PAGE_ID + "/conversations?platform=messenger&limit=20&fields=" + encodeURIComponent("participants{id,name},link");
   if (cursor) url += "&after=" + encodeURIComponent(cursor);
   var response = await fetch(url, { headers: { Authorization: "Bearer " + token } });
   var payload = await response.json().catch(function () { return {}; });

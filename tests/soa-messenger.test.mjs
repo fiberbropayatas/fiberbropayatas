@@ -3,8 +3,8 @@ import {
   billingDates,
   formatBillNumber,
   matchPsids,
-  within24h,
   planSend,
+  within24h,
   soaMessage,
   renderSoaPage,
   tokenShapeOk
@@ -28,24 +28,47 @@ var customer = { due_date_number: 20 };
 check("bill number keeps the running sequence", formatBillNumber("2026-12-15", 1411), "20261215001411");
 check("soa dates match the statement builder", billingDates(december, customer), soa.billingDates(december, customer));
 
-var matched = matchPsids(
+function byId(result, id) {
+  return result.updates.filter(function (row) { return row.customerId === id; })[0];
+}
+var pageTalk = { id: pageId, name: "FiberBro" };
+var unique = matchPsids(
   [
-    { id: "c1", messenger: "https://business.facebook.com/latest/inbox/all/?asset_id=721922910999905&selected_item_id=555" },
-    { id: "c2", messenger: "https://business.facebook.com/latest/inbox/all/?selected_item_id=777" },
-    { id: "c3", name: "Same Name", messenger: "" }
+    { id: "ana", name: "Ana Reyes", facebook_name: "Ana  Cruz" },
+    { id: "stored", name: "Other Person", facebook_name: "Kept Name", messenger_psid: "psid-kept" },
+    { id: "blank", name: "Maria Santos", facebook_name: "" },
+    { id: "dup-a", name: "Real Name A", facebook_name: "Shared Face" },
+    { id: "dup-b", name: "Real Name B", fb_account: "shared   face" },
+    { id: "named", name: "Juan Dela Cruz", facebook_name: "Juan On Facebook" }
   ],
   [
-    { link: "https://www.facebook.com/721922910999905/inbox/555", participants: { data: [{ id: pageId, name: "FiberBro" }, { id: "psid-1", name: "Ana" }] } },
-    { link: "/721922910999905/inbox/777", participants: { data: [{ id: pageId }, { id: "psid-2" }, { id: "psid-3" }] } },
-    { link: "/721922910999905/inbox/999", participants: { data: [{ id: pageId }, { id: "psid-9", name: "Same Name" }] } }
+    { participants: { data: [pageTalk, { id: "psid-ana", name: "ana cruz" }] } },
+    { participants: { data: [pageTalk, { id: "psid-maria", name: "María Santos" }] } },
+    { participants: { data: [pageTalk, { id: "psid-shared-1", name: "Shared Face" }, { id: "psid-juan", name: "Juan Dela Cruz" }] } },
+    { participants: { data: [pageTalk, { id: "psid-shared-2", name: "Shared Face" }] } }
   ],
   pageId
 );
-check("thread key maps to one PSID", matched.updates.filter(function (row) { return row.customerId === "c1"; })[0], {
-  customerId: "c1", status: "matched", psid: "psid-1", threadKey: "555"
+check("unique Facebook name matches the participant", byId(unique, "ana"), {
+  customerId: "ana", status: "facebook_name", psid: "psid-ana", threadKey: "", method: "facebook_name"
 });
-check("two participants are not guessed", matched.updates.some(function (row) { return row.customerId === "c2" && row.status === "matched"; }), false);
-check("a name alone is not a match", matched.updates.some(function (row) { return row.customerId === "c3"; }), false);
+check("accents and extra spaces still match", byId(unique, "blank").status, "customer_name");
+check("blank Facebook name falls back to a unique customer name", byId(unique, "blank").psid, "psid-maria");
+check("a stored PSID is kept first", byId(unique, "stored"), {
+  customerId: "stored", status: "stored_psid", psid: "psid-kept", threadKey: "", method: "stored_psid"
+});
+check("duplicate Facebook names are ambiguous", byId(unique, "dup-a").status, "ambiguous");
+check("the other duplicate Facebook name is not guessed", byId(unique, "dup-b").psid, "");
+check("customer name does not win when a Facebook name is set", byId(unique, "named").status, "no_match");
+var allow = planSend({
+  mode: "allowlist",
+  allowlist: "",
+  psid: "psid-ana",
+  match: "facebook_name",
+  lastInbound: "2026-12-15T10:00:00Z",
+  now: new Date("2026-12-15T12:00:00Z")
+});
+check("an empty allowlist does not send a Facebook name match", allow.callGraph, false);
 
 var now = new Date("2026-12-15T12:00:00Z");
 check("inside 24 hours", within24h("2026-12-15T00:30:00Z", now), true);

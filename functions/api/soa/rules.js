@@ -108,50 +108,89 @@ function customerPsid(conversation, pageId) {
   return String(people[0].id);
 }
 
-function matchPsids(customers, conversations, pageId) {
-  var byThread = {};
-  (customers || []).forEach(function (row) {
-    var key = threadKeyFromText(row && row.messenger);
-    if (!key || !row.id) return;
-    if (!byThread[key]) byThread[key] = [];
-    if (byThread[key].indexOf(row.id) < 0) byThread[key].push(row.id);
-  });
-  var assigned = {};
-  var updates = {};
-  function mark(id, status, psid, thread) {
-    var prev = updates[id];
-    if (prev && prev.status === "duplicate") return;
-    if (prev && prev.status === "matched" && (prev.psid !== psid || status !== "matched")) {
-      updates[id] = { customerId: id, status: "duplicate", psid: "", threadKey: "" };
-      return;
-    }
-    updates[id] = { customerId: id, status: status, psid: status === "matched" ? psid : "", threadKey: status === "matched" ? thread : "" };
-  }
-  var counts = { matched: 0, duplicate: 0, unmatched: 0 };
+function foldName(value) {
+  var text = String(value || "").trim().toLowerCase();
+  try { text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (err) {}
+  return text.replace(/\s+/g, " ");
+}
+
+function facebookNameOf(row) {
+  var primary = String(row && row.facebook_name || "").trim();
+  if (primary) return primary;
+  return String(row && row.fb_account || "").trim();
+}
+
+function matchCanSend(match) {
+  return match === "matched" || match === "stored_psid" || match === "facebook_name" || match === "customer_name";
+}
+
+function participantNames(conversations, pageId) {
+  var byName = {};
   (conversations || []).forEach(function (conversation) {
-    var thread = threadKeyFromText(conversation && conversation.link);
-    var psid = customerPsid(conversation, pageId);
-    var ids = thread ? (byThread[thread] || []) : [];
-    if (!thread || !psid || !ids.length) {
-      counts.unmatched += 1;
-      return;
-    }
-    if (ids.length > 1) {
-      counts.duplicate += ids.length;
-      ids.forEach(function (id) { mark(id, "duplicate", "", thread); });
-      return;
-    }
-    var id = ids[0];
-    if (assigned[id] && assigned[id] !== psid) {
-      counts.duplicate += 1;
-      mark(id, "duplicate", "", thread);
-      return;
-    }
-    assigned[id] = psid;
-    counts.matched += 1;
-    mark(id, "matched", psid, thread);
+    var people = (conversation && conversation.participants && conversation.participants.data) || [];
+    people.forEach(function (person) {
+      if (!person || !person.id || String(person.id) === String(pageId)) return;
+      var key = foldName(person.name);
+      if (!key) return;
+      if (!byName[key]) byName[key] = [];
+      var psid = String(person.id);
+      if (!byName[key].some(function (item) { return item.psid === psid; })) {
+        byName[key].push({ psid: psid });
+      }
+    });
   });
-  return { updates: Object.keys(updates).map(function (id) { return updates[id]; }), counts: counts };
+  return byName;
+}
+
+function matchPsids(customers, conversations, pageId) {
+  var byName = participantNames(conversations, pageId);
+  var rows = customers || [];
+  var counts = { matched: 0, ambiguous: 0, no_match: 0, stored_psid: 0 };
+  var keyCount = {};
+  function specFor(row) {
+    var facebook = foldName(facebookNameOf(row));
+    if (facebook) return { method: "facebook_name", key: facebook };
+    var name = foldName(row && row.name);
+    if (name) return { method: "customer_name", key: name };
+    return null;
+  }
+  rows.forEach(function (row) {
+    if (!row || !row.id) return;
+    var spec = specFor(row);
+    if (!spec) return;
+    var id = spec.method + "\n" + spec.key;
+    keyCount[id] = (keyCount[id] || 0) + 1;
+  });
+  var updates = [];
+  rows.forEach(function (row) {
+    if (!row || !row.id) return;
+    var stored = String(row.messenger_psid || "").trim();
+    if (stored) {
+      updates.push({ customerId: row.id, status: "stored_psid", psid: stored, threadKey: String(row.messenger_thread_key || ""), method: "stored_psid" });
+      counts.stored_psid += 1;
+      counts.matched += 1;
+      return;
+    }
+    var spec = specFor(row);
+    if (!spec) {
+      updates.push({ customerId: row.id, status: "no_match", psid: "", threadKey: "", method: "no_match" });
+      counts.no_match += 1;
+      return;
+    }
+    var people = byName[spec.key] || [];
+    var customersWithKey = keyCount[spec.method + "\n" + spec.key] || 0;
+    var status = "no_match";
+    var psid = "";
+    if (customersWithKey === 1 && people.length === 1) {
+      status = spec.method;
+      psid = people[0].psid;
+    } else if (customersWithKey > 1 || people.length > 1) status = "ambiguous";
+    updates.push({ customerId: row.id, status: status, psid: psid, threadKey: "", method: status });
+    if (matchCanSend(status)) counts.matched += 1;
+    else if (status === "ambiguous") counts.ambiguous += 1;
+    else counts.no_match += 1;
+  });
+  return { updates: updates, counts: counts };
 }
 
 function lastInboundAt(messages, pageId) {
@@ -185,7 +224,7 @@ function allowlistHas(list, psid) {
 function planSend(input) {
   var mode = normalizeMode(input && input.mode);
   if (input && input.alreadySent) return { status: "already_sent", callGraph: false, mode: mode };
-  if (!input || !input.psid || input.match !== "matched") return { status: "no_match", callGraph: false, mode: mode };
+  if (!input || !input.psid || !matchCanSend(input.match)) return { status: "no_match", callGraph: false, mode: mode };
   if (mode === "off") return { status: "off", callGraph: false, mode: mode };
   if (mode === "dry_run") return { status: "dry_run", callGraph: false, mode: mode };
   if (mode === "allowlist" && !allowlistHas(input.allowlist, input.psid)) return { status: "not_allowlisted", callGraph: false, mode: mode };
@@ -307,6 +346,9 @@ export {
   formatBillNumber,
   threadKeyFromText,
   customerPsid,
+  foldName,
+  facebookNameOf,
+  matchCanSend,
   matchPsids,
   lastInboundAt,
   within24h,
