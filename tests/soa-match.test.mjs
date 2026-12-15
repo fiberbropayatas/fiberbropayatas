@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { onRequestPost } from "../functions/api/admin/soa-match.js";
 import {
   MATCH_CONVERSATION_LIMIT,
+  MATCH_PAGE_CAP,
   matchLoopStep,
   matchMessengerRoster,
   matchProgressNote,
@@ -92,8 +93,19 @@ check("the first page keeps reading", firstStep.finalize, false);
 check("the first page reports progress", firstStep.note, "Reading chats 100/2519…");
 var lastStep = matchLoopStep(firstStep, { page_count: 19, total: 2519, next_cursor: "" });
 check("an empty cursor finalizes after every page", lastStep, {
-  read: 119, total: 2519, cursor: "", note: "Reading chats 119/2519…", finalize: true
+  read: 119, total: 2519, pages: 2, cursor: "", note: "Reading chats 119/2519…", finalize: true, capped: false
 });
+var repeated = matchLoopStep({ read: 200, total: 400, pages: 2, cursor: "cursor-2" }, {
+  page_count: 100, total: 400, next_cursor: "cursor-2"
+});
+check("a repeated cursor stops and finalizes", repeated.finalize, true);
+check("a repeated cursor is not requested again", repeated.cursor, "");
+var capped = matchLoopStep({ read: 9900, total: 20000, pages: 99, cursor: "page-99" }, {
+  page_count: 100, total: 20000, next_cursor: "page-100"
+});
+check("the page cap stops the loop", capped.finalize, true);
+check("the page cap leaves a note", capped.note, "Stopped after 100 pages. Reading chats 10000/20000…");
+check("the page cap is 100", MATCH_PAGE_CAP, 100);
 
 function jsonResponse(body, status) {
   return {
@@ -121,7 +133,10 @@ globalThis.fetch = async function (url, init) {
           participants: { data: [pageTalk, { id: "10001", name: "Ana Cruz" }] }
         }],
         summary: { total_count: 2 },
-        paging: { cursors: { after: "cursor-2" } }
+        paging: {
+          cursors: { after: "cursor-2" },
+          next: "https://graph.facebook.com/v23.0/721922910999905/conversations?after=cursor-2"
+        }
       });
     }
     return jsonResponse({
@@ -129,7 +144,8 @@ globalThis.fetch = async function (url, init) {
         link: "https://www.facebook.com/inbox/200",
         participants: { data: [pageTalk, { id: "10002", name: "Maria Santos" }] }
       }],
-      summary: { total_count: 2 }
+      summary: { total_count: 2 },
+      paging: { cursors: { after: "cursor-stale" } }
     });
   }
   if (target.indexOf("/soa_stage_messenger_people") !== -1) return jsonResponse(1);
@@ -168,7 +184,7 @@ check("the Graph page asks for 100 conversations", calls.filter(function (call) 
 calls.length = 0;
 var second = await onRequestPost({ env: env, request: request({ cursor: "cursor-2" }) });
 var secondBody = await second.json();
-check("the last page has no cursor", secondBody.next_cursor, "");
+check("a last page with cursors.after and no next finalizes", secondBody.next_cursor, "");
 check("a later page appends without clearing", calls.filter(function (call) {
   return call.url.indexOf("/soa_stage_messenger_people") !== -1;
 })[0].body.p_reset, false);
@@ -200,15 +216,15 @@ while (guard < 5) {
   if (walked.finalize) break;
 }
 check("the loop reads every page before it finalizes", walked, {
-  read: 2, total: 2, cursor: "", note: "Reading chats 2/2…", finalize: true
+  read: 2, total: 2, pages: 2, cursor: "", note: "Reading chats 2/2…", finalize: true, capped: false
 });
 
 globalThis.fetch = originalFetch;
 
 var admin = readFileSync(new URL("../admin/admin.js", import.meta.url), "utf8");
 var html = readFileSync(new URL("../admin/index.html", import.meta.url), "utf8");
-check("the billing button follows next_cursor and then finalizes", admin.indexOf("next_cursor") !== -1 && admin.indexOf("finalize: true") !== -1 && admin.indexOf("Reading chats ") !== -1, true);
-check("admin.js cache is 20261215k", html.indexOf("/admin/admin.js?v=20261215k") !== -1, true);
+check("the billing button follows next_cursor and then finalizes", admin.indexOf("next_cursor") !== -1 && admin.indexOf("finalize: true") !== -1 && admin.indexOf("next === sent") !== -1 && admin.indexOf("pages >= 100") !== -1, true);
+check("admin.js cache is 20261215l", html.indexOf("/admin/admin.js?v=20261215l") !== -1, true);
 var migration = readFileSync(new URL("../supabase/migrations/20261217_soa_match_staging.sql", import.meta.url), "utf8");
 check("the final write uses only the existing match values", migration.indexOf("then 'matched'") !== -1 && migration.indexOf("then 'duplicate'") !== -1 && migration.indexOf("then 'unmatched'") !== -1 && migration.indexOf("d.status <> 'stored_psid'") !== -1, true);
 

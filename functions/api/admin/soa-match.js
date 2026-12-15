@@ -7,6 +7,18 @@ function safeCursor(value) {
   return typeof value === "string" && /^[A-Za-z0-9+/_=-]{1,2000}$/.test(value);
 }
 
+function nextCursor(payload) {
+  var paging = payload && payload.paging;
+  var next = paging && paging.next;
+  if (typeof next !== "string" || next.indexOf("https://graph.facebook.com/") !== 0) return "";
+  var after = paging.cursors && paging.cursors.after;
+  if (typeof after !== "string") {
+    var match = next.match(/[?&]after=([^&]+)/);
+    after = match ? decodeURIComponent(match[1]) : "";
+  }
+  return safeCursor(after) ? after : "";
+}
+
 export async function onRequestPost(context) {
   var admin = await requireAdmin(context.request);
   if (!admin.ok) return json({ error: admin.error }, admin.status);
@@ -34,12 +46,11 @@ export async function onRequestPost(context) {
     p_reset: !(body && body.cursor)
   });
   if (!staged.ok) return json({ error: "Could not store Messenger names." }, 502);
-  var after = payload.paging && payload.paging.cursors && payload.paging.cursors.after;
   var total = payload.summary && Number(payload.summary.total_count);
   return json({
     page_count: (payload.data || []).length,
     total: total > 0 ? total : 0,
     staged: people.length,
-    next_cursor: safeCursor(after) ? after : ""
+    next_cursor: nextCursor(payload)
   });
 }

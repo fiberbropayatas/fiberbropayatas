@@ -3986,6 +3986,8 @@
       var cursor = "";
       var read = 0;
       var total = 0;
+      var pages = 0;
+      var capped = false;
       function post(body) {
         return fetch("/api/admin/soa-match", {
           method: "POST",
@@ -3999,22 +4001,32 @@
         });
       }
       function readPage() {
+        var sent = cursor;
         return post({ cursor: cursor, reset: cursor === "" }).then(function (payload) {
+          pages += 1;
           read += Number(payload.page_count) || 0;
           if (Number(payload.total) > 0) total = Number(payload.total);
           if (note) note.textContent = total ? ("Reading chats " + read + "/" + total + "…") : ("Reading chats " + read + "…");
           var next = typeof payload.next_cursor === "string" ? payload.next_cursor : "";
-          if (!next) return post({ finalize: true });
+          if (!next || next === sent || pages >= 100) {
+            if (pages >= 100 && next && next !== sent) capped = true;
+            return post({ finalize: true });
+          }
           cursor = next;
           return readPage();
         });
       }
-      return readPage();
-    }).then(function (payload) {
+      return readPage().then(function (payload) {
+        return { payload: payload, capped: capped };
+      });
+    }).then(function (result) {
+      var payload = result && result.payload;
       var counts = payload && payload.counts || {};
       var duplicate = counts.duplicate != null ? counts.duplicate : counts.ambiguous;
       var unmatched = counts.unmatched != null ? counts.unmatched : counts.no_match;
-      finish("Matched " + (counts.matched || 0) + ", duplicates " + (duplicate || 0) + ", unmatched " + (unmatched || 0) + ", stored " + (counts.stored_psid || 0) + ".");
+      var text = "Matched " + (counts.matched || 0) + ", duplicates " + (duplicate || 0) + ", unmatched " + (unmatched || 0) + ", stored " + (counts.stored_psid || 0) + ".";
+      if (result && result.capped) text = "Stopped after 100 pages. " + text;
+      finish(text);
     }).catch(function () {
       finish("Could not match Messenger IDs.");
     });

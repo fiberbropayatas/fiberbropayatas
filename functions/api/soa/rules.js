@@ -206,6 +206,7 @@ function matchPsids(customers, conversations, pageId) {
 
 // One Graph page of conversations. 100 is the largest page this edge accepts.
 var MATCH_CONVERSATION_LIMIT = 100;
+var MATCH_PAGE_CAP = 100;
 
 function participantsFromConversations(conversations, pageId) {
   var byPsid = {};
@@ -323,13 +324,22 @@ function matchLoopStep(state, payload) {
   var body = payload || {};
   var read = (Number(prior.read) || 0) + (Number(body.page_count) || 0);
   var total = Number(body.total) > 0 ? Number(body.total) : (Number(prior.total) || 0);
+  var pages = (Number(prior.pages) || 0) + 1;
+  var previous = String(prior.cursor || "");
   var next = typeof body.next_cursor === "string" ? body.next_cursor : "";
+  var repeated = !!next && next === previous;
+  var capped = pages >= MATCH_PAGE_CAP && !!next && !repeated;
+  var finalize = !next || repeated || capped;
+  var note = matchProgressNote(read, total);
+  if (capped) note = "Stopped after " + MATCH_PAGE_CAP + " pages. " + note;
   return {
     read: read,
     total: total,
-    cursor: next,
-    note: matchProgressNote(read, total),
-    finalize: !next
+    pages: pages,
+    cursor: finalize ? "" : next,
+    note: note,
+    finalize: finalize,
+    capped: capped
   };
 }
 
@@ -567,6 +577,7 @@ export {
   matchPsids,
   applyResolvedMatch,
   MATCH_CONVERSATION_LIMIT,
+  MATCH_PAGE_CAP,
   participantsFromConversations,
   matchMessengerRoster,
   matchProgressNote,
