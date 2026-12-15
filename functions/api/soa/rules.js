@@ -207,11 +207,15 @@ function firstName(name) {
 
 function soaMessage(row) {
   var dates = row.dates;
-  return "Hi " + firstName(row.name) + ", your FiberBro bill " + row.billNumber +
-    " for " + dates.periodStartLabel + " to " + dates.periodEndLabel +
-    " is " + peso(row.amount) + ", due " + dates.dueLabel +
-    ". View your statement: " + row.link +
-    ". Please pay via GCash and send your reference number. 14-day grace until " + dates.graceEndLabel + ". Thank you!";
+  return "Hi " + firstName(row.name) + ", here is your FiberBro statement for bill " + row.billNumber +
+    ": " + peso(row.amount) + " due " + dates.dueLabel +
+    ". 14-day grace until " + dates.graceEndLabel +
+    ". Please pay via GCash and send your reference number. Thank you!";
+}
+
+function soaFileName(billNumber) {
+  var safe = String(billNumber || "statement").replace(/[^A-Za-z0-9-]/g, "");
+  return "SOA-" + (safe || "statement") + ".pdf";
 }
 
 function tokenShapeOk(token) {
@@ -259,6 +263,7 @@ export {
   normalizeMode,
   planSend,
   soaMessage,
+  soaFileName,
   tokenShapeOk,
   renderSoaPage,
   peso

@@ -60,8 +60,8 @@ check("live outside the window does not send", planSend({ mode: "live", psid: "p
 check("a sent invoice is not sent again", planSend(Object.assign({}, ready, { mode: "live", alreadySent: true })), { status: "already_sent", callGraph: false, mode: "live" });
 
 var dates = billingDates(december, customer);
-var message = soaMessage({ name: "Juan Dela Cruz", billNumber: "20261215001411", amount: 1000, dates: dates, link: "https://fiberbro.pages.dev/soa/abc" });
-check("message uses the first name and the link", message.indexOf("Hi Juan,") === 0 && message.indexOf("20261215001411") !== -1 && message.indexOf("https://fiberbro.pages.dev/soa/abc") !== -1, true);
+var message = soaMessage({ name: "Juan Dela Cruz", billNumber: "20261215001411", amount: 1000, dates: dates });
+check("message names the bill and has no statement link", message.indexOf("Hi Juan,") === 0 && message.indexOf("bill 20261215001411") !== -1 && message.indexOf("/soa/") === -1, true);
 
 var html = renderSoaPage({
   customer: { name: "Juan Dela Cruz", account_number: "FB-1020", due_date_number: 20 },
