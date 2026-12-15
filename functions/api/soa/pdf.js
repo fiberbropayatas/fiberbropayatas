@@ -206,4 +206,16 @@ async function buildSoaPdf(input) {
   return { bytes: bytes, fileName: soaFileName(model.invoiceNumber), model: model };
 }
 
-export { buildSoaPdf, money };
+function soaPdfResponse(built) {
+  if (!built || !built.bytes) return null;
+  return new Response(built.bytes, {
+    status: 200,
+    headers: {
+      "content-type": "application/pdf",
+      "content-disposition": "attachment; filename=\"" + built.fileName + "\"",
+      "cache-control": "no-store"
+    }
+  });
+}
+
+export { buildSoaPdf, soaPdfResponse, money };
