@@ -5483,41 +5483,49 @@
       "\nAmount: " + money(row.amount) + "\nBalance: " + balance + "\nThank you, FiberBro!";
   }
 
-  function downloadAck(row) {
-    loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js").then(function () {
-      var JsPDF = window.jspdf && window.jspdf.jsPDF;
-      if (!JsPDF) return flash("Could not load the PDF library.");
-      var doc = new JsPDF();
-      doc.setTextColor(255, 0, 0);
-      doc.setFontSize(16);
-      doc.text("FiberBro", 14, 18);
-      doc.setTextColor(30);
-      doc.setFontSize(11);
-      doc.text("Internet Communication Services Corp.", 14, 26);
-      doc.text("Payatas, Quezon City", 14, 32);
-      doc.setFontSize(13);
-      doc.text("ACKNOWLEDGEMENT RECEIPT", 14, 44);
-      doc.setFontSize(11);
-      var lines = [
-        "Name: " + (row.client_name || ""),
-        "Date: " + (row.collection_date || ""),
-        "Reference number: " + (row.gcash_ref || ""),
-        "Month payment: " + (row.period_label || row.remarks || ""),
-        "Amount: " + money(row.amount),
-        "This month balance: " + money(row.remaining || 0),
-        "Balance status: " + (Number(row.remaining || 0) > 0 ? "With balance" : "Cleared"),
-        "Note: " + (row.match_reason || row.remarks || ""),
-        "Cut-off: " + (row.cutoff || ""),
-        "Payment Received - Thank You!"
-      ];
-      lines.forEach(function (line, index) { doc.text(line, 14, 56 + index * 7); });
-      if (row.image_base64) {
-        try {
-          doc.addImage("data:" + (row.content_type || "image/jpeg") + ";base64," + row.image_base64, "JPEG", 120, 40, 75, 100);
-          doc.text("Proof of Payment", 120, 36);
-        } catch (err) {}
-      }
-      doc.save("FiberBro-receipt-" + (row.gcash_ref || "payment") + ".pdf");
+  function openAutoReceipt(logbookId, download) {
+    if (!window.FiberBroReceipt) return flash("Could not open the receipt.");
+    db.from("receipt_docs").select("id, receipt_no, customer_id, invoice_id, amount, reference_no, logbook_id, voided").eq("logbook_id", logbookId).eq("voided", false).limit(1).then(function (doc) {
+      if (doc.error) return flash("Receipts are not ready. Apply supabase/migrations/20261217b_auto_receipt_docs.sql.");
+      var saved = (doc.data || [])[0];
+      if (!saved) return flash("No receipt has been generated for this payment.");
+      return Promise.all([
+        db.from("virtual_logbook").select("id, content_type, image_base64, collection_date").eq("id", logbookId).maybeSingle(),
+        saved.customer_id ? db.from("customers").select("name, account_number, plan, plan_speed").eq("id", saved.customer_id).maybeSingle() : Promise.resolve({ data: null }),
+        saved.invoice_id ? db.from("invoices").select("id, period, amount, status").eq("id", saved.invoice_id).maybeSingle() : Promise.resolve({ data: null }),
+        saved.invoice_id ? db.from("payments").select("invoice_id, amount, status").eq("invoice_id", saved.invoice_id) : Promise.resolve({ data: [] })
+      ]).then(function (parts) {
+        var book = (parts[0] && parts[0].data) || {};
+        var person = (parts[1] && parts[1].data) || {};
+        var invoice = parts[2] && parts[2].data;
+        var payments = (parts[3] && parts[3].data) || [];
+        var proof = window.FiberBroLogImage ? FiberBroLogImage.src(book.content_type, book.image_base64) : "";
+        var model = FiberBroReceipt.buildModel({
+          receiptNo: saved.receipt_no,
+          date: book.collection_date,
+          customerName: person.name || "",
+          accountNumber: person.account_number || "",
+          plan: person.plan_speed || person.plan || "",
+          billPeriod: invoice && invoice.period,
+          amountPaid: saved.amount,
+          referenceNo: saved.reference_no,
+          invoice: invoice,
+          payments: payments,
+          proofSrc: proof,
+          logoUrl: location.origin + "/assets/img/fiberbro-logo.png"
+        });
+        var page = FiberBroReceipt.html(model);
+        if (download) {
+          var blob = new Blob([page], { type: "text/html" });
+          savePdfBlob(blob, (saved.receipt_no || "receipt") + ".html");
+          return;
+        }
+        var win = window.open("", "_blank");
+        if (!win) return flash("Allow pop-ups to open the receipt.");
+        win.document.open();
+        win.document.write(page);
+        win.document.close();
+      });
     }).catch(function (error) { flash(errText(error)); });
   }
 
@@ -6136,7 +6144,9 @@
           "<td>" + esc(row.unique_code || "") + "</td>" +
           "<td>" + esc(row.status || "") + "</td>" +
           "<td>" + esc(row.logged_by || "") + "</td>" +
-          "<td><button type=\"button\" class=\"btn secondary\" data-log=\"" + row.id + "\">Review</button></td></tr>";
+          "<td><button type=\"button\" class=\"btn secondary\" data-log=\"" + row.id + "\">Review</button>" +
+          (row.status === "processed" ? " <button type=\"button\" class=\"btn secondary\" data-log-receipt=\"" + esc(row.id) + "\">Receipt</button> <button type=\"button\" class=\"btn secondary\" data-log-receipt-dl=\"" + esc(row.id) + "\">Download Receipt</button>" : "") +
+          "</td></tr>";
       });
       return html;
     }).join("");
@@ -6210,6 +6220,12 @@
       };
     });
     loadLogShots();
+    app.querySelectorAll("[data-log-receipt]").forEach(function (button) {
+      button.onclick = function () { openAutoReceipt(button.getAttribute("data-log-receipt"), false); };
+    });
+    app.querySelectorAll("[data-log-receipt-dl]").forEach(function (button) {
+      button.onclick = function () { openAutoReceipt(button.getAttribute("data-log-receipt-dl"), true); };
+    });
     document.getElementById("log-file").onchange = function () {
       var f = this.files[0];
       var img = document.getElementById("log-preview");
@@ -6293,7 +6309,8 @@
           "<p class=\"muted\">" + esc(row.match_reason || row.status) + " · Cut-off " + esc(row.cutoff || "—") + "</p>" +
           "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save and match again</button>" +
           "<button type=\"button\" class=\"btn secondary\" id=\"log-override\">Process anyway</button>" +
-          "<button type=\"button\" class=\"btn secondary\" id=\"log-receipt\">View receipt</button>" +
+          "<button type=\"button\" class=\"btn secondary\" id=\"log-receipt\">Receipt</button>" +
+          "<button type=\"button\" class=\"btn secondary\" id=\"log-receipt-dl\">Download Receipt</button>" +
           "<button type=\"button\" class=\"btn secondary\" id=\"log-copy\">Copy message + note</button></div></form>";
         document.getElementById("log-edit").onsubmit = function (event) {
           event.preventDefault();
@@ -6320,7 +6337,8 @@
             renderLogbook();
           });
         };
-        document.getElementById("log-receipt").onclick = function () { downloadAck(row); };
+        document.getElementById("log-receipt").onclick = function () { openAutoReceipt(row.id, false); };
+        document.getElementById("log-receipt-dl").onclick = function () { openAutoReceipt(row.id, true); };
         document.getElementById("log-copy").onclick = function () { copyText(ackMessage(row)); };
       };
     });

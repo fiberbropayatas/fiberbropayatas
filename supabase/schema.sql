@@ -2125,6 +2125,10 @@ declare
   pay_id uuid;
   cust_name text;
   already uuid;
+  v_no text;
+  v_seq bigint;
+  v_last bigint;
+  v_called boolean;
 begin
   select * into rowlog from public.virtual_logbook where id = p_id for update;
   if not found then
@@ -2194,6 +2198,9 @@ begin
     where l.id = p_id
       and l.customer_id is null;
     select * into rowlog from public.virtual_logbook where id = p_id;
+    if rowlog.status = 'processed' then
+      return 'processed';
+    end if;
   end if;
 
   if rowlog.customer_id is null then
@@ -2256,6 +2263,37 @@ begin
       client_name = coalesce(client_name, cust_name),
       unique_code = coalesce(unique_code, to_char(collection_date, 'YYYYMMDD') || '-' || coalesce(client_name, '') || '-' || coalesce(mode, '') || '-' || amount::text || '-' || norm || '-' || coalesce(public.collection_cutoff(collection_date), ''))
   where id = p_id;
+
+  perform pg_advisory_xact_lock(hashtext('fiberbro_receipt_no'));
+  select last_value, is_called into v_last, v_called from public.receipt_no_seq;
+  v_seq := coalesce((
+    select max(substring(receipt_no from '([0-9]+)$')::bigint)
+    from public.receipt_docs
+    where receipt_no ~ '^FB-RCPT-[0-9]+$'
+  ), 0);
+  if coalesce(v_called, false) then
+    v_seq := greatest(v_seq, coalesce(v_last, 0));
+  else
+    v_seq := greatest(v_seq, coalesce(v_last, 1) - 1);
+  end if;
+  if v_seq < 1 then
+    perform setval('public.receipt_no_seq', 1, false);
+  else
+    perform setval('public.receipt_no_seq', v_seq, true);
+  end if;
+  v_no := 'FB-RCPT-' || lpad(nextval('public.receipt_no_seq')::text, 6, '0');
+  begin
+    insert into public.receipt_docs (
+      receipt_no, customer_id, invoice_id, kind, amount, created_by,
+      logbook_id, gcash_ref_id, payment_id, reference_no
+    ) values (
+      v_no, rowlog.customer_id, open_invoice, 'receipt', coalesce(rowlog.amount, 0), 'auto-match',
+      p_id, refrow.id, pay_id, norm
+    )
+    on conflict (logbook_id) where logbook_id is not null do nothing;
+  exception when unique_violation then
+    null;
+  end;
 
   return 'processed';
 end;
@@ -6622,8 +6660,21 @@ create table if not exists public.receipt_docs (
   voided_at timestamptz,
   void_reason text,
   created_by text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  logbook_id uuid references public.virtual_logbook (id),
+  gcash_ref_id uuid references public.gcash_refs (id),
+  payment_id uuid references public.payments (id),
+  reference_no text
 );
+
+create unique index if not exists receipt_docs_logbook_uidx
+  on public.receipt_docs (logbook_id)
+  where logbook_id is not null;
+
+create unique index if not exists receipt_docs_payment_uidx
+  on public.receipt_docs (payment_id)
+  where payment_id is not null;
+
 
 create or replace function public.issue_receipt(p_customer uuid, p_invoice uuid, p_kind text)
 returns json
