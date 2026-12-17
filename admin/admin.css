@@ -1370,8 +1370,8 @@ button.dtr-card.is-off { opacity: 0.78; }
 .log-row.is-done { color: #1f9d55; }
 .log-check, .log-cam, .log-warn { width: 14px; height: 14px; vertical-align: middle; }
 .log-gcash { display: inline-block; background: #1d4e89; color: #fff; border-radius: 999px; padding: 0.05rem 0.45rem; font-size: 0.72rem; font-weight: 800; }
-.log-pic { background: transparent; border: 0; color: inherit; cursor: pointer; padding: 0.1rem; }
-.log-missing, .log-pic.is-broken { color: #e6b000; }
+.log-shot { background: transparent; border: 0; padding: 0; cursor: pointer; }
+.log-shot .unpaid-shot { cursor: pointer; }
 .log-accounts summary { cursor: pointer; font-size: 0.75rem; color: rgba(255, 255, 255, 0.62); margin: 0.35rem 0.2rem; }
 .unpaid-shot { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; background: rgba(255,255,255,0.08); display: block; }
 @media (max-width: 959px) {
