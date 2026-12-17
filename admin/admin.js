@@ -467,7 +467,7 @@
       ["for-disconnect", "For Disconnection", "customers"]
     ]],
     ["Billing", [
-      ["billing", "Billing & Payments", "billing"],
+      ["billing", "Billing", "billing"],
       ["payments", "Payments", "payments"],
       ["finance", "Finance", "billing"],
       ["gcash", "GCash refs", "payments"],
