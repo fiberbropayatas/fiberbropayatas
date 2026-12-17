@@ -6030,6 +6030,52 @@
     return query.range(from, to);
   }
 
+  function closeLogReview() {
+    var box = document.getElementById("log-detail");
+    if (box) box.hidden = true;
+    if (logUi.onReviewEsc) {
+      document.removeEventListener("keydown", logUi.onReviewEsc);
+      logUi.onReviewEsc = null;
+    }
+  }
+
+  function openLogReview() {
+    var box = document.getElementById("log-detail");
+    if (!box) return;
+    box.hidden = false;
+    if (logUi.onReviewEsc) document.removeEventListener("keydown", logUi.onReviewEsc);
+    logUi.onReviewEsc = function (event) {
+      if (event.key === "Escape") closeLogReview();
+    };
+    document.addEventListener("keydown", logUi.onReviewEsc);
+    var close = document.getElementById("log-detail-close");
+    if (close) close.onclick = closeLogReview;
+    box.onclick = function (event) {
+      if (event.target === box) closeLogReview();
+    };
+  }
+
+  function showLogReviewShot(row) {
+    var slot = document.getElementById("log-detail-shot");
+    if (!slot) return;
+    slot.textContent = "";
+    function paint(url) {
+      if (!url || !document.getElementById("log-detail-shot")) return;
+      var img = document.createElement("img");
+      img.alt = "Payment screenshot";
+      img.src = url;
+      slot.appendChild(img);
+    }
+    var review = app.querySelector("[data-log=\"" + row.id + "\"]");
+    var shot = review && review.closest("tr") && review.closest("tr").querySelector(".log-shot");
+    if (shot && shot._logSrc) return paint(shot._logSrc);
+    if (!window.FiberBroLogImage || !FiberBroLogImage.type(row.content_type)) return;
+    db.from("virtual_logbook").select("content_type, image_base64").eq("id", row.id).maybeSingle().then(function (result) {
+      if (!result.data) return;
+      paint(FiberBroLogImage.src(result.data.content_type, result.data.image_base64));
+    });
+  }
+
   function renderLogbook() {
     var gen = viewGen;
     if (!logUi.to) {
@@ -6176,7 +6222,9 @@
       "<div class=\"table-card fb-table log-sheet\"><table><thead><tr>" +
       "<th></th><th>Collection Date</th><th>Account</th><th>Type</th><th>Name</th><th>FB Account</th><th>Mode</th><th>Amount</th><th>GCash Ref number</th><th>Remarks</th><th>Picture</th><th>Unique Code</th><th>Status</th><th>Logged By</th><th></th>" +
       "</tr></thead><tbody>" + (body || "<tr><td colspan=\"15\">No entries in this view.</td></tr>") + "</tbody></table></div></div>" +
-      "<section class=\"panel\" id=\"log-detail\" hidden><h2>Review</h2><div id=\"log-detail-body\"></div></section>"
+      "<div id=\"log-detail\" class=\"modal log-review\" hidden><div class=\"modal-card log-review-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"log-detail-title\">" +
+      "<div class=\"log-review-head\"><h2 id=\"log-detail-title\">Review</h2><button type=\"button\" class=\"btn secondary log-review-close\" id=\"log-detail-close\" aria-label=\"Close\">×</button></div>" +
+      "<div id=\"log-detail-shot\"></div><div id=\"log-detail-body\"></div></div></div>"
     );
     document.getElementById("log-q").addEventListener("input", function (event) {
       logUi.q = event.target.value.trim().toLowerCase();
@@ -6296,8 +6344,6 @@
       button.onclick = function () {
         var row = rows.filter(function (item) { return item.id === button.getAttribute("data-log"); })[0];
         if (!row) return;
-        var box = document.getElementById("log-detail");
-        box.hidden = false;
         document.getElementById("log-detail-body").innerHTML =
           "<form id=\"log-edit\" class=\"grid two\">" +
           "<div class=\"field\"><label>Ref</label><input id=\"edit-ref\" value=\"" + esc(row.gcash_ref || "") + "\"></div>" +
@@ -6324,6 +6370,7 @@
             status: "unmatched"
           }).eq("id", row.id).then(function (update) {
             if (update.error) return flash(errText(update.error));
+            closeLogReview();
             flash("Saved. The server matches it again.", true);
             logUi.totals = null;
             renderLogbook();
@@ -6332,6 +6379,7 @@
         document.getElementById("log-override").onclick = function () {
           db.rpc("manual_process_logbook", { p_id: row.id }).then(function (result) {
             if (result.error) return flash(errText(result.error));
+            closeLogReview();
             flash("Processed.", true);
             logUi.totals = null;
             renderLogbook();
@@ -6340,6 +6388,8 @@
         document.getElementById("log-receipt").onclick = function () { openAutoReceipt(row.id, false); };
         document.getElementById("log-receipt-dl").onclick = function () { openAutoReceipt(row.id, true); };
         document.getElementById("log-copy").onclick = function () { copyText(ackMessage(row)); };
+        showLogReviewShot(row);
+        openLogReview();
       };
     });
   }

@@ -1011,6 +1011,12 @@ tr.emp-row { cursor: pointer; }
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
 }
 .modal-card h2 { margin: 0 0 0.8rem; }
+.modal.log-review { align-items: center; }
+.log-review-card { width: min(720px, 100%); }
+.log-review-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 0.8rem; }
+.log-review-head h2 { margin: 0; }
+.log-review-close { min-width: 2.4rem; font-size: 1.25rem; line-height: 1; }
+#log-detail-shot img { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; background: rgba(255, 255, 255, 0.06); margin-bottom: 12px; }
 
 .boot-loader {
   background: transparent;
