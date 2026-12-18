@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 
 var require = createRequire(import.meta.url);
 var manual = require("../admin/manual-section.js");
@@ -21,6 +22,31 @@ check("popup has a close button", closed.indexOf("data-manual-close=\"billing\""
 var open = manual.section("payments", "<form id=\"cash-form\"></form>", true);
 check("open popup is not hidden", open.indexOf("id=\"manual-payments\" hidden") === -1 && open.indexOf("id=\"manual-payments\"") !== -1);
 check("unsafe key characters are dropped", manual.section("pay ments!", "", false).indexOf("data-manual=\"payments\"") !== -1);
+
+var adminJs = readFileSync(new URL("../admin/admin.js", import.meta.url), "utf8");
+var adminCss = readFileSync(new URL("../admin/admin.css", import.meta.url), "utf8");
+var popupForms = [
+  "area-form", "com-build", "day-form", "done-form", "dtr-form", "face-form", "gcash-bulk",
+  "intake-form", "lp-form", "master-note-form", "mat-form", "move-form", "nap-form", "node-form",
+  "note-form", "ops-edit", "override-form", "party-form", "pay-form", "photo-form", "portal-form",
+  "price-form", "pull-form", "resolve-form"
+];
+popupForms.forEach(function (id) {
+  var needle = "id=\\\"" + id + "\\\"";
+  var at = adminJs.indexOf(needle);
+  var near = at === -1 ? "" : adminJs.slice(Math.max(0, at - 900), at);
+  check(id + " opens in a form popup", at !== -1 && (near.indexOf("form-modal") !== -1 || near.indexOf("entryPopup") !== -1));
+});
+var modemAt = adminJs.indexOf("id=\\\"modem-form\\\"");
+check("inventory modem form opens in a form popup", modemAt !== -1 && adminJs.slice(Math.max(0, modemAt - 900), modemAt).indexOf("entryPopup") !== -1);
+["audit-filter", "exec-filter", "settings-form", "dtr-day"].forEach(function (id) {
+  var needle = "id=\\\"" + id + "\\\"";
+  var at = adminJs.indexOf(needle);
+  var near = at === -1 ? "" : adminJs.slice(Math.max(0, at - 200), at);
+  check(id + " stays on the page", at !== -1 && near.indexOf("entryPopup") === -1 && near.indexOf("form-modal") === -1);
+});
+check("table rows stay compact", adminCss.indexOf("font-size: 0.8rem;") !== -1 && adminCss.indexOf("padding: 0.32rem 0.45rem;") !== -1 && adminCss.indexOf("font-size: 13.5px;") === -1);
+check("logbook actions stay and stack", adminJs.indexOf("aria-label=\\\"Download Receipt\\\"") !== -1 && adminJs.indexOf(">Review</button>") !== -1 && adminJs.indexOf(">Receipt</button>") !== -1);
 
 if (failed) {
   console.error(failed + " failed");
