@@ -858,13 +858,28 @@
     return FiberBroManual.section(key, innerHtml, manualOpenKey(key));
   }
 
+  function entryPopup(modalId, title, note, formHtml) {
+    return "<button type=\"button\" class=\"btn secondary\" data-open-modal=\"" + modalId + "\">" + esc(title) + "</button>" +
+      "<div class=\"modal form-modal\" id=\"" + modalId + "\" hidden>" +
+      "<div class=\"modal-card form-modal-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"" + modalId + "-title\">" +
+      "<div class=\"form-modal-head\"><div><h2 id=\"" + modalId + "-title\">" + esc(title) + "</h2>" +
+      "<p class=\"muted\">" + esc(note) + "</p></div>" +
+      "<button type=\"button\" class=\"btn secondary form-modal-close\" data-close-modal=\"" + modalId + "\" aria-label=\"Close\">×</button></div>" +
+      formHtml + "</div></div>";
+  }
+
+  function closeManualSection(key) {
+    var body = document.getElementById("manual-" + key);
+    if (body) body.hidden = true;
+    manualRemember(key, false);
+  }
+
   function openManualSection(key) {
     var body = document.getElementById("manual-" + key);
-    var button = document.querySelector("[data-manual-toggle=\"" + key + "\"]");
     if (body) body.hidden = false;
-    if (button) button.textContent = "Hide manual input";
     manualRemember(key, true);
-    if (body && body.scrollIntoView) body.scrollIntoView({ block: "start" });
+    var field = body && body.querySelector("input, select, textarea");
+    if (field && field.focus) field.focus();
     return body;
   }
 
@@ -872,16 +887,71 @@
     var scope = root || app || document;
     if (!scope || !scope.querySelectorAll) return;
     scope.querySelectorAll("[data-manual-toggle]").forEach(function (button) {
+      button.onclick = function () { openManualSection(button.getAttribute("data-manual-toggle")); };
+    });
+    scope.querySelectorAll("[data-manual-close]").forEach(function (button) {
+      button.onclick = function () { closeManualSection(button.getAttribute("data-manual-close")); };
+    });
+    scope.querySelectorAll("[data-open-modal]").forEach(function (button) {
       button.onclick = function () {
-        var key = button.getAttribute("data-manual-toggle");
-        var body = document.getElementById("manual-" + key);
-        if (!body) return;
-        var open = !!body.hidden;
-        body.hidden = !open;
-        button.textContent = open ? "Hide manual input" : "Manual input";
-        manualRemember(key, open);
+        var modal = document.getElementById(button.getAttribute("data-open-modal"));
+        if (!modal) return;
+        modal.hidden = false;
+        var field = modal.querySelector("input, select, textarea");
+        if (field && field.focus) field.focus();
       };
     });
+    scope.querySelectorAll("[data-close-modal]").forEach(function (button) {
+      button.onclick = function () {
+        var modal = document.getElementById(button.getAttribute("data-close-modal"));
+        if (modal) modal.hidden = true;
+      };
+    });
+    scope.querySelectorAll(".form-modal").forEach(function (modal) {
+      if (modal.getAttribute("data-manual-wired") === "1") return;
+      modal.setAttribute("data-manual-wired", "1");
+      modal.addEventListener("click", function (event) {
+        if (event.target !== modal) return;
+        if (modal.id && modal.id.indexOf("manual-") === 0) closeManualSection(modal.id.slice(7));
+        else if (modal.id === "log-detail") closeLogReview();
+        else modal.hidden = true;
+      });
+      if (modal.id === "log-detail") return;
+      var form = modal.querySelector("form");
+      if (!form || form.querySelector("[data-manual-cancel], [id$='-cancel']")) return;
+      var submit = form.querySelector("button[type='submit'], button.btn");
+      if (!submit) return;
+      var foot = submit.parentElement && submit.parentElement.classList.contains("actions") ? submit.parentElement : null;
+      if (!foot) {
+        foot = document.createElement("div");
+        foot.className = "actions form-modal-foot";
+        form.appendChild(foot);
+        foot.appendChild(submit);
+      } else foot.classList.add("form-modal-foot");
+      var cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "btn secondary";
+      cancel.setAttribute("data-manual-cancel", "1");
+      cancel.textContent = "Cancel";
+      foot.insertBefore(cancel, submit);
+      cancel.onclick = function () {
+        var box = form.closest(".form-modal");
+        if (!box) return;
+        if (box.id && box.id.indexOf("manual-") === 0) closeManualSection(box.id.slice(7));
+        else box.hidden = true;
+      };
+    });
+    if (!wireManualSections.bound) {
+      wireManualSections.bound = true;
+      document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape") return;
+        var open = document.querySelector(".form-modal:not([hidden])");
+        if (!open) return;
+        if (open.id && open.id.indexOf("manual-") === 0) closeManualSection(open.id.slice(7));
+        else if (open.id === "log-detail") closeLogReview();
+        else open.hidden = true;
+      });
+    }
   }
 
   function renderSignedOut() {
@@ -1492,8 +1562,9 @@
   function masterNotesHtml(note) {
     var body = note ? "<p class=\"master-note\">" + esc(note) + "</p>" : "<p class=\"muted\">No notes</p>";
     return "<section class=\"master-info\"><h3>Notes</h3>" + body +
-      "<form id=\"master-note-form\"><textarea id=\"master-note-text\" placeholder=\"Add a note\"></textarea>" +
-      "<button class=\"btn\" type=\"submit\">Add</button></form></section>";
+      entryPopup("master-note-modal", "Add note", "Append a note to this customer.",
+        "<form id=\"master-note-form\"><div class=\"field\"><label for=\"master-note-text\">Note</label><textarea id=\"master-note-text\" placeholder=\"Add a note\"></textarea></div>" +
+        "<button class=\"btn\" type=\"submit\">Add</button></form>") + "</section>";
   }
 
   function wireMasterNotes(row, note) {
@@ -4146,8 +4217,9 @@
         "<label>Existing role<select id=\"role-id\"><option value=\"\">New role</option>" + roles.map(function (role) {
           return "<option value=\"" + esc(role.id) + "\">" + esc(role.name) + "</option>";
         }).join("") + "</select></label>" + matrix +
-        "<button class=\"btn\" type=\"submit\">Save role</button></form>" +
-        "<h2>Employee override</h2><form id=\"override-form\" class=\"form-grid\">" +
+        "<button class=\"btn\" type=\"submit\">Save role</button></form>") +
+        entryPopup("override-modal", "Employee override", "Grant, deny, or clear one permission for an employee.",
+        "<form id=\"override-form\" class=\"form-grid\">" +
         "<label>Employee<select id=\"ov-staff\" required>" + staff.map(function (row) {
           return "<option value=\"" + esc(row.id) + "\">" + esc(row.name || row.email || "") + "</option>";
         }).join("") + "</select></label>" +
@@ -4155,12 +4227,11 @@
         "<label>Module<select id=\"ov-mod\">" + PERM_MODULES.map(function (mod) { return "<option>" + esc(mod) + "</option>"; }).join("") + "</select></label>" +
         "<label>Action<select id=\"ov-act\">" + PERM_ACTIONS.map(function (action) { return "<option>" + esc(action) + "</option>"; }).join("") + "</select></label>" +
         "<label>Override<select id=\"ov-allow\"><option value=\"grant\">Grant</option><option value=\"deny\">Deny</option><option value=\"clear\">Use role</option></select></label>" +
-        "<button class=\"btn\" type=\"submit\">Save override</button></form>" +
+        "<button class=\"btn\" type=\"submit\">Save override</button></form>") +
         "<ul>" + (parts[3].data || []).map(function (row) {
           var person = staff.filter(function (item) { return item.id === row.staff_id; })[0] || {};
           return "<li>" + esc(person.name || row.staff_id) + " · " + esc(row.module) + " · " + esc(row.action) + " · " + (row.allow ? "grant" : "deny") + "</li>";
-        }).join("") + "</ul>") +
-        "</section>"
+        }).join("") + "</ul></section>"
       );
       var roleSelect = document.getElementById("role-id");
       function fillChecks() {
@@ -4289,15 +4360,17 @@
         "<label>Category<input id=\"inv-cat\"></label><label>SKU<input id=\"inv-sku\" required></label><label>Name<input id=\"inv-name\" required></label>" +
         "<label>UOM<input id=\"inv-uom\" value=\"pc\"></label><label>Min<input id=\"inv-min\" type=\"number\" step=\"0.01\" value=\"0\"></label>" +
         "<label>Price<input id=\"inv-price\" type=\"number\" step=\"0.01\" value=\"0\"></label><label>Location<input id=\"inv-loc\"></label>" +
-        "<button class=\"btn\" type=\"submit\">Save item</button></form>" +
-        "<h2>Movement</h2><form id=\"move-form\" class=\"form-grid\">" +
+        "<button class=\"btn\" type=\"submit\">Save item</button></form>") +
+        entryPopup("move-modal", "Post movement", "Record stock in, out, or an adjustment.",
+        "<form id=\"move-form\" class=\"form-grid\">" +
         "<label>Item<select id=\"mv-item\">" + items.map(function (row) { return "<option value=\"" + esc(row.id) + "\">" + esc(row.sku) + "</option>"; }).join("") + "</select></label>" +
         "<label>Kind<select id=\"mv-kind\"><option>stock_in</option><option>stock_out</option><option>transfer</option><option>adjust</option><option>return</option><option>damaged</option><option>lost</option><option>consumption</option><option>issue</option></select></label>" +
         "<label>Qty<input id=\"mv-qty\" type=\"number\" step=\"0.01\" min=\"0.01\" required></label>" +
         "<label>Technician<select id=\"mv-tech\"><option value=\"\">—</option>" + techs.map(function (row) { return "<option value=\"" + esc(row.id) + "\">" + esc(row.name) + "</option>"; }).join("") + "</select></label>" +
         "<label>Location<input id=\"mv-loc\"></label><label>Note<input id=\"mv-note\"></label>" +
-        "<button class=\"btn\" type=\"submit\">Post movement</button></form>" +
-        "<h2>Modem registry</h2><form id=\"modem-form\" class=\"form-grid\">" +
+        "<button class=\"btn\" type=\"submit\">Post movement</button></form>") +
+        entryPopup("modem-reg-modal", "Modem registry", "Record a modem install or return.",
+        "<form id=\"modem-form\" class=\"form-grid\">" +
         "<label>Serial<input id=\"md-serial\" required></label><label>Customer id<input id=\"md-cust\"></label>" +
         "<label>Event<select id=\"md-event\"><option>install</option><option>return</option></select></label>" +
         "<button class=\"btn\" type=\"submit\">Save modem</button></form>") +
@@ -4808,14 +4881,14 @@
       "<button type=\"button\" class=\"btn secondary\" id=\"draw-area\">Draw area</button>" +
       "<button type=\"button\" class=\"btn secondary\" id=\"use-location\">Use my current location</button>" +
       "</div>" +
-      "<form id=\"node-form\" class=\"grid two\" hidden>" +
+      "<div class=\"modal form-modal\" id=\"node-modal\" hidden><div class=\"modal-card form-modal-card\" role=\"dialog\" aria-modal=\"true\"><div class=\"form-modal-head\"><div><h2>Add node</h2><p class=\"muted\">Save a network node at the point you clicked.</p></div><button type=\"button\" class=\"btn secondary form-modal-close\" data-close-modal=\"node-modal\" aria-label=\"Close\">×</button></div><form id=\"node-form\" class=\"grid two\">" +
       "<input type=\"hidden\" id=\"node-id\"><input type=\"hidden\" id=\"node-lat\"><input type=\"hidden\" id=\"node-lng\">" +
       "<div class=\"field\"><label>Type</label><select id=\"node-type\"><option>OLT</option><option>LCP</option><option>NAP</option><option>CLOSURE</option><option>POLE</option><option>OTHER</option></select></div>" +
       "<div class=\"field\"><label>Name</label><input id=\"node-name\" required></div>" +
       "<div class=\"field\"><label>Ports</label><input id=\"node-ports\" type=\"number\" min=\"0\" step=\"1\"></div>" +
       "<div class=\"field\"><label>Notes</label><input id=\"node-notes\"></div>" +
-      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save node</button><button class=\"btn secondary\" type=\"button\" id=\"node-cancel\">Cancel</button></div></form>" +
-      "<form id=\"lp-form\" class=\"grid two\" hidden>" +
+      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save node</button><button class=\"btn secondary\" type=\"button\" id=\"node-cancel\">Cancel</button></div></form></div></div>" +
+      "<div class=\"modal form-modal\" id=\"lp-modal\" hidden><div class=\"modal-card form-modal-card\" role=\"dialog\" aria-modal=\"true\"><div class=\"form-modal-head\"><div><h2>Add LP</h2><p class=\"muted\">Save a light pole at the point you clicked.</p></div><button type=\"button\" class=\"btn secondary form-modal-close\" data-close-modal=\"lp-modal\" aria-label=\"Close\">×</button></div><form id=\"lp-form\" class=\"grid two\">" +
       "<input type=\"hidden\" id=\"lp-id\"><input type=\"hidden\" id=\"lp-lat\"><input type=\"hidden\" id=\"lp-lng\">" +
       "<div class=\"field\"><label for=\"lp-code\">Code</label><input id=\"lp-code\" required></div>" +
       "<div class=\"field\"><label for=\"lp-name\">Name</label><input id=\"lp-name\" required></div>" +
@@ -4824,8 +4897,8 @@
       "<div class=\"field\"><label for=\"lp-ports\">Port capacity</label><input id=\"lp-ports\" type=\"number\" min=\"0\" step=\"1\"></div>" +
       "<div class=\"field\"><label for=\"lp-notes\">Notes</label><input id=\"lp-notes\"></div>" +
       "<div class=\"field\"><label for=\"lp-photo\">Photo</label><input id=\"lp-photo\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></div>" +
-      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save LP</button><button class=\"btn secondary\" type=\"button\" id=\"lp-cancel\">Cancel</button></div></form>" +
-      "<form id=\"nap-form\" class=\"grid two\" hidden>" +
+      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save LP</button><button class=\"btn secondary\" type=\"button\" id=\"lp-cancel\">Cancel</button></div></form></div></div>" +
+      "<div class=\"modal form-modal\" id=\"nap-modal\" hidden><div class=\"modal-card form-modal-card\" role=\"dialog\" aria-modal=\"true\"><div class=\"form-modal-head\"><div><h2>Add NAP</h2><p class=\"muted\">Save a NAP box at the point you clicked.</p></div><button type=\"button\" class=\"btn secondary form-modal-close\" data-close-modal=\"nap-modal\" aria-label=\"Close\">×</button></div><form id=\"nap-form\" class=\"grid two\">" +
       "<input type=\"hidden\" id=\"nap-id\"><input type=\"hidden\" id=\"nap-lat\"><input type=\"hidden\" id=\"nap-lng\">" +
       "<div class=\"field\"><label for=\"nap-lp\">Parent LP</label><select id=\"nap-lp\"></select></div>" +
       "<div class=\"field\"><label for=\"nap-code\">Code</label><input id=\"nap-code\" required></div>" +
@@ -4835,11 +4908,11 @@
       "<div class=\"field\"><label for=\"nap-ports\">Port capacity</label><input id=\"nap-ports\" type=\"number\" min=\"1\" step=\"1\" value=\"8\"></div>" +
       "<div class=\"field\"><label for=\"nap-notes\">Notes</label><input id=\"nap-notes\"></div>" +
       "<div class=\"field\"><label for=\"nap-photo\">Photo</label><input id=\"nap-photo\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\"></div>" +
-      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save NAP</button><button class=\"btn secondary\" type=\"button\" id=\"nap-cancel\">Cancel</button></div></form>" +
-      "<form id=\"area-form\" class=\"grid\" hidden>" +
+      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save NAP</button><button class=\"btn secondary\" type=\"button\" id=\"nap-cancel\">Cancel</button></div></form></div></div>" +
+      "<div class=\"modal form-modal\" id=\"area-modal\" hidden><div class=\"modal-card form-modal-card\" role=\"dialog\" aria-modal=\"true\"><div class=\"form-modal-head\"><div><h2>Draw area</h2><p class=\"muted\">Name the area after you click its corners.</p></div><button type=\"button\" class=\"btn secondary form-modal-close\" data-close-modal=\"area-modal\" aria-label=\"Close\">×</button></div><form id=\"area-form\" class=\"grid\">" +
       "<p class=\"muted\" id=\"area-count\">Click the map to add corners.</p>" +
       "<div class=\"field\"><label for=\"area-name\">Area name</label><input id=\"area-name\" required></div>" +
-      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save area</button><button class=\"btn secondary\" type=\"button\" id=\"area-cancel\">Cancel</button></div></form>" +
+      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save area</button><button class=\"btn secondary\" type=\"button\" id=\"area-cancel\">Cancel</button></div></form></div></div>" +
       "<div id=\"node-list\"></div><div id=\"full-naps\"></div></section>");
     if (!window.L) {
       flash("Map library did not load.");
@@ -4856,14 +4929,14 @@
     document.getElementById("draw-area").onclick = function () {
       adding = "area";
       areaPoints = [];
-      document.getElementById("area-form").hidden = false;
+      document.getElementById("area-modal").hidden = false;
       document.getElementById("area-count").textContent = "Click the map to add corners.";
     };
-    document.getElementById("node-cancel").onclick = function () { document.getElementById("node-form").hidden = true; adding = ""; };
-    document.getElementById("lp-cancel").onclick = function () { document.getElementById("lp-form").hidden = true; adding = ""; };
-    document.getElementById("nap-cancel").onclick = function () { document.getElementById("nap-form").hidden = true; adding = ""; };
+    document.getElementById("node-cancel").onclick = function () { document.getElementById("node-modal").hidden = true; adding = ""; };
+    document.getElementById("lp-cancel").onclick = function () { document.getElementById("lp-modal").hidden = true; adding = ""; };
+    document.getElementById("nap-cancel").onclick = function () { document.getElementById("nap-modal").hidden = true; adding = ""; };
     document.getElementById("area-cancel").onclick = function () {
-      document.getElementById("area-form").hidden = true;
+      document.getElementById("area-modal").hidden = true;
       adding = "";
       if (areaLine) map.removeLayer(areaLine);
     };
@@ -4875,7 +4948,7 @@
         ["node", "lp", "nap"].forEach(function (prefix) {
           var latEl = document.getElementById(prefix + "-lat");
           var lngEl = document.getElementById(prefix + "-lng");
-          if (latEl && !document.getElementById(prefix + "-form").hidden) {
+          if (latEl && !document.getElementById(prefix + "-modal").hidden) {
             latEl.value = lat;
             lngEl.value = lng;
           }
@@ -4889,21 +4962,21 @@
         document.getElementById("node-id").value = "";
         document.getElementById("node-lat").value = event.latlng.lat;
         document.getElementById("node-lng").value = event.latlng.lng;
-        document.getElementById("node-form").hidden = false;
+        document.getElementById("node-modal").hidden = false;
         adding = "";
         document.getElementById("add-node").textContent = "Add node";
       } else if (adding === "lp") {
         document.getElementById("lp-id").value = "";
         document.getElementById("lp-lat").value = event.latlng.lat;
         document.getElementById("lp-lng").value = event.latlng.lng;
-        document.getElementById("lp-form").hidden = false;
+        document.getElementById("lp-modal").hidden = false;
         adding = "";
         document.getElementById("add-lp").textContent = "Add LP";
       } else if (adding === "nap") {
         document.getElementById("nap-id").value = "";
         document.getElementById("nap-lat").value = event.latlng.lat;
         document.getElementById("nap-lng").value = event.latlng.lng;
-        document.getElementById("nap-form").hidden = false;
+        document.getElementById("nap-modal").hidden = false;
         adding = "";
         document.getElementById("add-nap").textContent = "Add NAP";
       } else if (adding === "area") {
@@ -4998,7 +5071,7 @@
             document.getElementById("node-notes").value = node.notes || "";
             document.getElementById("node-lat").value = node.latitude;
             document.getElementById("node-lng").value = node.longitude;
-            document.getElementById("node-form").hidden = false;
+            document.getElementById("node-modal").hidden = false;
           };
         });
       });
@@ -5293,11 +5366,12 @@
         }).join("") +
         "<button class=\"btn\" type=\"submit\">Save settings</button></form>" +
         (parts[1].error ? "<p class=\"muted\">Material prices appear after supabase/migrations/20261121_phase2_ops.sql is applied.</p>" :
-          "<h2>Material prices</h2><p class=\"muted\">SC connector starts at ₱28. Leave the others blank until you set a price. Blank prices are not posted as expenses.</p><form id=\"price-form\" class=\"grid two\">" +
+          entryPopup("price-modal", "Material prices", "SC connector starts at ₱28. Leave a price blank until you set it. Blank prices are not posted as expenses.",
+          "<form id=\"price-form\" class=\"grid two\">" +
           prices.map(function (row) {
             return "<div class=\"field\"><label for=\"price-" + esc(row.item) + "\">" + esc(row.item) + "</label><input id=\"price-" + esc(row.item) + "\" data-item=\"" + esc(row.item) + "\" type=\"number\" min=\"0\" step=\"0.01\" value=\"" + esc(row.unit_cost == null ? "" : row.unit_cost) + "\"></div>";
           }).join("") +
-          "<button class=\"btn\" type=\"submit\">Save prices</button></form>") +
+          "<button class=\"btn\" type=\"submit\">Save prices</button></form>")) +
         "</section>");
       document.getElementById("settings-form").onsubmit = function (event) {
         event.preventDefault();
@@ -5344,11 +5418,12 @@
       : "";
     return formCard("Portal access",
       "<p class=\"muted\">" + esc(pinState) + " · " + esc(access) + esc(lock) + "</p>" +
+      "<p class=\"muted\">The customer signs in at Customer Login with this account number and PIN. Leave the PIN blank to only enable or disable access.</p>" +
+      entryPopup("portal-modal", "Portal access", "Set or clear the customer PIN and turn portal access on or off.",
       "<form id=\"portal-form\" class=\"grid two\">" +
       "<div class=\"field\"><label for=\"portal-pin\">New PIN</label><input id=\"portal-pin\" inputmode=\"numeric\" autocomplete=\"new-password\" minlength=\"6\" maxlength=\"8\" placeholder=\"6–8 digits\"></div>" +
       "<label class=\"field check\"><input id=\"portal-enabled\" type=\"checkbox\"" + (customer.portal_enabled ? " checked" : "") + "> Portal enabled</label>" +
-      "<button class=\"btn\" type=\"submit\">Save portal access</button></form>" +
-      "<p class=\"muted\">The customer signs in at Customer Login with this account number and PIN. Leave the PIN blank to only enable or disable access.</p>");
+      "<button class=\"btn\" type=\"submit\">Save portal access</button></form>"));
   }
 
   function wirePortalAccess(customer) {
@@ -5768,9 +5843,10 @@
       "<div class=\"field\"><label for=\"gcash-date\">Date</label><input id=\"gcash-date\" type=\"date\" required value=\"" + esc(gcashUi.to) + "\"></div>" +
       "<div class=\"field\"><label for=\"gcash-ref\">Ref number</label><input id=\"gcash-ref\" required></div>" +
       "<div class=\"field\"><label for=\"gcash-amount\">Amount</label><input id=\"gcash-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
-      "<button class=\"btn\" type=\"submit\">Add one ref</button></form>" +
+      "<button class=\"btn\" type=\"submit\">Add one ref</button></form></section>") +
+      entryPopup("gcash-bulk-modal", "Paste refs", "One payment per line: date, reference, and amount.",
       "<form id=\"gcash-bulk\" class=\"grid\"><div class=\"field\"><label for=\"gcash-lines\">Bulk paste</label><textarea id=\"gcash-lines\" placeholder=\"One payment per line\"></textarea></div>" +
-      "<button class=\"btn secondary\" type=\"submit\">Save pasted lines</button></form></section>");
+      "<button class=\"btn secondary\" type=\"submit\">Save pasted lines</button></form>");
     shell(
       "<div class=\"cust-head\"><h1>GCash refs</h1></div>" +
       addBox +
@@ -6190,9 +6266,9 @@
           "<td>" + esc(row.unique_code || "") + "</td>" +
           "<td>" + esc(row.status || "") + "</td>" +
           "<td>" + esc(row.logged_by || "") + "</td>" +
-          "<td><button type=\"button\" class=\"btn secondary\" data-log=\"" + row.id + "\">Review</button>" +
-          (row.status === "processed" ? " <button type=\"button\" class=\"btn secondary\" data-log-receipt=\"" + esc(row.id) + "\">Receipt</button> <button type=\"button\" class=\"btn secondary\" data-log-receipt-dl=\"" + esc(row.id) + "\">Download Receipt</button>" : "") +
-          "</td></tr>";
+          "<td><div class=\"row-actions\"><button type=\"button\" class=\"btn secondary\" data-log=\"" + row.id + "\">Review</button>" +
+          (row.status === "processed" ? "<button type=\"button\" class=\"btn secondary\" data-log-receipt=\"" + esc(row.id) + "\">Receipt</button><button type=\"button\" class=\"btn secondary\" data-log-receipt-dl=\"" + esc(row.id) + "\" aria-label=\"Download Receipt\">Download</button>" : "") +
+          "</div></td></tr>";
       });
       return html;
     }).join("");
@@ -6222,8 +6298,8 @@
       "<div class=\"table-card fb-table log-sheet\"><table><thead><tr>" +
       "<th></th><th>Collection Date</th><th>Account</th><th>Type</th><th>Name</th><th>FB Account</th><th>Mode</th><th>Amount</th><th>GCash Ref number</th><th>Remarks</th><th>Picture</th><th>Unique Code</th><th>Status</th><th>Logged By</th><th></th>" +
       "</tr></thead><tbody>" + (body || "<tr><td colspan=\"15\">No entries in this view.</td></tr>") + "</tbody></table></div></div>" +
-      "<div id=\"log-detail\" class=\"modal log-review\" hidden><div class=\"modal-card log-review-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"log-detail-title\">" +
-      "<div class=\"log-review-head\"><h2 id=\"log-detail-title\">Review</h2><button type=\"button\" class=\"btn secondary log-review-close\" id=\"log-detail-close\" aria-label=\"Close\">×</button></div>" +
+      "<div id=\"log-detail\" class=\"modal log-review form-modal\" hidden><div class=\"modal-card log-review-card form-modal-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"log-detail-title\">" +
+      "<div class=\"form-modal-head log-review-head\"><div><h2 id=\"log-detail-title\">Review</h2><p class=\"muted\">Check the reference, amount, and date, then save or open the receipt.</p></div><button type=\"button\" class=\"btn secondary form-modal-close log-review-close\" id=\"log-detail-close\" aria-label=\"Close\">×</button></div>" +
       "<div id=\"log-detail-shot\"></div><div id=\"log-detail-body\"></div></div></div>"
     );
     document.getElementById("log-q").addEventListener("input", function (event) {
@@ -6578,8 +6654,9 @@
         "<div class=\"field\"><label>Brand</label><select id=\"modem-brand\"><option>IOT</option><option>SKYWORTH</option><option>HUAWEI</option><option>ZTE</option><option>FIBER HOME</option></select></div>" +
         "<div class=\"field\"><label>Type</label><select id=\"modem-type\"><option>GPON</option><option>GPON 5V5</option><option>GPON 1V5</option><option>XPON</option><option>EPON</option></select></div>" +
         "<div class=\"field\"><label>Condition</label><select id=\"modem-condition\"><option>100% Working</option><option>Faulty</option></select></div>" +
-        "<button class=\"btn\" type=\"submit\">Add modem</button></form>" +
-        "<h2>Pullout</h2><form id=\"pull-form\" class=\"grid two\">" +
+        "<button class=\"btn\" type=\"submit\">Add modem</button></form>") +
+        entryPopup("pull-modal", "Record pullout", "Record a disconnection or a modem change.",
+        "<form id=\"pull-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Modem</label><select id=\"pull-modem\" required><option value=\"\">Select</option>" + rows.map(function (row) {
           return "<option value=\"" + row.id + "\">" + esc(row.serial) + "</option>";
         }).join("") + "</select></div>" +
@@ -6656,8 +6733,8 @@
         "<div class=\"field\"><label>Customer</label><select id=\"ops-customer\"><option value=\"\">None yet</option>" + customerChoices() + "</select></div>" +
         "<div class=\"field\"><label>Issue</label><select id=\"ops-issue\">" + issues.map(function (item) { return "<option>" + esc(item) + "</option>"; }).join("") + "</select></div>" +
         "<p class=\"muted\">New tickets are unassigned. Technicians claim them from the tech page.</p>" +
-        "<button class=\"btn\" type=\"submit\">Open ticket</button></form>" +
-        "<h2>New customer</h2><p class=\"muted\">Creates the customer and an installation ticket. Data privacy consent is required.</p>" +
+        "<button class=\"btn\" type=\"submit\">Open ticket</button></form>") +
+        entryPopup("intake-modal", "New customer", "Creates the customer and an installation ticket. Data privacy consent is required.",
         "<form id=\"intake-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Name</label><input id=\"in-name\" required></div>" +
         "<div class=\"field\"><label>Mobile</label><input id=\"in-mobile\"></div>" +
@@ -6739,6 +6816,7 @@
       });
       shell("<section class=\"panel\"><p><a href=\"#ops\">All tickets</a></p><h1>" + esc(row.ticket_no) + "</h1>" +
         "<p class=\"muted\">" + esc(opsTypeLabel(row.ticket_type)) + " · " + esc(person.name || "No customer") + (person.account_number ? " · " + esc(person.account_number) : "") + "</p>" +
+        entryPopup("ops-edit-modal", "Assignment", "Update status, technician, helpers, and notes.",
         "<form id=\"ops-edit\" class=\"grid two\">" +
         "<div class=\"field\"><label>Status</label><select id=\"ops-status\">" + OPS_STATUSES.map(function (item) {
           return "<option" + (item === row.status ? " selected" : "") + ">" + esc(item) + "</option>";
@@ -6752,22 +6830,26 @@
         }).join("") + "</select></div>" +
         "<div class=\"field\"><label>Issue</label><input id=\"ops-issue\" value=\"" + esc(row.issue || "") + "\"></div>" +
         "<div class=\"field\"><label>Notes</label><textarea id=\"ops-notes\">" + esc(row.notes || "") + "</textarea></div>" +
-        "<button class=\"btn\" type=\"submit\">Save assignment</button></form></section>" +
+        "<button class=\"btn\" type=\"submit\">Save assignment</button></form>") + "</section>" +
         "<section class=\"panel\"><h2>Materials used</h2><ul>" + (materials.map(function (item) {
           return "<li>" + esc(item.item) + " × " + esc(item.qty) + (item.unit_cost == null ? " (no price yet)" : " · ₱" + esc(item.unit_cost)) + "</li>";
         }).join("") || "<li>None yet</li>") + "</ul>" +
+        entryPopup("mat-modal", "Add material", "Record a material used on this ticket.",
         "<form id=\"mat-form\" class=\"grid two\"><div class=\"field\"><label>Item</label><select id=\"mat-item\">" + MATERIAL_ITEMS.map(function (item) { return "<option>" + esc(item) + "</option>"; }).join("") + "</select></div>" +
         "<div class=\"field\"><label>Qty</label><input id=\"mat-qty\" type=\"number\" min=\"0.01\" step=\"0.01\" value=\"1\"></div>" +
-        "<button class=\"btn\" type=\"submit\">Add material</button></form></section>" +
+        "<button class=\"btn\" type=\"submit\">Add material</button></form>") + "</section>" +
         "<section class=\"panel\"><h2>Notes</h2>" + notes.map(function (item) {
           return "<p><strong>" + esc(item.created_by || "note") + "</strong> · " + esc(item.body) + "</p>";
         }).join("") +
-        "<form id=\"note-form\" class=\"grid\"><div class=\"field\"><label>Add note</label><textarea id=\"note-body\"></textarea></div><button class=\"btn\" type=\"submit\">Add note</button></form></section>" +
+        entryPopup("note-modal", "Add note", "Add a note to this ticket.",
+        "<form id=\"note-form\" class=\"grid\"><div class=\"field\"><label>Add note</label><textarea id=\"note-body\"></textarea></div><button class=\"btn\" type=\"submit\">Add note</button></form>") + "</section>" +
         "<section class=\"panel\"><h2>Photos</h2>" + photos.map(function (item) {
           return "<p><button type=\"button\" class=\"btn secondary\" data-photo=\"" + esc(item.path) + "\">View</button></p>";
         }).join("") +
-        "<form id=\"photo-form\"><input id=\"photo-file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\" required> <button class=\"btn\" type=\"submit\">Upload</button></form></section>" +
+        entryPopup("photo-modal", "Upload photo", "Attach a jpeg, png, or webp photo to this ticket.",
+        "<form id=\"photo-form\"><div class=\"field\"><label for=\"photo-file\">Photo</label><input id=\"photo-file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\" required></div><button class=\"btn\" type=\"submit\">Upload</button></form>") + "</section>" +
         (row.ticket_type === "INSTALLATION" ? "<section class=\"panel\"><h2>Installation complete</h2><p class=\"muted\">PPPoE is generated from the account number. Cash or GCash records the installation fee.</p>" +
+          entryPopup("done-modal", "Installation complete", "PPPoE is generated from the account number. Cash or GCash records the installation fee.",
           "<form id=\"done-form\" class=\"grid two\">" +
           "<div class=\"field\"><label>LP</label><input id=\"done-lp\" value=\"" + esc(person.lp || "") + "\"></div>" +
           "<div class=\"field\"><label>NAP</label><input id=\"done-nap\" value=\"" + esc(person.nap || "") + "\"></div>" +
@@ -6776,8 +6858,9 @@
           "<div class=\"field\"><label>Payment</label><select id=\"done-method\"><option value=\"cash\">Cash</option><option value=\"gcash\">GCash</option></select></div>" +
           "<div class=\"field\"><label>Amount</label><input id=\"done-amount\" type=\"number\" min=\"0\" step=\"0.01\" placeholder=\"Installation fee\"></div>" +
           "<div class=\"field\"><label>GCash ref</label><input id=\"done-ref\"></div>" +
-          "<button class=\"btn\" type=\"submit\">Mark installed</button></form></section>" : "") +
-        "<section class=\"panel\"><h2>Close ticket</h2><form id=\"resolve-form\" class=\"grid\"><div class=\"field\"><label>Resolution</label><textarea id=\"resolve-text\">" + esc(row.resolution || "") + "</textarea></div><button class=\"btn\" type=\"submit\">Mark resolved</button></form>" +
+          "<button class=\"btn\" type=\"submit\">Mark installed</button></form>") + "</section>" : "") +
+        "<section class=\"panel\"><h2>Close ticket</h2>" + entryPopup("resolve-modal", "Close ticket", "Closing posts operational expenses when a material price is set.",
+        "<form id=\"resolve-form\" class=\"grid\"><div class=\"field\"><label>Resolution</label><textarea id=\"resolve-text\">" + esc(row.resolution || "") + "</textarea></div><button class=\"btn\" type=\"submit\">Mark resolved</button></form>") +
         "<p class=\"muted\">Closing posts Operational expenses for SC connector, modem, rewiring, and power adaptor when a price is set. The account code comes from the investor.</p></section>");
       document.getElementById("ops-edit").onsubmit = function (event) {
         event.preventDefault();
@@ -6929,8 +7012,9 @@
           return "<option value=\"" + row.id + "\">" + esc(row.name) + " · " + esc(row.role) + "</option>";
         }).join("") + "</select></div>" +
         "<div class=\"field check\"><input id=\"emp-active\" type=\"checkbox\" checked><label for=\"emp-active\">Active</label></div>" +
-        "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save employee</button><button type=\"button\" class=\"btn secondary\" id=\"emp-new\">New employee</button></div></form>" +
-        "<h2>Enroll face</h2><form id=\"face-form\" class=\"grid\">" +
+        "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save employee</button><button type=\"button\" class=\"btn secondary\" id=\"emp-new\">New employee</button></div></form>") +
+        entryPopup("face-modal-form", "Enroll face", "Capture the employee face used by the office kiosk.",
+        "<form id=\"face-form\" class=\"grid\">" +
         "<div class=\"field\"><label>Employee</label><select id=\"face-emp\">" + rows.map(function (row) { return "<option value=\"" + row.id + "\">" + esc(row.name) + "</option>"; }).join("") + "</select></div>" +
         "<video id=\"face-video\" autoplay playsinline width=\"320\" hidden></video>" +
         "<p id=\"face-saved\"></p><p id=\"face-status\"></p>" +
@@ -7314,18 +7398,20 @@ var names = { left: "left", right: "right", nod: "nod" };
         "<div class=\"field\"><label>Type</label><select id=\"man-type\"><option value=\"clock_in\">clock in</option><option value=\"lunch_out\">lunch out</option><option value=\"lunch_in\">lunch in</option><option value=\"clock_out\">clock out</option></select></div>" +
         "<div class=\"field\"><label>Time</label><input id=\"man-time\" type=\"datetime-local\" required></div>" +
         "<div class=\"field\"><label>Reason</label><input id=\"man-reason\" required></div>" +
-        "<button class=\"btn\" type=\"submit\">Save manual punch</button></form>" +
-        "<h3>Half day and OT</h3><form id=\"day-form\" class=\"grid two\">" +
+        "<button class=\"btn\" type=\"submit\">Save manual punch</button></form>") +
+        entryPopup("day-modal", "Half day and OT", "Mark a half day or record overtime for this date.",
+        "<form id=\"day-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Date</label><input id=\"day-date\" type=\"date\" value=\"" + esc(state.date) + "\"></div>" +
         "<div class=\"field check\"><input id=\"day-half\" type=\"checkbox\"" + (day.half_day ? " checked" : "") + "><label for=\"day-half\">Half day</label></div>" +
         "<div class=\"field\"><label>Reason</label><input id=\"day-reason\" value=\"" + esc(day.half_reason || "") + "\"></div>" +
         "<div class=\"field\"><label>OT hours</label><input id=\"day-ot\" type=\"number\" min=\"0\" step=\"0.25\" value=\"" + esc(day.ot_hours || 0) + "\"></div>" +
         "<div class=\"field check\"><input id=\"day-approve\" type=\"checkbox\"" + (day.ot_status === "approved" ? " checked" : "") + "><label for=\"day-approve\">Approve OT (admin)</label></div>" +
         "<button class=\"btn\" type=\"submit\">Save day</button></form>") +
-        "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"dtr-hist-open\">Cutoff history</button></div>" +
-        (state.history ? "<form id=\"dtr-form\" class=\"grid two\"><div class=\"field\"><label>From</label><input id=\"dtr-start\" type=\"date\" value=\"" + esc(histStart) + "\"></div>" +
+        entryPopup("dtr-form-modal", "Cutoff history", "Choose the dates to list punches for this employee.",
+          "<form id=\"dtr-form\" class=\"grid two\"><div class=\"field\"><label>From</label><input id=\"dtr-start\" type=\"date\" value=\"" + esc(histStart) + "\"></div>" +
           "<div class=\"field\"><label>To</label><input id=\"dtr-end\" type=\"date\" value=\"" + esc(histEnd) + "\"></div>" +
-          "<button class=\"btn\" type=\"submit\">Show</button></form><div id=\"dtr-hist\"></div>" : "") +
+          "<button class=\"btn\" type=\"submit\">Show</button></form>") +
+        "<div id=\"dtr-hist\"></div>" +
         "</section>";
       wireManualSections(box);
       document.getElementById("dtr-close").onclick = function () {
@@ -7368,14 +7454,13 @@ var names = { left: "left", right: "right", nod: "nod" };
           loadDay(row.id);
         });
       };
-      document.getElementById("dtr-hist-open").onclick = function () {
-        state.history = !state.history;
-        paintDetail(false);
-      };
       var histForm = document.getElementById("dtr-form");
       if (histForm) {
         histForm.onsubmit = function (event) {
           event.preventDefault();
+          state.history = true;
+          var popup = document.getElementById("dtr-form-modal");
+          if (popup) popup.hidden = true;
           showHistory(row.id);
         };
         if (state.history) showHistory(row.id);
@@ -7511,10 +7596,12 @@ var names = { left: "left", right: "right", nod: "nod" };
   function renderPayroll() {
     var gen = viewGen;
     var range = cutoffRange(manilaToday());
-    shell("<section class=\"panel\"><h1>Payroll</h1><form id=\"pay-form\" class=\"grid two\">" +
+    shell("<section class=\"panel\"><h1>Payroll</h1>" +
+      entryPopup("pay-modal", "Build draft", "Build the payroll draft for a cut-off.",
+      "<form id=\"pay-form\" class=\"grid two\">" +
       "<div class=\"field\"><label>Cut-off start</label><input id=\"pay-start\" type=\"date\" value=\"" + range.start + "\"></div>" +
       "<div class=\"field\"><label>Cut-off end</label><input id=\"pay-end\" type=\"date\" value=\"" + range.end + "\"></div>" +
-      "<button class=\"btn\" type=\"submit\">Build draft</button></form>" +
+      "<button class=\"btn\" type=\"submit\">Build draft</button></form>") +
       "<p class=\"muted\">Regular pay = daily × (days present − 0.5 × half days) + OT + incentive. Fixed = monthly ÷ 2 for the cut-off, plus OT and incentive. Net subtracts late, cash advance, and other deductions. 0–14 min late is free. Each full 15 min is ₱30. Two hours late is a half day with no late penalty.</p>" +
       "<div id=\"pay-out\"></div></section>");
     function load(start, end) {
@@ -7593,8 +7680,8 @@ var names = { left: "left", right: "right", nod: "nod" };
         "<div class=\"field check\"><input id=\"acct-company\" type=\"checkbox\"><label for=\"acct-company\">100% company</label></div>" +
         "<div class=\"field\"><label>Splits</label><textarea id=\"acct-splits\" placeholder=\"ALVIN 45&#10;GW 12&#10;AINA 43\"></textarea></div>" +
         "<input id=\"acct-id\" type=\"hidden\">" +
-        "<button class=\"btn\" type=\"submit\">Save splits</button></form>" +
-        "<h2>Investor parties</h2><p class=\"muted\">One Gmail can have several parties, one per line. Example: ANN and ANN-AINA.</p>" +
+        "<button class=\"btn\" type=\"submit\">Save splits</button></form>") +
+        entryPopup("party-modal", "Investor parties", "One Gmail can have several parties, one per line. Example: ANN and ANN-AINA.",
         "<form id=\"party-form\" class=\"grid\"><div class=\"field\"><label>Investor Gmail</label><input id=\"party-email\" type=\"email\" required></div>" +
         "<div class=\"field\"><label>Parties</label><textarea id=\"party-list\" placeholder=\"ANN&#10;ANN-AINA\"></textarea></div>" +
         "<button class=\"btn\" type=\"submit\">Save parties</button></form>") +
@@ -7657,10 +7744,11 @@ var names = { left: "left", right: "right", nod: "nod" };
       var options = (result.data || []).map(function (row) { return "<option value=\"" + row.id + "\">" + esc(row.code) + "</option>"; }).join("");
       shell("<section class=\"panel\"><h1>Commission</h1>" +
         "<p class=\"muted\">Gross = collections + catch-up + extra income + modem pullout fees. Amount left = gross − that account's operational expenses. A party's share is their percent of amount left, minus that party's personal expenses.</p>" +
+        entryPopup("com-build-modal", "Build commission", "Build the commission draft for a cut-off.",
         "<form id=\"com-build\" class=\"grid two\">" +
         "<div class=\"field\"><label>From</label><input id=\"com-start\" type=\"date\" value=\"" + range.start + "\"></div>" +
         "<div class=\"field\"><label>To</label><input id=\"com-end\" type=\"date\" value=\"" + range.end + "\"></div>" +
-        "<button class=\"btn\" type=\"submit\">Build draft</button></form>" +
+        "<button class=\"btn\" type=\"submit\">Build draft</button></form>") +
         "<div id=\"com-out\"></div></section>" +
         manualSection("commission", "<section class=\"panel\"><h2>Add to a cut-off</h2><form id=\"com-item\" class=\"grid two\">" +
         "<div class=\"field\"><label>Kind</label><select id=\"item-kind\"><option value=\"extra\">Extra income</option><option value=\"pahabol\">Catch-up</option><option value=\"operational\">Operational expense</option><option value=\"personal\">Personal expense</option></select></div>" +

@@ -1011,11 +1011,21 @@ tr.emp-row { cursor: pointer; }
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
 }
 .modal-card h2 { margin: 0 0 0.8rem; }
-.modal.log-review { align-items: center; }
-.log-review-card { width: min(720px, 100%); }
-.log-review-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 0.8rem; }
-.log-review-head h2 { margin: 0; }
-.log-review-close { min-width: 2.4rem; font-size: 1.25rem; line-height: 1; }
+.modal.log-review, .form-modal.modal { align-items: center; }
+.form-modal-card, .log-review-card { width: min(680px, 100%); border-radius: 18px; }
+.form-modal-head, .log-review-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.form-modal-head h2, .log-review-head h2 { margin: 0; font-size: 18px; }
+.form-modal-head .muted, .log-review-head .muted { margin: 4px 0 0; font-size: 13px; }
+.form-modal-close, .log-review-close { min-width: 2.4rem; font-size: 1.25rem; line-height: 1; }
+.form-modal .grid { gap: 12px; }
+.form-modal .field label { font-size: 12px; font-weight: 650; color: rgba(255, 255, 255, 0.62); }
+.form-modal input, .form-modal select, .form-modal textarea { border-radius: 10px; }
+.form-modal input:focus, .form-modal select:focus, .form-modal textarea:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 0, 0, 0.28);
+}
+.form-modal .field:has(textarea) { grid-column: 1 / -1; }
+.form-modal-foot { display: flex; justify-content: flex-end; gap: 8px; grid-column: 1 / -1; margin-top: 4px; }
 #log-detail-shot img { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; background: rgba(255, 255, 255, 0.06); margin-bottom: 12px; }
 
 .boot-loader {
@@ -2041,6 +2051,7 @@ body.dash-home .home .card-head .month-custom input {
   }
   .fb-table table {
     font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
     border-collapse: separate;
     border-spacing: 0;
   }
@@ -2048,6 +2059,7 @@ body.dash-home .home .card-head .month-custom input {
   .fb-table td {
     padding: 0.32rem 0.45rem;
     white-space: nowrap;
+    border: 0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     vertical-align: middle;
   }
@@ -2055,16 +2067,15 @@ body.dash-home .home .card-head .month-custom input {
     position: sticky;
     top: 0;
     z-index: 2;
-    background: #1a1014;
+    background: #24161b;
     color: rgba(255, 255, 255, 0.62);
     font-size: 0.72rem;
     font-weight: 700;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
   }
-  .fb-table tbody tr:nth-child(even):not(.tone-row):not(.master-group) td {
-    background: rgba(255, 255, 255, 0.035);
-  }
+  .fb-table .row-actions { display: flex; flex-direction: row; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 4px; }
+  .fb-table .row-actions .btn { padding: 0.18rem 0.4rem; font-size: 11px; }
   .fb-table .master-group td {
     font-weight: 700;
     background: rgba(255, 255, 255, 0.06);
