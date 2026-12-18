@@ -858,13 +858,18 @@
     return FiberBroManual.section(key, innerHtml, manualOpenKey(key));
   }
 
+  function closeManualSection(key) {
+    var body = document.getElementById("manual-" + key);
+    if (body) body.hidden = true;
+    manualRemember(key, false);
+  }
+
   function openManualSection(key) {
     var body = document.getElementById("manual-" + key);
-    var button = document.querySelector("[data-manual-toggle=\"" + key + "\"]");
     if (body) body.hidden = false;
-    if (button) button.textContent = "Hide manual input";
     manualRemember(key, true);
-    if (body && body.scrollIntoView) body.scrollIntoView({ block: "start" });
+    var field = body && body.querySelector("input, select, textarea");
+    if (field && field.focus) field.focus();
     return body;
   }
 
@@ -872,16 +877,49 @@
     var scope = root || app || document;
     if (!scope || !scope.querySelectorAll) return;
     scope.querySelectorAll("[data-manual-toggle]").forEach(function (button) {
-      button.onclick = function () {
-        var key = button.getAttribute("data-manual-toggle");
-        var body = document.getElementById("manual-" + key);
-        if (!body) return;
-        var open = !!body.hidden;
-        body.hidden = !open;
-        button.textContent = open ? "Hide manual input" : "Manual input";
-        manualRemember(key, open);
+      button.onclick = function () { openManualSection(button.getAttribute("data-manual-toggle")); };
+    });
+    scope.querySelectorAll("[data-manual-close]").forEach(function (button) {
+      button.onclick = function () { closeManualSection(button.getAttribute("data-manual-close")); };
+    });
+    scope.querySelectorAll(".form-modal").forEach(function (modal) {
+      if (modal.getAttribute("data-manual-wired") === "1") return;
+      modal.setAttribute("data-manual-wired", "1");
+      modal.addEventListener("click", function (event) {
+        if (event.target !== modal || !modal.id || modal.id.indexOf("manual-") !== 0) return;
+        closeManualSection(modal.id.slice(7));
+      });
+      var form = modal.querySelector("form");
+      if (!form || form.querySelector("[data-manual-cancel]")) return;
+      var submit = form.querySelector("button[type='submit'], button.btn");
+      if (!submit) return;
+      var foot = submit.parentElement && submit.parentElement.classList.contains("actions") ? submit.parentElement : null;
+      if (!foot) {
+        foot = document.createElement("div");
+        foot.className = "actions form-modal-foot";
+        form.appendChild(foot);
+        foot.appendChild(submit);
+      } else foot.classList.add("form-modal-foot");
+      var cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "btn secondary";
+      cancel.setAttribute("data-manual-cancel", "1");
+      cancel.textContent = "Cancel";
+      foot.insertBefore(cancel, submit);
+      cancel.onclick = function () {
+        var box = form.closest(".form-modal");
+        if (box && box.id.indexOf("manual-") === 0) closeManualSection(box.id.slice(7));
       };
     });
+    if (!wireManualSections.bound) {
+      wireManualSections.bound = true;
+      document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape") return;
+        var open = document.querySelector(".form-modal:not([hidden])");
+        if (!open || !open.id || open.id.indexOf("manual-") !== 0) return;
+        closeManualSection(open.id.slice(7));
+      });
+    }
   }
 
   function renderSignedOut() {
@@ -6222,8 +6260,8 @@
       "<div class=\"table-card fb-table log-sheet\"><table><thead><tr>" +
       "<th></th><th>Collection Date</th><th>Account</th><th>Type</th><th>Name</th><th>FB Account</th><th>Mode</th><th>Amount</th><th>GCash Ref number</th><th>Remarks</th><th>Picture</th><th>Unique Code</th><th>Status</th><th>Logged By</th><th></th>" +
       "</tr></thead><tbody>" + (body || "<tr><td colspan=\"15\">No entries in this view.</td></tr>") + "</tbody></table></div></div>" +
-      "<div id=\"log-detail\" class=\"modal log-review\" hidden><div class=\"modal-card log-review-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"log-detail-title\">" +
-      "<div class=\"log-review-head\"><h2 id=\"log-detail-title\">Review</h2><button type=\"button\" class=\"btn secondary log-review-close\" id=\"log-detail-close\" aria-label=\"Close\">×</button></div>" +
+      "<div id=\"log-detail\" class=\"modal log-review form-modal\" hidden><div class=\"modal-card log-review-card form-modal-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"log-detail-title\">" +
+      "<div class=\"form-modal-head log-review-head\"><div><h2 id=\"log-detail-title\">Review</h2><p class=\"muted\">Check the reference, amount, and date, then save or open the receipt.</p></div><button type=\"button\" class=\"btn secondary form-modal-close log-review-close\" id=\"log-detail-close\" aria-label=\"Close\">×</button></div>" +
       "<div id=\"log-detail-shot\"></div><div id=\"log-detail-body\"></div></div></div>"
     );
     document.getElementById("log-q").addEventListener("input", function (event) {
