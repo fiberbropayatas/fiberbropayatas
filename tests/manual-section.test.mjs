@@ -46,7 +46,8 @@ check("inventory modem form opens in a form popup", modemAt !== -1 && adminJs.sl
   check(id + " stays on the page", at !== -1 && near.indexOf("entryPopup") === -1 && near.indexOf("form-modal") === -1);
 });
 check("table rows stay compact", adminCss.indexOf("font-size: 0.8rem;") !== -1 && adminCss.indexOf("padding: 0.32rem 0.45rem;") !== -1 && adminCss.indexOf("font-size: 13.5px;") === -1);
-check("logbook actions stay and stack", adminJs.indexOf("aria-label=\\\"Download Receipt\\\"") !== -1 && adminJs.indexOf(">Review</button>") !== -1 && adminJs.indexOf(">Receipt</button>") !== -1);
+var rowActions = (adminCss.match(/\.fb-table \.row-actions \{[^}]+\}/) || [""])[0];
+check("logbook actions stay on one line", adminJs.indexOf("aria-label=\\\"Download Receipt\\\"") !== -1 && adminJs.indexOf(">Review</button>") !== -1 && adminJs.indexOf(">Receipt</button>") !== -1 && adminJs.indexOf(">Download</button>") !== -1 && rowActions.indexOf("flex-direction: row") !== -1 && rowActions.indexOf("flex-direction: column") === -1 && rowActions.indexOf("justify-content: flex-end") !== -1 && adminCss.indexOf(".fb-table .row-actions .btn { padding: 0.18rem 0.4rem; font-size: 11px; }") !== -1);
 
 if (failed) {
   console.error(failed + " failed");

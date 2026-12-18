@@ -2074,7 +2074,7 @@ body.dash-home .home .card-head .month-custom input {
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
-  .fb-table .row-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .fb-table .row-actions { display: flex; flex-direction: row; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 4px; }
   .fb-table .row-actions .btn { padding: 0.18rem 0.4rem; font-size: 11px; }
   .fb-table .master-group td {
     font-weight: 700;
