@@ -448,6 +448,7 @@
     dashboard: "reports", exec: "reports", customers: "customers", customer: "customers", masterlist: "customers", disconnected: "customers",
     tickets: "installations", repairs: "tickets", billing: "billing", payments: "payments",
     finance: "billing", gcash: "payments", unprocessed: "payments", "for-disconnect": "customers", logbook: "payments", ops: "tickets",
+    reminders: "billing", receipts: "billing",
     staff: "users", modems: "inventory", map: "network", investors: "investors",
     accounts: "investors", commission: "investors", technicians: "users",
     employees: "payroll_dtr", dtr: "payroll_dtr", adjustments: "payroll_dtr",
@@ -467,12 +468,14 @@
       ["for-disconnect", "For Disconnection", "customers"]
     ]],
     ["Billing", [
-      ["billing", "Billing", "billing"],
-      ["payments", "Payments", "payments"],
-      ["finance", "Finance", "billing"],
-      ["gcash", "GCash refs", "payments"],
-      ["unprocessed", "Unprocessed Payments", "payments"],
-      ["logbook", "Logbook", "tickets"]
+      ["billing", "1. Billing", "billing"],
+      ["reminders", "2. Reminders", "billing"],
+      ["gcash", "3. GCash refs", "payments"],
+      ["unprocessed", "4. Unprocessed Payments", "payments"],
+      ["logbook", "5. Verify payments", "payments"],
+      ["receipts", "6. Receipts", "billing"],
+      ["payments", "Payment queue", "payments"],
+      ["finance", "Finance", "billing"]
     ]],
     ["Service", [
       ["repairs", "Service Monitoring", "repairs"],
@@ -517,11 +520,13 @@
     "for-disconnect": "For Disconnection",
     customer: "Customer",
     billing: "Billing",
-    payments: "Payments",
+    reminders: "Reminders",
+    payments: "Payment queue",
     finance: "Finance",
     gcash: "GCash refs",
     unprocessed: "Unprocessed Payments",
-    logbook: "Logbook",
+    logbook: "Verify payments",
+    receipts: "Receipts",
     map: "Map",
     repairs: "Repairs",
     investors: "Investors",
@@ -848,6 +853,35 @@
     paintBell();
   }
 
+  function billingProcess(name) {
+    var steps = [
+      ["billing", "1", "Generate bills", "#billing"],
+      ["billing", "2", "Send SOA", "#billing"],
+      ["reminders", "3", "Reminder", "#reminders"],
+      ["billing", "4", "Check balance", "#billing"],
+      ["gcash", "5", "Encode GCash refs", "#gcash"],
+      ["verify", "6", "Verify payment", "#logbook"],
+      ["receipts", "7", "Open receipt", "#receipts"],
+      ["receipts", "8", "Send receipt", "#receipts"]
+    ];
+    var here = name === "unprocessed" || name === "logbook" ? "verify" : name;
+    if (here !== "billing" && here !== "reminders" && here !== "gcash" && here !== "verify" && here !== "receipts") return "";
+    var next = {
+      billing: "Next: send a reminder. Reminders are not sending yet.",
+      reminders: "Next: check the balance on Billing.",
+      gcash: "Next: verify the payment on Verify payments.",
+      verify: "Next: open the generated receipt on Receipts.",
+      receipts: "Next: send the receipt. Receipt sending is off."
+    };
+    return "<nav class=\"bill-process\" aria-label=\"Billing process\">" +
+      "<p class=\"bill-process-title\">Billing process</p><ol>" +
+      steps.map(function (step) {
+        var on = step[0] === here || (here === "billing" && step[0] === "billing");
+        return "<li" + (on ? " class=\"is-current\"" : "") + "><a href=\"" + step[3] + "\"><span>" + step[1] + "</span>" + step[2] + "</a></li>";
+      }).join("") +
+      "</ol><p class=\"muted\">" + next[here] + " Step 8 does not send.</p></nav>";
+  }
+
   function shell(body) {
     var current = "";
     try { current = route().name; } catch (err) { current = ""; }
@@ -857,7 +891,7 @@
     }
     setChrome("admin");
     paintNav();
-    swapApp("<div id=\"flash\" class=\"flash\" role=\"status\" aria-live=\"polite\" hidden></div>" + body, PAGE_TITLES[current] || "Dashboard");
+    swapApp("<div id=\"flash\" class=\"flash\" role=\"status\" aria-live=\"polite\" hidden></div>" + billingProcess(current) + body, PAGE_TITLES[current] || "Dashboard");
     wireManualSections();
     portalModals(app, "page");
   }
@@ -3877,7 +3911,6 @@
           "<button type=\"button\" class=\"btn secondary\" data-soa=\"" + esc(person.id || row.customer_id) + "\" data-invoice=\"" + row.id + "\">Download SOA</button> " +
           "<button type=\"button\" class=\"btn secondary\" data-send-soa=\"" + esc(row.id) + "\">Send SOA</button> " +
           "<span class=\"muted\" id=\"soa-send-" + esc(row.id) + "\"></span> " +
-          "<button type=\"button\" class=\"btn secondary\" data-rcpt=\"" + esc(person.id || row.customer_id) + "\" data-invoice=\"" + row.id + "\">Receipt</button> " +
           (row.status === "void" ? "" : "<button type=\"button\" class=\"btn secondary\" data-void=\"" + row.id + "\">Void</button>") +
           "</td></tr>";
       }
@@ -3998,10 +4031,7 @@
       var matchButton = document.getElementById("soa-match");
       if (matchButton) matchButton.onclick = function () { matchSoaMessenger(); };
       loadSoaLog(gen);
-      app.querySelectorAll("[data-rcpt]").forEach(function (button) {
-        button.onclick = function () { downloadReceipt(button.getAttribute("data-rcpt"), button.getAttribute("data-invoice")); };
-      });
-      loadReceiptPanel(gen);
+     
     }).catch(function (error) { flash(errText(error)); });
   }
 
@@ -4179,16 +4209,41 @@
     openBillDocument(customerId, invoiceId, "receipt");
   }
 
-  function loadReceiptPanel(gen) {
-    db.from("receipt_docs").select("id, receipt_no, kind, amount, voided, void_reason, created_at, customers(name)").order("created_at", { ascending: false }).limit(15).then(function (res) {
-      if (gen !== viewGen || res.error || !app) return;
+  function renderReminders() {
+    shell("<section class=\"panel\"><h1>Reminders</h1>" +
+      "<p>Reminders are not sending yet. This step is listed so the billing order is clear.</p>" +
+      "<p class=\"muted\">Check unpaid balances on Billing. Do not send a reminder from this page.</p>" +
+      "<p><a class=\"btn\" href=\"#billing\">Open Billing</a> <button type=\"button\" class=\"btn secondary\" disabled>Send reminder (off)</button></p></section>");
+  }
+
+  function renderReceipts() {
+    var gen = viewGen;
+    shell("<section class=\"panel\"><h1>Receipts</h1><p class=\"muted\">Loading receipts…</p></section>");
+    db.from("receipt_docs").select("id, receipt_no, kind, amount, voided, void_reason, created_at, logbook_id, customers(name, account_number)").order("created_at", { ascending: false }).limit(100).then(function (res) {
+      if (gen !== viewGen) return;
+      if (res.error) return shell("<section class=\"panel\"><h1>Receipts</h1><p>Receipts are not ready. Apply supabase/migrations/20261217b_auto_receipt_docs.sql.</p></section>");
       var rows = res.data || [];
-      var html = "<section class=\"panel\"><h2>Receipt numbers</h2>" + (rows.length ? "<div class=\"table-card fb-table\"><table><thead><tr><th>Number</th><th>Customer</th><th>Kind</th><th>Amount</th><th></th></tr></thead><tbody>" + rows.map(function (row) {
+      var body = rows.map(function (row) {
         var person = row.customers || {};
-        return "<tr><td>" + esc(row.receipt_no) + (row.voided ? " · VOID" : "") + "</td><td>" + esc(person.name || "") + "</td><td>" + esc(row.kind) + "</td><td>" + esc(money(row.amount)) + "</td><td>" +
-          (row.voided ? esc(row.void_reason || "") : "<button type=\"button\" class=\"btn secondary\" data-void-rcpt=\"" + esc(row.id) + "\">Void</button>") + "</td></tr>";
-      }).join("") + "</tbody></table></div>" : "<p class=\"muted\">No numbered receipts yet.</p>") + "</section>";
-      app.insertAdjacentHTML("beforeend", html);
+        var open = row.logbook_id && !row.voided
+          ? "<button type=\"button\" class=\"btn secondary\" data-receipt-open=\"" + esc(row.logbook_id) + "\">Open</button> <button type=\"button\" class=\"btn secondary\" data-receipt-dl=\"" + esc(row.logbook_id) + "\">Download</button>"
+          : "";
+        return "<tr><td>" + esc(row.receipt_no || "") + (row.voided ? " · VOID" : "") + "</td><td>" + esc(person.name || "") + "</td><td>" + esc(person.account_number || "") + "</td><td>" + esc(money(row.amount)) + "</td><td>" + esc(String(row.created_at || "").slice(0, 10)) + "</td><td><div class=\"row-actions\">" + open +
+          (row.voided ? "" : " <button type=\"button\" class=\"btn secondary\" data-void-rcpt=\"" + esc(row.id) + "\">Void</button>") +
+          "</div></td></tr>";
+      }).join("");
+      shell("<section class=\"panel\"><h1>Receipts</h1>" +
+        "<p>Generated receipts are checked here after a payment is matched and verified. This is the receipt list, not Billing and not the payment queue.</p>" +
+        "<p class=\"muted\">Send receipt stays off. Opening or downloading a receipt does not send it.</p>" +
+        "<p><button type=\"button\" class=\"btn secondary\" disabled>Send receipt (off)</button></p>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Number</th><th>Customer</th><th>Account</th><th>Amount</th><th>Date</th><th></th></tr></thead><tbody>" +
+        (body || "<tr><td colspan=\"6\">No generated receipts yet.</td></tr>") + "</tbody></table></div></section>");
+      app.querySelectorAll("[data-receipt-open]").forEach(function (button) {
+        button.onclick = function () { openAutoReceipt(button.getAttribute("data-receipt-open"), false); };
+      });
+      app.querySelectorAll("[data-receipt-dl]").forEach(function (button) {
+        button.onclick = function () { openAutoReceipt(button.getAttribute("data-receipt-dl"), true); };
+      });
       app.querySelectorAll("[data-void-rcpt]").forEach(function (button) {
         button.onclick = function () {
           var reason = window.prompt("Reason for voiding this receipt number");
@@ -4196,7 +4251,7 @@
           db.rpc("void_receipt", { p_id: button.getAttribute("data-void-rcpt"), p_reason: reason }).then(function (saved) {
             if (saved.error) return flash(errText(saved.error));
             flash("Receipt voided.", true);
-            renderBilling();
+            renderReceipts();
           });
         };
       });
@@ -4769,7 +4824,7 @@
           "<p>Ref " + esc(row.reference_no || "—") + " · " + esc(manilaTime(row.submitted_at)) + " " + statusPill(row.status) + "</p>" +
           "<div id=\"proof-" + row.id + "\"></div>" + (actions || "") + "</article>";
       }
-      shell("<section class=\"panel\"><h1>Payments</h1><div class=\"tabs\"><button type=\"button\" id=\"tab-pending\" class=\"active\">Pending</button><button type=\"button\" id=\"tab-confirmed\">Confirmed</button></div>" +
+      shell("<section class=\"panel\"><h1>Payment queue</h1><p class=\"muted\">This queue confirms older portal payments and records cash. Generated payment receipts are on Receipts.</p><div class=\"tabs\"><button type=\"button\" id=\"tab-pending\" class=\"active\">Pending</button><button type=\"button\" id=\"tab-confirmed\">Confirmed</button></div>" +
         "<div id=\"pending-list\" class=\"list\">" + (pending.map(function (row) {
           return paymentCard(row, "<div class=\"actions\"><button type=\"button\" class=\"btn\" data-confirm=\"" + row.id + "\">Confirm</button><button type=\"button\" class=\"btn secondary\" data-reject=\"" + row.id + "\">Reject</button></div>");
         }).join("") || "<p>No pending payments.</p>") + "</div>" +
@@ -6295,7 +6350,7 @@
       : (logDayHead(logUi.from) + " – " + logDayHead(logUi.to) + ". Earlier loads the previous two weeks.");
     if (flags.totalsError) note += " Account totals could not be loaded. " + flags.totalsError;
     shell(
-      "<div class=\"cust-head\"><h1>Virtual logbook</h1></div>" +
+      "<div class=\"cust-head\"><h1>Verify payments</h1><p class=\"muted\">Match the payment here. After it is processed, open the generated receipt from Receipts, or use Receipt on that row.</p></div>" +
       manualSection("logbook", "<div id=\"log-add-box\">" +
       "<p class=\"muted\">Portal proofs and staff uploads wait here. When the reference, amount, and date match a GCash ref, it is processed automatically. If not, the reason is shown here.</p>" +
       "<form id=\"log-form\" class=\"grid two\">" +
@@ -8778,6 +8833,8 @@ var names = { left: "left", right: "right", nod: "nod" };
       }
       return renderBilling();
     }
+    if (current.name === "reminders") return renderReminders();
+    if (current.name === "receipts") return renderReceipts();
     if (current.name === "finance") return renderFinance();
     if (current.name === "gcash") return renderGcash();
     if (current.name === "logbook") return renderLogbook();
