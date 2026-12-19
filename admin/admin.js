@@ -468,17 +468,14 @@
       ["for-disconnect", "For Disconnection", "customers"]
     ]],
     ["Billing", [
-      ["billing", "1. Generate bills", "billing"],
-      ["billing", "2. Send SOA", "billing"],
+      ["billing", "1, 2, 4. Billing", "billing"],
       ["reminders", "3. Reminder", "billing"],
-      ["billing", "4. Check balance", "billing"],
       ["gcash", "5. Encode GCash refs", "payments"],
       ["logbook", "6. Verify payment", "payments"],
-      ["unprocessed", "Unprocessed Payments", "payments"],
-      ["receipts", "7. Open receipt", "billing"],
-      ["receipts", "8. Send receipt", "billing"]
+      ["receipts", "7, 8. Receipts", "billing"]
     ]],
     ["Also in billing", [
+      ["unprocessed", "Unprocessed Payments", "payments"],
       ["payments", "Payment queue", "payments"],
       ["finance", "Finance", "billing"]
     ]],
@@ -6478,7 +6475,7 @@
       : (logDayHead(logUi.from) + " – " + logDayHead(logUi.to) + ". Earlier loads the previous two weeks.");
     if (flags.totalsError) note += " Account totals could not be loaded. " + flags.totalsError;
     shell(
-      "<div class=\"cust-head\"><h1>Verify payments</h1><p class=\"muted\">Match the payment here. After it is processed, open the generated receipt from Receipts, or use Receipt on that row.</p></div>" +
+      "<div class=\"cust-head\"><h1>Verify payments</h1><p class=\"muted\">Match the payment here. After it is processed, open the generated receipt from Receipts, or use Receipt on that row. Messenger screenshots still waiting are on <a href=\"#unprocessed\">Unprocessed Payments</a>.</p></div>" +
       manualSection("logbook", "<div id=\"log-add-box\">" +
       "<p class=\"muted\">Portal proofs and staff uploads wait here. When the reference, amount, and date match a GCash ref, it is processed automatically. If not, the reason is shown here.</p>" +
       "<form id=\"log-form\" class=\"grid two\">" +
