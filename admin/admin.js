@@ -801,7 +801,23 @@
         document.title = "FiberBro admin";
       }
     }
+    clearPortaledModals();
     app.innerHTML = html;
+  }
+
+  function clearPortaledModals(kind) {
+    var selector = kind ? "body > .modal[data-admin-portal=\"" + kind + "\"]" : "body > .modal[data-admin-portal]";
+    document.querySelectorAll(selector).forEach(function (modal) { modal.remove(); });
+  }
+
+  function portalModals(root, kind) {
+    var scope = root || app;
+    if (!scope || !scope.querySelectorAll) return;
+    scope.querySelectorAll(".modal").forEach(function (modal) {
+      if (modal.parentElement && modal.parentElement.closest(".modal")) return;
+      modal.setAttribute("data-admin-portal", kind || "page");
+      document.body.appendChild(modal);
+    });
   }
 
   function paintNav() {
@@ -843,6 +859,7 @@
     paintNav();
     swapApp("<div id=\"flash\" class=\"flash\" role=\"status\" aria-live=\"polite\" hidden></div>" + body, PAGE_TITLES[current] || "Dashboard");
     wireManualSections();
+    portalModals(app, "page");
   }
 
   function manualOpenKey(key) {
@@ -959,6 +976,7 @@
     setChrome("guest");
     if (who) who.replaceChildren();
     if (pageTitle) pageTitle.textContent = "Sign in";
+    clearPortaledModals();
     app.innerHTML = "<section class=\"panel sign-panel\"><picture><source type=\"image/webp\" srcset=\"/assets/img/fiberbro-logo.webp?v=20261128g\"><img class=\"sign-logo\" src=\"/assets/img/fiberbro-logo.png?v=20261128g\" width=\"1600\" height=\"501\" alt=\"FiberBro Internet Communication Services Corp.\"></picture><h1>FiberBro admin</h1><p>Sign in with the company Gmail account. Only emails on the admin allowlist can open records.</p><button type=\"button\" class=\"btn\" id=\"sign-in\">Sign in with Google</button></section>";
     document.getElementById("sign-in").onclick = function () {
       db.auth.signInWithOAuth({
@@ -4238,7 +4256,7 @@
         var id = roleSelect.value;
         var role = roles.filter(function (item) { return item.id === id; })[0];
         document.getElementById("role-name").value = role ? role.name : "";
-        app.querySelectorAll("[data-grant]").forEach(function (box) {
+        document.querySelectorAll("[data-grant]").forEach(function (box) {
           box.checked = !!(id && grants[id + "|" + box.getAttribute("data-grant")]);
         });
       }
@@ -4246,7 +4264,7 @@
       document.getElementById("role-form").onsubmit = function (event) {
         event.preventDefault();
         var picked = [];
-        app.querySelectorAll("[data-grant]").forEach(function (box) {
+        document.querySelectorAll("[data-grant]").forEach(function (box) {
           if (!box.checked) return;
           var bits = box.getAttribute("data-grant").split("|");
           picked.push({ module: bits[0], action: bits[1] });
@@ -4756,7 +4774,7 @@
           return paymentCard(row, "<div class=\"actions\"><button type=\"button\" class=\"btn\" data-confirm=\"" + row.id + "\">Confirm</button><button type=\"button\" class=\"btn secondary\" data-reject=\"" + row.id + "\">Reject</button></div>");
         }).join("") || "<p>No pending payments.</p>") + "</div>" +
         "<div id=\"confirmed-list\" class=\"list\" hidden>" + (confirmed.map(function (row) { return paymentCard(row); }).join("") || "<p>No confirmed payments yet.</p>") + "</div>" +
-        manualSection("payments", "<h2>Record cash payment</h2><form id=\"cash-form\" class=\"grid two\">" +
+        manualSection("payments", "<form id=\"cash-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Customer</label><select id=\"cash-customer\" required><option value=\"\">Select</option>" + customerChoices() + "</select></div>" +
         "<div class=\"field\"><label>Invoice</label><select id=\"cash-invoice\" required><option value=\"\">Select customer first</option></select></div>" +
         "<div class=\"field\"><label>Amount</label><input id=\"cash-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
@@ -5835,7 +5853,7 @@
     if (flags.bookError) notes.push("Logbook names and screenshots could not be loaded. " + flags.bookError);
     if (gcashUi.q) notes.push("Search matches ref numbers from any date, and names already in this date range.");
     else notes.push(gcashDayLabel(gcashUi.from) + " – " + gcashDayLabel(gcashUi.to) + ". Earlier loads the previous two weeks.");
-    var addBox = manualSection("gcash", "<section class=\"panel\" id=\"gcash-add-box\">" +
+    var addBox = manualSection("gcash", "<div id=\"gcash-add-box\">" +
       "<p class=\"muted\">Paste lines like 2026-11-16 3047334127750 500.00. Spaces in the ref are removed. A repeated ref is saved with a duplicate flag and is not used for matching.</p>" +
       "<form id=\"gcash-account-form\" class=\"toolbar\"><input id=\"gcash-account-name\" placeholder=\"Receiving account\" required><button class=\"btn\" type=\"submit\">Add account</button></form>" +
       "<form id=\"gcash-one\" class=\"grid two\">" +
@@ -5843,7 +5861,7 @@
       "<div class=\"field\"><label for=\"gcash-date\">Date</label><input id=\"gcash-date\" type=\"date\" required value=\"" + esc(gcashUi.to) + "\"></div>" +
       "<div class=\"field\"><label for=\"gcash-ref\">Ref number</label><input id=\"gcash-ref\" required></div>" +
       "<div class=\"field\"><label for=\"gcash-amount\">Amount</label><input id=\"gcash-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
-      "<button class=\"btn\" type=\"submit\">Add one ref</button></form></section>") +
+      "<button class=\"btn\" type=\"submit\">Add one ref</button></form></div>") +
       entryPopup("gcash-bulk-modal", "Paste refs", "One payment per line: date, reference, and amount.",
       "<form id=\"gcash-bulk\" class=\"grid\"><div class=\"field\"><label for=\"gcash-lines\">Bulk paste</label><textarea id=\"gcash-lines\" placeholder=\"One payment per line\"></textarea></div>" +
       "<button class=\"btn secondary\" type=\"submit\">Save pasted lines</button></form>");
@@ -6278,7 +6296,7 @@
     if (flags.totalsError) note += " Account totals could not be loaded. " + flags.totalsError;
     shell(
       "<div class=\"cust-head\"><h1>Virtual logbook</h1></div>" +
-      manualSection("logbook", "<section class=\"panel\" id=\"log-add-box\">" +
+      manualSection("logbook", "<div id=\"log-add-box\">" +
       "<p class=\"muted\">Portal proofs and staff uploads wait here. When the reference, amount, and date match a GCash ref, it is processed automatically. If not, the reason is shown here.</p>" +
       "<form id=\"log-form\" class=\"grid two\">" +
       "<div class=\"field\"><label for=\"log-customer\">Customer</label><select id=\"log-customer\"><option value=\"\">Unknown for now</option>" + choices + "</select></div>" +
@@ -6287,7 +6305,7 @@
       "<div class=\"field\"><label for=\"log-amount\">Amount</label><input id=\"log-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
       "<div class=\"field\"><label for=\"log-month\">Month / remarks</label><input id=\"log-month\" placeholder=\"Nov_2026\"></div>" +
       "<div class=\"field\"><label for=\"log-file\">Screenshot from Messenger</label><input id=\"log-file\" type=\"file\" accept=\"image/jpeg,image/png,image/webp,image/gif\"><img id=\"log-preview\" alt=\"Screenshot preview\" hidden style=\"display:block;margin-top:8px;max-width:100%;max-height:480px;border-radius:8px;border:1px solid #444\"></div>" +
-      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save to queue</button><button type=\"button\" class=\"btn secondary\" id=\"log-ocr\">Read screenshot</button></div></form></section>") +
+      "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save to queue</button><button type=\"button\" class=\"btn secondary\" id=\"log-ocr\">Read screenshot</button></div></form></div>") +
       "<div class=\"filters cust-filters\"><input id=\"log-q\" placeholder=\"Search name, ref, or account\" value=\"" + esc(logUi.q) + "\"></div>" +
       "<p class=\"muted\">" + esc(note) + "</p>" +
       "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"log-earlier\">Earlier</button>" +
@@ -7364,6 +7382,7 @@ var names = { left: "left", right: "right", nod: "nod" };
       if (!box) return;
       var row = state.people.filter(function (item) { return item.id === state.pick; })[0];
       if (!row) {
+        clearPortaledModals("detail");
         box.innerHTML = "";
         return;
       }
@@ -7378,6 +7397,7 @@ var names = { left: "left", right: "right", nod: "nod" };
       var range = cutoffRange(state.date);
       var histStart = state.histStart || range.start;
       var histEnd = state.histEnd || range.end;
+      clearPortaledModals("detail");
       box.innerHTML = "<section class=\"panel dtr-detail\"><div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"dtr-close\">Close</button></div>" +
         "<h2>" + esc(row.name) + "</h2>" +
         "<dl class=\"dtr-facts\">" +
@@ -7393,7 +7413,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         "</dl>" +
         "<h3>Punches</h3><div class=\"table-card fb-table\"><table><thead><tr><th>Type</th><th>Time</th><th>Source</th><th>Liveness</th><th></th></tr></thead><tbody>" +
         (punchRows || "<tr><td colspan=\"5\">No punches this day.</td></tr>") + "</tbody></table></div><div id=\"photo-strip\"></div>" +
-        manualSection("dtr", "<h3>Manual punch</h3><form id=\"man-form\" class=\"grid two\">" +
+        manualSection("dtr", "<form id=\"man-form\" class=\"grid two\">" +
         "<div class=\"field\"><label>Date</label><input id=\"man-date\" type=\"date\" value=\"" + esc(state.date) + "\" required></div>" +
         "<div class=\"field\"><label>Type</label><select id=\"man-type\"><option value=\"clock_in\">clock in</option><option value=\"lunch_out\">lunch out</option><option value=\"lunch_in\">lunch in</option><option value=\"clock_out\">clock out</option></select></div>" +
         "<div class=\"field\"><label>Time</label><input id=\"man-time\" type=\"datetime-local\" required></div>" +
@@ -7414,11 +7434,13 @@ var names = { left: "left", right: "right", nod: "nod" };
         "<div id=\"dtr-hist\"></div>" +
         "</section>";
       wireManualSections(box);
+      portalModals(box, "detail");
       document.getElementById("dtr-close").onclick = function () {
         state.pick = null;
         state.history = false;
         state.day = null;
         paintDeck();
+        clearPortaledModals("detail");
         box.innerHTML = "";
       };
       document.getElementById("man-form").onsubmit = function (event) {
@@ -7750,14 +7772,14 @@ var names = { left: "left", right: "right", nod: "nod" };
         "<div class=\"field\"><label>To</label><input id=\"com-end\" type=\"date\" value=\"" + range.end + "\"></div>" +
         "<button class=\"btn\" type=\"submit\">Build draft</button></form>") +
         "<div id=\"com-out\"></div></section>" +
-        manualSection("commission", "<section class=\"panel\"><h2>Add to a cut-off</h2><form id=\"com-item\" class=\"grid two\">" +
+        manualSection("commission", "<form id=\"com-item\" class=\"grid two\">" +
         "<div class=\"field\"><label>Kind</label><select id=\"item-kind\"><option value=\"extra\">Extra income</option><option value=\"pahabol\">Catch-up</option><option value=\"operational\">Operational expense</option><option value=\"personal\">Personal expense</option></select></div>" +
         "<div class=\"field\"><label>Account</label><select id=\"item-account\">" + options + "</select></div>" +
         "<div class=\"field\"><label>Party</label><input id=\"item-party\" placeholder=\"Needed for personal\"></div>" +
         "<div class=\"field\"><label>Amount</label><input id=\"item-amount\" type=\"number\" min=\"0\" step=\"0.01\" required></div>" +
         "<div class=\"field\"><label>Date</label><input id=\"item-date\" type=\"date\" value=\"" + manilaToday() + "\"></div>" +
         "<div class=\"field\"><label>Note</label><input id=\"item-note\"></div>" +
-        "<button class=\"btn\" type=\"submit\">Save</button></form></section>"));
+        "<button class=\"btn\" type=\"submit\">Save</button></form>"));
       function show(start, end) {
         db.from("commission_runs").select("*").eq("cutoff_start", start).eq("cutoff_end", end).maybeSingle().then(function (runResult) {
           if (runResult.error) return flash(errText(runResult.error));
@@ -8798,6 +8820,7 @@ var names = { left: "left", right: "right", nod: "nod" };
       var punches = parts[0].error ? [] : (parts[0].data || []);
       var days = parts[1].error ? [] : (parts[1].data || []);
       var slips = parts[2].error ? [] : (parts[2].data || []);
+      clearPortaledModals();
       app.innerHTML = "<section class=\"panel\"><h1>" + esc(person.name || "My pay") + "</h1><p class=\"muted\">Your DTR and payslips only.</p></section>" +
         "<section class=\"panel\"><h2>DTR</h2>" + punches.map(function (row) {
           return "<p>" + esc(row.work_date) + " · " + esc(row.punch_type) + " · " + esc(manilaTime(row.punched_at)) + "</p>";
@@ -8821,6 +8844,7 @@ var names = { left: "left", right: "right", nod: "nod" };
       if (result.error) {
         setChrome("guest");
         if (pageTitle) pageTitle.textContent = "FiberBro";
+        clearPortaledModals();
         app.innerHTML = "<section class=\"panel\"><h1>Could not open the admin list</h1><p>" + esc(errText(result.error)) + "</p><p class=\"muted\">Run supabase/schema.sql in the Supabase SQL editor, then reload.</p></section>";
         return;
       }
@@ -8893,6 +8917,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (!result || result.error) {
       setChrome("guest");
       if (pageTitle) pageTitle.textContent = "FiberBro";
+      clearPortaledModals();
       app.innerHTML = "<section class=\"panel\"><h1>Could not reach Supabase</h1><p>" + esc(errText(result && result.error)) + "</p></section>";
       return;
     }
@@ -8903,6 +8928,7 @@ var names = { left: "left", right: "right", nod: "nod" };
   }).catch(function (error) {
     setChrome("guest");
     if (pageTitle) pageTitle.textContent = "FiberBro";
+    clearPortaledModals();
     app.innerHTML = "<section class=\"panel\"><h1>Could not load the admin portal</h1><p>" + esc(errText(error)) + "</p></section>";
   });
 })();

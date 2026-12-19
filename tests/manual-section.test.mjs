@@ -48,6 +48,9 @@ check("inventory modem form opens in a form popup", modemAt !== -1 && adminJs.sl
 check("table rows stay compact", adminCss.indexOf("font-size: 0.8rem;") !== -1 && adminCss.indexOf("padding: 0.32rem 0.45rem;") !== -1 && adminCss.indexOf("font-size: 13.5px;") === -1);
 var rowActions = (adminCss.match(/\.fb-table \.row-actions \{[^}]+\}/) || [""])[0];
 check("logbook actions stay on one line", adminJs.indexOf("aria-label=\\\"Download Receipt\\\"") !== -1 && adminJs.indexOf(">Review</button>") !== -1 && adminJs.indexOf(">Receipt</button>") !== -1 && adminJs.indexOf(">Download</button>") !== -1 && rowActions.indexOf("flex-direction: row") !== -1 && rowActions.indexOf("flex-direction: column") === -1 && rowActions.indexOf("justify-content: flex-end") !== -1 && adminCss.indexOf(".fb-table .row-actions .btn { padding: 0.18rem 0.4rem; font-size: 11px; }") !== -1);
+check("popups move out of the page panel", adminJs.indexOf("function portalModals") !== -1 && adminJs.indexOf("document.body.appendChild(modal)") !== -1 && adminJs.indexOf("clearPortaledModals()") !== -1);
+check("manual popups do not wrap the form in a panel", adminJs.indexOf("manualSection(\"gcash\", \"<section class=\\\"panel\\\"") === -1 && adminJs.indexOf("manualSection(\"logbook\", \"<section class=\\\"panel\\\"") === -1 && adminJs.indexOf("manualSection(\"commission\", \"<section class=\\\"panel\\\"") === -1);
+check("popup panel chrome is stripped", adminCss.indexOf(".form-modal .panel") !== -1 && adminCss.indexOf("body > .modal { z-index: 90; }") !== -1);
 
 if (failed) {
   console.error(failed + " failed");
