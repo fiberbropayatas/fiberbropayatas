@@ -468,12 +468,17 @@
       ["for-disconnect", "For Disconnection", "customers"]
     ]],
     ["Billing", [
-      ["billing", "1. Billing", "billing"],
-      ["reminders", "2. Reminders", "billing"],
-      ["gcash", "3. GCash refs", "payments"],
-      ["unprocessed", "4. Unprocessed Payments", "payments"],
-      ["logbook", "5. Verify payments", "payments"],
-      ["receipts", "6. Receipts", "billing"],
+      ["billing", "1. Generate bills", "billing"],
+      ["billing", "2. Send SOA", "billing"],
+      ["reminders", "3. Reminder", "billing"],
+      ["billing", "4. Check balance", "billing"],
+      ["gcash", "5. Encode GCash refs", "payments"],
+      ["logbook", "6. Verify payment", "payments"],
+      ["unprocessed", "Unprocessed Payments", "payments"],
+      ["receipts", "7. Open receipt", "billing"],
+      ["receipts", "8. Send receipt", "billing"]
+    ]],
+    ["Also in billing", [
       ["payments", "Payment queue", "payments"],
       ["finance", "Finance", "billing"]
     ]],
@@ -867,11 +872,11 @@
     var here = name === "unprocessed" || name === "logbook" ? "verify" : name;
     if (here !== "billing" && here !== "reminders" && here !== "gcash" && here !== "verify" && here !== "receipts") return "";
     var next = {
-      billing: "Next: send a reminder. Reminders are not sending yet.",
-      reminders: "Next: check the balance on Billing.",
-      gcash: "Next: verify the payment on Verify payments.",
-      verify: "Next: open the generated receipt on Receipts.",
-      receipts: "Next: send the receipt. Receipt sending is off."
+      billing: "Next: step 3, Reminder. Reminders are not sending yet.",
+      reminders: "Next: step 4, Check balance.",
+      gcash: "Next: step 6, Verify payment.",
+      verify: "Next: step 7, Open receipt.",
+      receipts: "Next: step 8, Send receipt. Receipt sending is off."
     };
     return "<nav class=\"bill-process\" aria-label=\"Billing process\">" +
       "<p class=\"bill-process-title\">Billing process</p><ol>" +
@@ -4210,51 +4215,124 @@
   }
 
   function renderReminders() {
-    shell("<section class=\"panel\"><h1>Reminders</h1>" +
-      "<p>Reminders are not sending yet. This step is listed so the billing order is clear.</p>" +
-      "<p class=\"muted\">Check unpaid balances on Billing. Do not send a reminder from this page.</p>" +
-      "<p><a class=\"btn\" href=\"#billing\">Open Billing</a> <button type=\"button\" class=\"btn secondary\" disabled>Send reminder (off)</button></p></section>");
+    var gen = viewGen;
+    shell("<section class=\"panel\"><h1>Reminders</h1><p class=\"muted\">Loading balances…</p></section>");
+    Promise.all([
+      db.from("invoices").select("id, customer_id, period, amount, previous_balance, due_date, status, customers(id, name, account_number, stage)").order("due_date", { ascending: true }),
+      db.from("payments").select("invoice_id, amount, status"),
+      db.from("app_settings").select("key, value").in("key", ["grace_days"])
+    ]).then(function (parts) {
+      if (gen !== viewGen) return;
+      if (parts[0].error) return flash(errText(parts[0].error));
+      var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
+      var payments = parts[1].error ? [] : (parts[1].data || []);
+      var graceDays = 3;
+      ((parts[2].data) || []).forEach(function (row) {
+        if (row.key === "grace_days" && Number(row.value) > 0) graceDays = Number(row.value);
+      });
+      invoices.forEach(function (row) { row._bucket = billTiming(row, graceDays); });
+      var paidMap = {};
+      payments.forEach(function (pay) {
+        if (pay.status !== "confirmed" || !pay.invoice_id) return;
+        paidMap[pay.invoice_id] = (paidMap[pay.invoice_id] || 0) + Number(pay.amount || 0);
+      });
+      var newestOpen = {};
+      invoices.forEach(function (row) {
+        if (row.status !== "unpaid" && row.status !== "pending") return;
+        var current = newestOpen[row.customer_id];
+        if (!current || String(row.period || "") > String(current.period || "")) newestOpen[row.customer_id] = row;
+      });
+      var rows = invoices.filter(function (row) {
+        if (row._bucket !== "overdue" && row._bucket !== "grace") return false;
+        var newest = newestOpen[row.customer_id];
+        var old = newest && newest.id === row.id ? (Number(row.previous_balance) || 0) : 0;
+        row._due = (Number(row.amount) || 0) + old - (paidMap[row.id] || 0);
+        return row._due > 0;
+      });
+      function paint(query) {
+        var needle = String(query || "").trim().toLowerCase();
+        var shown = rows.filter(function (row) {
+          if (!needle) return true;
+          var person = row.customers || {};
+          return ((person.name || "") + " " + (person.account_number || "") + " " + (row.period || "")).toLowerCase().indexOf(needle) !== -1;
+        });
+        var body = shown.map(function (row) {
+          var person = row.customers || {};
+          var label = row._bucket === "overdue" ? "Overdue" : "Grace";
+          return "<tr><td>" + esc(person.name || "") + "</td><td>" + esc(person.account_number || "") + "</td><td>" + esc(row.period || "") + "</td><td>" + esc(row.due_date || "—") + "</td><td>" + esc(money(row._due)) + "</td><td>" + esc(label) + "</td></tr>";
+        }).join("");
+        var table = document.getElementById("reminder-rows");
+        var count = document.getElementById("reminder-count");
+        if (count) count.textContent = shown.length + " customer bill" + (shown.length === 1 ? "" : "s") + " with an unpaid balance, overdue or in grace.";
+        if (table) table.innerHTML = body || "<tr><td colspan=\"6\">No overdue or grace balances.</td></tr>";
+      }
+      shell("<section class=\"panel\"><h1>Reminders</h1>" +
+        "<p>Reminders are not sending yet. This list is who would be reminded: an unpaid balance that is overdue or still in grace.</p>" +
+        "<p class=\"muted\" id=\"reminder-count\"></p>" +
+        "<div class=\"filters\"><input id=\"reminder-q\" placeholder=\"Search name, account, or period\"></div>" +
+        "<p><button type=\"button\" class=\"btn secondary\" disabled>Send reminder (off)</button></p>" +
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Customer</th><th>Account</th><th>Period</th><th>Due</th><th>Balance</th><th>Status</th></tr></thead><tbody id=\"reminder-rows\"></tbody></table></div></section>");
+      paint("");
+      document.getElementById("reminder-q").oninput = function () { paint(this.value); };
+    });
   }
 
   function renderReceipts() {
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Receipts</h1><p class=\"muted\">Loading receipts…</p></section>");
-    db.from("receipt_docs").select("id, receipt_no, kind, amount, voided, void_reason, created_at, logbook_id, customers(name, account_number)").order("created_at", { ascending: false }).limit(100).then(function (res) {
+    allRows(function (from, to) {
+      return db.from("receipt_docs").select("id, receipt_no, kind, amount, voided, void_reason, created_at, logbook_id, customers(name, account_number)").eq("kind", "receipt").order("created_at", { ascending: false }).range(from, to);
+    }).then(function (res) {
       if (gen !== viewGen) return;
       if (res.error) return shell("<section class=\"panel\"><h1>Receipts</h1><p>Receipts are not ready. Apply supabase/migrations/20261217b_auto_receipt_docs.sql.</p></section>");
       var rows = res.data || [];
-      var body = rows.map(function (row) {
-        var person = row.customers || {};
-        var open = row.logbook_id && !row.voided
-          ? "<button type=\"button\" class=\"btn secondary\" data-receipt-open=\"" + esc(row.logbook_id) + "\">Open</button> <button type=\"button\" class=\"btn secondary\" data-receipt-dl=\"" + esc(row.logbook_id) + "\">Download</button>"
-          : "";
-        return "<tr><td>" + esc(row.receipt_no || "") + (row.voided ? " · VOID" : "") + "</td><td>" + esc(person.name || "") + "</td><td>" + esc(person.account_number || "") + "</td><td>" + esc(money(row.amount)) + "</td><td>" + esc(String(row.created_at || "").slice(0, 10)) + "</td><td><div class=\"row-actions\">" + open +
-          (row.voided ? "" : " <button type=\"button\" class=\"btn secondary\" data-void-rcpt=\"" + esc(row.id) + "\">Void</button>") +
-          "</div></td></tr>";
-      }).join("");
+      function paint(query) {
+        var needle = String(query || "").trim().toLowerCase();
+        var shown = rows.filter(function (row) {
+          if (!needle) return true;
+          var person = row.customers || {};
+          return ((row.receipt_no || "") + " " + (person.name || "") + " " + (person.account_number || "")).toLowerCase().indexOf(needle) !== -1;
+        });
+        var body = shown.map(function (row) {
+          var person = row.customers || {};
+          var open = !row.voided
+            ? "<button type=\"button\" class=\"btn secondary\" data-receipt-open=\"" + esc(row.id) + "\">Open</button> <button type=\"button\" class=\"btn secondary\" data-receipt-dl=\"" + esc(row.id) + "\">Download</button>"
+            : "";
+          return "<tr><td>" + esc(row.receipt_no || "") + (row.voided ? " · VOID" : "") + "</td><td>" + esc(person.name || "") + "</td><td>" + esc(person.account_number || "") + "</td><td>" + esc(money(row.amount)) + "</td><td>" + esc(String(row.created_at || "").slice(0, 10)) + "</td><td><div class=\"row-actions\">" + open +
+            (row.voided ? "" : " <button type=\"button\" class=\"btn secondary\" data-void-rcpt=\"" + esc(row.id) + "\">Void</button>") +
+            "</div></td></tr>";
+        }).join("");
+        var table = document.getElementById("receipt-rows");
+        var count = document.getElementById("receipt-count");
+        if (count) count.textContent = shown.length + " of " + rows.length + " payment receipts. SOA documents are not listed.";
+        if (table) table.innerHTML = body || "<tr><td colspan=\"6\">No payment receipts match.</td></tr>";
+        app.querySelectorAll("[data-receipt-open]").forEach(function (button) {
+          button.onclick = function () { openSavedReceipt(button.getAttribute("data-receipt-open"), false); };
+        });
+        app.querySelectorAll("[data-receipt-dl]").forEach(function (button) {
+          button.onclick = function () { openSavedReceipt(button.getAttribute("data-receipt-dl"), true); };
+        });
+        app.querySelectorAll("[data-void-rcpt]").forEach(function (button) {
+          button.onclick = function () {
+            var reason = window.prompt("Reason for voiding this receipt number");
+            if (reason === null) return;
+            db.rpc("void_receipt", { p_id: button.getAttribute("data-void-rcpt"), p_reason: reason }).then(function (saved) {
+              if (saved.error) return flash(errText(saved.error));
+              flash("Receipt voided.", true);
+              renderReceipts();
+            });
+          };
+        });
+      }
       shell("<section class=\"panel\"><h1>Receipts</h1>" +
-        "<p>Generated receipts are checked here after a payment is matched and verified. This is the receipt list, not Billing and not the payment queue.</p>" +
+        "<p>Generated payment receipts are checked here after a payment is matched and verified.</p>" +
+        "<p class=\"muted\" id=\"receipt-count\"></p>" +
         "<p class=\"muted\">Send receipt stays off. Opening or downloading a receipt does not send it.</p>" +
+        "<div class=\"filters\"><input id=\"receipt-q\" placeholder=\"Search receipt number, name, or account\"></div>" +
         "<p><button type=\"button\" class=\"btn secondary\" disabled>Send receipt (off)</button></p>" +
-        "<div class=\"table-card fb-table\"><table><thead><tr><th>Number</th><th>Customer</th><th>Account</th><th>Amount</th><th>Date</th><th></th></tr></thead><tbody>" +
-        (body || "<tr><td colspan=\"6\">No generated receipts yet.</td></tr>") + "</tbody></table></div></section>");
-      app.querySelectorAll("[data-receipt-open]").forEach(function (button) {
-        button.onclick = function () { openAutoReceipt(button.getAttribute("data-receipt-open"), false); };
-      });
-      app.querySelectorAll("[data-receipt-dl]").forEach(function (button) {
-        button.onclick = function () { openAutoReceipt(button.getAttribute("data-receipt-dl"), true); };
-      });
-      app.querySelectorAll("[data-void-rcpt]").forEach(function (button) {
-        button.onclick = function () {
-          var reason = window.prompt("Reason for voiding this receipt number");
-          if (reason === null) return;
-          db.rpc("void_receipt", { p_id: button.getAttribute("data-void-rcpt"), p_reason: reason }).then(function (saved) {
-            if (saved.error) return flash(errText(saved.error));
-            flash("Receipt voided.", true);
-            renderReceipts();
-          });
-        };
-      });
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Number</th><th>Customer</th><th>Account</th><th>Amount</th><th>Date</th><th></th></tr></thead><tbody id=\"receipt-rows\"></tbody></table></div></section>");
+      paint("");
+      document.getElementById("receipt-q").oninput = function () { paint(this.value); };
     });
   }
 
@@ -5629,6 +5707,56 @@
     return "Hi " + (row.client_name || "customer") + ", we have received your payment.\n" +
       "Date: " + (row.collection_date || "") + "\nRef: " + (row.gcash_ref || "") + "\nMonth: " + (row.period_label || row.remarks || "") +
       "\nAmount: " + money(row.amount) + "\nBalance: " + balance + "\nThank you, FiberBro!";
+  }
+
+  function showReceiptPage(saved, book, person, invoice, payments, download) {
+    var proof = book && window.FiberBroLogImage ? FiberBroLogImage.src(book.content_type, book.image_base64) : "";
+    var model = FiberBroReceipt.buildModel({
+      receiptNo: saved.receipt_no,
+      date: (book && book.collection_date) || String(saved.created_at || "").slice(0, 10),
+      customerName: (person && person.name) || "",
+      accountNumber: (person && person.account_number) || "",
+      plan: (person && (person.plan_speed || person.plan)) || "",
+      billPeriod: invoice && invoice.period,
+      amountPaid: saved.amount,
+      referenceNo: saved.reference_no,
+      invoice: invoice,
+      payments: payments,
+      proofSrc: proof,
+      logoUrl: location.origin + "/assets/img/fiberbro-logo.png"
+    });
+    var page = FiberBroReceipt.html(model);
+    if (download) {
+      var blob = new Blob([page], { type: "text/html" });
+      savePdfBlob(blob, (saved.receipt_no || "receipt") + ".html");
+      return;
+    }
+    var win = window.open("", "_blank");
+    if (!win) return flash("Allow pop-ups to open the receipt.");
+    win.document.open();
+    win.document.write(page);
+    win.document.close();
+  }
+
+  function openSavedReceipt(receiptId, download) {
+    if (!window.FiberBroReceipt) return flash("Could not open the receipt.");
+    db.from("receipt_docs").select("id, receipt_no, customer_id, invoice_id, amount, reference_no, logbook_id, created_at, voided, kind").eq("id", receiptId).maybeSingle().then(function (doc) {
+      if (doc.error) return flash("Receipts are not ready. Apply supabase/migrations/20261217b_auto_receipt_docs.sql.");
+      var saved = doc.data;
+      if (!saved || saved.kind !== "receipt") return flash("No payment receipt was found.");
+      if (saved.voided) return flash("This receipt is void.");
+      var bookJob = saved.logbook_id
+        ? db.from("virtual_logbook").select("id, content_type, image_base64, collection_date").eq("id", saved.logbook_id).maybeSingle()
+        : Promise.resolve({ data: null });
+      return Promise.all([
+        bookJob,
+        saved.customer_id ? db.from("customers").select("name, account_number, plan, plan_speed").eq("id", saved.customer_id).maybeSingle() : Promise.resolve({ data: null }),
+        saved.invoice_id ? db.from("invoices").select("id, period, amount, status").eq("id", saved.invoice_id).maybeSingle() : Promise.resolve({ data: null }),
+        saved.invoice_id ? db.from("payments").select("invoice_id, amount, status").eq("invoice_id", saved.invoice_id) : Promise.resolve({ data: [] })
+      ]).then(function (parts) {
+        showReceiptPage(saved, (parts[0] && parts[0].data) || null, (parts[1] && parts[1].data) || {}, parts[2] && parts[2].data, (parts[3] && parts[3].data) || [], download);
+      });
+    }).catch(function (error) { flash(errText(error)); });
   }
 
   function openAutoReceipt(logbookId, download) {
