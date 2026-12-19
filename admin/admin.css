@@ -2092,3 +2092,233 @@ body.dash-home .home .card-head .month-custom input {
     padding-top: 0.55rem;
   }
 }
+
+/* Light admin. Scoped so kiosk, tech, and investor pages keep their own theme. */
+body.admin-app {
+  color-scheme: light;
+  color: #1c1e21;
+  background: #f4f5f7;
+}
+body.admin-app a { color: #9d1020; }
+body.admin-app a:hover { color: #d10000; }
+body.admin-app .muted,
+body.admin-app .meta,
+body.admin-app .acct,
+body.admin-app .change-meta,
+body.admin-app .pay-note,
+body.admin-app .stat-label,
+body.admin-app .legend-item,
+body.admin-app th { color: #4e5560; }
+body.admin-app .sidebar,
+body.admin-app .topbar,
+body.admin-app .panel,
+body.admin-app .stat-card,
+body.admin-app .row-card,
+body.admin-app .card,
+body.admin-app .table-card,
+body.admin-app .kanban-col,
+body.admin-app .tabs button,
+body.admin-app .list > p,
+body.admin-app .who-email {
+  background: #fff;
+  border: 1px solid #e4e6ea;
+  box-shadow: 0 8px 20px rgba(28, 30, 33, 0.05);
+  color: #1c1e21;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body.admin-app .page-title,
+body.admin-app .panel h1,
+body.admin-app .panel h2,
+body.admin-app .customer-sticky h1,
+body.admin-app .kanban-col h2,
+body.admin-app .stat-value,
+body.admin-app .row-card strong,
+body.admin-app .cust-head h1 { color: #1c1e21; }
+body.admin-app.is-admin .sidebar {
+  background: #fff;
+  color: #1c1e21;
+  border-right: 1px solid #e4e6ea;
+}
+body.admin-app.is-admin .side-nav a { color: #1c1e21; }
+body.admin-app.is-admin .side-nav a:hover { background: #f4f5f7; color: #1c1e21; }
+body.admin-app.is-admin .side-nav a.active,
+body.admin-app.is-admin .side-nav a.active:hover { background: #d10000; color: #fff; }
+body.admin-app.is-admin .nav-label { color: #6b7280; }
+body.admin-app.is-admin .sidebar-motto { color: #9d1020; }
+body.admin-app.is-admin .sidebar-motto strong { color: #1c1e21; }
+body.admin-app.is-admin .sidebar-user { border-top-color: #e4e6ea; }
+body.admin-app.is-admin .sidebar-role { color: #4e5560; }
+body.admin-app .btn.secondary {
+  background: #fff;
+  color: #1c1e21;
+  border-color: #d5d8de;
+}
+body.admin-app .btn.secondary:hover { background: #f4f5f7; color: #1c1e21; }
+body.admin-app .field input,
+body.admin-app .field select,
+body.admin-app .field textarea,
+body.admin-app .filters input,
+body.admin-app .filters select,
+body.admin-app .toolbar input,
+body.admin-app .toolbar select,
+body.admin-app .grid > input,
+body.admin-app .grid > textarea,
+body.admin-app .panel > form input,
+body.admin-app .panel > form textarea,
+body.admin-app .peso-field,
+body.admin-app input,
+body.admin-app select,
+body.admin-app textarea {
+  background: #fff;
+  color: #1c1e21;
+  border-color: #d5d8de;
+  color-scheme: light;
+}
+body.admin-app .field input::placeholder,
+body.admin-app .field textarea::placeholder,
+body.admin-app .filters input::placeholder,
+body.admin-app .toolbar input::placeholder,
+body.admin-app .grid > input::placeholder { color: #6b7280; }
+body.admin-app select option,
+body.admin-app select optgroup { background: #fff; color: #1c1e21; }
+body.admin-app .field .peso-field input,
+body.admin-app .peso { color: #1c1e21; }
+body.admin-app table,
+body.admin-app th,
+body.admin-app td { color: #1c1e21; border-color: #e4e6ea; }
+body.admin-app .stat-card:first-child {
+  background: #fff;
+  border-color: #e4e6ea;
+}
+body.admin-app .tone-red,
+body.admin-app .tone-copper,
+body.admin-app .tone-gray { background: #f4f5f7; color: #1c1e21; }
+body.admin-app .stage-inquiry { background: #eceff3; color: #2c3138; }
+body.admin-app .stage-validated { background: #f8ead8; color: #6e4518; }
+body.admin-app .stage-assigned { background: #e4eefc; color: #1d4f91; }
+body.admin-app .stage-encoded { background: #f3e6c8; color: #6a4b12; }
+body.admin-app .stage-ticketed { background: #f0e4f8; color: #6a2d86; }
+body.admin-app .stage-installing { background: #def4ea; color: #0d6b45; }
+body.admin-app .stage-active { background: #ffe1e1; color: #9d1020; }
+body.admin-app .tone-paid,
+body.admin-app .tone-row.tone-paid,
+body.admin-app .tone-resolved,
+body.admin-app .tone-row.tone-resolved { background: #e7f6ee; color: #0f5c2e; }
+body.admin-app .tone-due,
+body.admin-app .tone-row.tone-due,
+body.admin-app .tone-progress,
+body.admin-app .tone-row.tone-progress { background: #fff4e5; color: #8a5a12; }
+body.admin-app .tone-disconnected,
+body.admin-app .tone-row.tone-disconnected,
+body.admin-app .tone-unassigned,
+body.admin-app .tone-row.tone-unassigned { background: #f0f1f3; color: #3c4046; }
+body.admin-app .tone-assigned,
+body.admin-app .tone-row.tone-assigned { background: #e8f1fc; color: #1d4f91; }
+body.admin-app .tone-absent,
+body.admin-app .tone-chip.tone-absent { background: #ffe8e8; color: #9d1020; }
+body.admin-app .tone-row td { color: inherit; }
+body.admin-app .cust-row:hover { background: #f7f8fa; }
+body.admin-app .dash-attention a { color: #9d1020; }
+body.admin-app .chart text { fill: #4e5560; }
+body.admin-app .chart-value { fill: #1c1e21; }
+body.admin-app .master-detail,
+body.admin-app .gcash-detail,
+body.admin-app .modal-card {
+  background: #fff;
+  color: #1c1e21;
+  border-color: #e4e6ea;
+}
+body.admin-app .master-detail-head,
+body.admin-app .gcash-detail-head,
+body.admin-app .log-sheet thead th,
+body.admin-app .gcash-sheet thead th,
+body.admin-app .master-sheet thead th {
+  background: #f7f8fa;
+  color: #1c1e21;
+}
+body.admin-app .master-detail-head h2,
+body.admin-app .gcash-detail-head h2,
+body.admin-app .master-info > div strong { color: #1c1e21; }
+body.admin-app .master-info h3,
+body.admin-app .master-info > div span,
+body.admin-app .gcash-info span,
+body.admin-app .log-accounts summary { color: #4e5560; }
+body.admin-app .master-row.is-alt td { background: #f7f8fa; }
+body.admin-app .master-group td,
+body.admin-app .fb-table .master-group td { background: #f4f5f7; }
+body.admin-app #master-note-form textarea {
+  background: #fff;
+  color: #1c1e21;
+  border-color: #d5d8de;
+}
+body.admin-app .table-card.fb-table,
+body.admin-app .fb-table {
+  background: #fff;
+  border-color: #e4e6ea;
+  box-shadow: 0 8px 20px rgba(28, 30, 33, 0.05);
+}
+body.admin-app .fb-table th,
+body.admin-app .fb-table td { border-bottom-color: #eceef1; color: #1c1e21; }
+body.admin-app .fb-table thead th {
+  background: #f7f8fa;
+  color: #4e5560;
+}
+body.admin-app .form-modal .field label { color: #4e5560; }
+body.admin-app .form-modal input:focus,
+body.admin-app .form-modal select:focus,
+body.admin-app .form-modal textarea:focus {
+  box-shadow: 0 0 0 3px rgba(209, 0, 0, 0.18);
+}
+body.admin-app .modal { background: rgba(28, 30, 33, 0.45); }
+body.admin-app .bill-process {
+  background: #fff;
+  border: 1px solid #e4e6ea;
+  border-radius: 16px;
+  padding: 0.85rem 1rem 0.7rem;
+  margin: 0 0 0.9rem;
+}
+body.admin-app .bill-process-title {
+  margin: 0 0 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #4e5560;
+}
+body.admin-app .bill-process ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+body.admin-app .bill-process a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 999px;
+  background: #f4f5f7;
+  color: #1c1e21;
+  text-decoration: none;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+body.admin-app .bill-process a span {
+  display: inline-grid;
+  place-items: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 50%;
+  background: #fff;
+  color: #9d1020;
+  font-size: 0.72rem;
+}
+body.admin-app .bill-process li.is-current a {
+  background: #d10000;
+  color: #fff;
+}
+body.admin-app .bill-process li.is-current a span { color: #d10000; }
+body.admin-app .bill-process .muted { margin: 0.5rem 0 0; }
