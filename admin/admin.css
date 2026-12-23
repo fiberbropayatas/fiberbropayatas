@@ -2322,3 +2322,4 @@ body.admin-app .bill-process li.is-current a {
 }
 body.admin-app .bill-process li.is-current a span { color: #d10000; }
 body.admin-app .bill-process .muted { margin: 0.5rem 0 0; }
+body.admin-app [data-copy-link] { margin-top: 0.2rem; }

@@ -3826,10 +3826,18 @@
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Billing</h1><p class=\"muted\">Loading bills…</p></section>");
     Promise.all([
-      db.from("invoices").select("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
+      db.from("invoices").select("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, messenger_psid, messenger_last_interaction_at, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
       db.from("payments").select("*, customers(name, account_number, stage), invoices(period, id)").order("submitted_at", { ascending: false }),
       db.from("app_settings").select("key, value").in("key", ["grace_days"])
     ]).then(function (parts) {
+      if (parts[0].error && String(parts[0].error.message || "").indexOf("messenger_last_interaction_at") !== -1) {
+        return db.from("invoices").select("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }).then(function (fallback) {
+          parts[0] = fallback;
+          return parts;
+        });
+      }
+      return parts;
+    }).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash(errText(parts[0].error));
       var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
@@ -3897,7 +3905,7 @@
         return "no match";
       }
       function facebookCell(person) {
-        return esc(facebookLabel(person)) + "<br><span class=\"muted\">" + esc(messengerStatusLabel(person && person.messenger_match)) + "</span>";
+        return esc(facebookLabel(person)) + "<br><span class=\"muted\">" + esc(messengerStatusLabel(person && person.messenger_match)) + "</span>" + messengerWindowCell(person);
       }
       function billRow(row) {
         var person = row.customers || {};
@@ -4033,6 +4041,7 @@
       var matchButton = document.getElementById("soa-match");
       if (matchButton) matchButton.onclick = function () { matchSoaMessenger(); };
       loadSoaLog(gen);
+      bindMessengerCopy(app);
      
     }).catch(function (error) { flash(errText(error)); });
   }
@@ -4211,14 +4220,55 @@
     openBillDocument(customerId, invoiceId, "receipt");
   }
 
+  function messengerWindowOpen(value) {
+    var then = new Date(value).getTime();
+    if (!value || isNaN(then)) return false;
+    var elapsed = Date.now() - then;
+    return elapsed >= 0 && elapsed <= 24 * 60 * 60 * 1000;
+  }
+
+  function messengerConnectLink(account) {
+    var value = String(account || "").trim();
+    if (!value) return "";
+    return "https://m.me/721922910999905?ref=" + encodeURIComponent(value);
+  }
+
+  function messengerWindowCell(person) {
+    var link = messengerConnectLink(person && person.account_number);
+    var badge = messengerWindowOpen(person && person.messenger_last_interaction_at)
+      ? "<span class=\"status-pill status-paid\">Inside 24h</span>"
+      : "<span class=\"muted\">Outside 24h</span>";
+    if (!link) return "<br>" + badge;
+    return "<br>" + badge + " <button type=\"button\" class=\"btn secondary\" data-copy-link=\"" + esc(link) + "\">Copy connect link</button>";
+  }
+
+  function bindMessengerCopy(root) {
+    (root || document).querySelectorAll("[data-copy-link]").forEach(function (button) {
+      button.onclick = function () {
+        var link = button.getAttribute("data-copy-link") || "";
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).then(function () { flash("Connect Messenger link copied.", true); });
+        } else flash(link, true);
+      };
+    });
+  }
+
   function renderReminders() {
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Reminders</h1><p class=\"muted\">Loading balances…</p></section>");
     Promise.all([
-      db.from("invoices").select("id, customer_id, period, amount, previous_balance, due_date, status, customers(id, name, account_number, stage)").order("due_date", { ascending: true }),
+      db.from("invoices").select("id, customer_id, period, amount, previous_balance, due_date, status, customers(id, name, account_number, stage, messenger_last_interaction_at)").order("due_date", { ascending: true }),
       db.from("payments").select("invoice_id, amount, status"),
       db.from("app_settings").select("key, value").in("key", ["grace_days"])
     ]).then(function (parts) {
+      if (parts[0].error && String(parts[0].error.message || "").indexOf("messenger_last_interaction_at") !== -1) {
+        return db.from("invoices").select("id, customer_id, period, amount, previous_balance, due_date, status, customers(id, name, account_number, stage)").order("due_date", { ascending: true }).then(function (fallback) {
+          parts[0] = fallback;
+          return parts;
+        });
+      }
+      return parts;
+    }).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash(errText(parts[0].error));
       var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
@@ -4256,7 +4306,7 @@
         var body = shown.map(function (row) {
           var person = row.customers || {};
           var label = row._bucket === "overdue" ? "Overdue" : "Grace";
-          return "<tr><td>" + esc(person.name || "") + "</td><td>" + esc(person.account_number || "") + "</td><td>" + esc(row.period || "") + "</td><td>" + esc(row.due_date || "—") + "</td><td>" + esc(money(row._due)) + "</td><td>" + esc(label) + "</td></tr>";
+          return "<tr><td>" + esc(person.name || "") + "</td><td>" + esc(person.account_number || "") + "</td><td>" + esc(row.period || "") + "</td><td>" + esc(row.due_date || "—") + "</td><td>" + esc(money(row._due)) + "</td><td>" + esc(label) + messengerWindowCell(person) + "</td></tr>";
         }).join("");
         var table = document.getElementById("reminder-rows");
         var count = document.getElementById("reminder-count");
@@ -4270,7 +4320,8 @@
         "<p><button type=\"button\" class=\"btn secondary\" disabled>Send reminder (off)</button></p>" +
         "<div class=\"table-card fb-table\"><table><thead><tr><th>Customer</th><th>Account</th><th>Period</th><th>Due</th><th>Balance</th><th>Status</th></tr></thead><tbody id=\"reminder-rows\"></tbody></table></div></section>");
       paint("");
-      document.getElementById("reminder-q").oninput = function () { paint(this.value); };
+      bindMessengerCopy(app);
+      document.getElementById("reminder-q").oninput = function () { paint(this.value); bindMessengerCopy(app); };
     });
   }
 
