@@ -1,9 +1,12 @@
-import { json, rpc } from "./soa/http.js";
+import { rpc } from "./soa/http.js";
+import { graphSend } from "./soa/deliver.js";
+import { peso } from "./soa/rules.js";
 import {
-  allowlistHas,
+  isSoaKeyword,
   hmacHex,
   inboundEvents,
-  isSoaKeyword,
+  keywordSendPlan,
+  soaReplyText,
   timingSafeEqual
 } from "./messenger/webhook-rule.js";
 
@@ -24,6 +27,41 @@ async function profileName(token, psid) {
   var payload = await response.json().catch(function () { return {}; });
   if (!response.ok) return "";
   return String(payload.name || "").slice(0, 200);
+}
+
+function amountDue(row) {
+  return peso((Number(row && row.amount) || 0) + (Number(row && row.previous_balance) || 0));
+}
+
+async function replyWithSoa(env, request, event) {
+  var plan = keywordSendPlan(env.SOA_SEND_MODE, env.SOA_SEND_ALLOWLIST, event.psid);
+  if (!plan.send) return plan.status;
+  var secret = String(env.SOA_CRON_SECRET || "");
+  if (!secret || !env.FACEBOOK_PAGE_TOKEN) return "off";
+  var loaded = await rpc("", "messenger_soa_for_psid", { p_secret: secret, p_psid: event.psid });
+  var row = loaded.ok ? loaded.body : null;
+  if (!row || row.status !== "ok" || !row.invoice_id) return row && row.status ? row.status : "no_match";
+  var issued = await rpc("", "issue_soa_token", { p_invoice: row.invoice_id, p_secret: secret });
+  var token = issued.ok ? String(issued.body || "") : "";
+  if (!/^[a-f0-9]{64}$/.test(token)) return "no_link";
+  var origin = new URL(request.url).origin;
+  var text = soaReplyText({
+    account: row.account,
+    period: row.period,
+    amount: amountDue(row),
+    due: row.due
+  }, origin + "/soa/" + token);
+  var sent = await graphSend(env, event.psid, text);
+  await rpc("", "soa_log_attempt", {
+    p_invoice: row.invoice_id,
+    p_bill: row.bill_number || "",
+    p_psid: event.psid,
+    p_mode: plan.mode || "allowlist",
+    p_status: sent.ok ? "keyword_sent" : "graph_error",
+    p_message: sent.ok ? "keyword" : (sent.message || "keyword"),
+    p_secret: secret
+  });
+  return sent.ok ? "sent" : "graph_error";
 }
 
 export async function onRequestGet(context) {
@@ -53,7 +91,6 @@ export async function onRequestPost(context) {
   var events = inboundEvents(payload);
   var cronSecret = String(env.SOA_CRON_SECRET || "");
   var pageToken = String(env.FACEBOOK_PAGE_TOKEN || "");
-  var allowlist = env.SOA_SEND_ALLOWLIST || "";
   for (var i = 0; i < events.length; i++) {
     var event = events[i];
     var name = "";
@@ -68,9 +105,11 @@ export async function onRequestPost(context) {
         p_at: event.at
       });
     }
-    if (isSoaKeyword(event.text) && allowlistHas(allowlist, event.psid)) {
-      console.log(JSON.stringify({ message: "soa keyword", psid: event.psid, send: false }));
+    if (isSoaKeyword(event.text)) {
+      try { await replyWithSoa(env, context.request, event); } catch (err) {}
     }
   }
   return plain("EVENT_RECEIVED", 200);
 }
+
+export { replyWithSoa };
