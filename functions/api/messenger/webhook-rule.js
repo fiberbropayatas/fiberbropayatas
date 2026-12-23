@@ -70,7 +70,48 @@ function allowlistHas(list, psid) {
 }
 
 function isSoaKeyword(text) {
-  return String(text || "").trim().toUpperCase() === "SOA";
+  var value = String(text || "").trim().toUpperCase();
+  return value === "SOA" || value === "GET_SOA";
+}
+
+function sendMode(mode) {
+  var value = String(mode || "allowlist").trim().toLowerCase();
+  if (value === "off" || value === "dry_run" || value === "allowlist" || value === "live") return value;
+  return "allowlist";
+}
+
+function keywordSendPlan(mode, allowlist, psid) {
+  var normalized = sendMode(mode);
+  if (normalized === "off" || normalized === "dry_run") return { send: false, status: normalized };
+  if (!allowlistHas(allowlist, psid)) return { send: false, status: "not_allowlisted" };
+  return { send: true, status: "allowlist", mode: normalized };
+}
+
+function receiptSendPlan(mode, allowlist, psid, lastInteraction, now) {
+  var plan = keywordSendPlan(mode, allowlist, psid);
+  if (!plan.send) return plan;
+  var then = new Date(lastInteraction).getTime();
+  var current = now instanceof Date ? now.getTime() : Date.now();
+  if (!lastInteraction || isNaN(then) || current - then < 0 || current - then > 24 * 60 * 60 * 1000) {
+    return { send: false, status: "outside_24h_window" };
+  }
+  return plan;
+}
+
+function soaReplyText(row, link) {
+  return "FiberBro SOA\nAccount: " + (row.account || "—") +
+    "\nBilling period: " + (row.period || "—") +
+    "\nAmount due: " + (row.amount || "—") +
+    "\nDue date: " + (row.due || "—") +
+    "\nStatement: " + link;
+}
+
+function receiptReplyText(row, link) {
+  return "FiberBro payment receipt\nReceipt: " + (row.receiptNo || "—") +
+    "\nAccount: " + (row.account || "—") +
+    "\nAmount paid: " + (row.amount || "—") +
+    "\nDate: " + (row.date || "—") +
+    "\nReceipt link: " + link;
 }
 
 function timingSafeEqual(left, right) {
@@ -107,6 +148,7 @@ function inboundEvents(payload) {
       if (item.delivery || item.read) return;
       if (item.message && item.message.is_echo) return;
       var text = item.message && item.message.text ? String(item.message.text) : "";
+      if (!text && item.postback && item.postback.payload) text = String(item.postback.payload);
       var ref = "";
       if (item.referral && item.referral.ref) ref = String(item.referral.ref);
       else if (item.postback && item.postback.referral && item.postback.referral.ref) ref = String(item.postback.referral.ref);
@@ -134,6 +176,11 @@ export {
   psidDecision,
   allowlistHas,
   isSoaKeyword,
+  sendMode,
+  keywordSendPlan,
+  receiptSendPlan,
+  soaReplyText,
+  receiptReplyText,
   timingSafeEqual,
   hmacHex,
   inboundEvents
