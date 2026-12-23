@@ -2260,6 +2260,30 @@ body.admin-app #master-note-form textarea {
   color: #1c1e21;
   border-color: #d5d8de;
 }
+body.admin-app .account-card {
+  background: #ffffff;
+  color: #1f2937;
+  border: 1px solid #d1d5db;
+}
+body.admin-app .account-card-name { color: #1f2937; }
+body.admin-app .account-card.is-on {
+  background: #d10000;
+  color: #ffffff;
+  border-color: #d10000;
+  box-shadow: none;
+}
+body.admin-app .account-card.is-on .account-card-name { color: #ffffff; }
+body.admin-app .master-agent { color: #1f2937; }
+body.admin-app .master-agent.is-on {
+  background: #ffe8e8;
+  color: #1f2937;
+}
+body.admin-app .master-detail,
+body.admin-app .master-detail-head,
+body.admin-app .master-info,
+body.admin-app .master-note,
+body.admin-app .master-sheet { color: #1f2937; }
+body.admin-app .master-detail-head p { color: #4b5563; }
 body.admin-app .table-card.fb-table,
 body.admin-app .fb-table {
   background: #fff;
