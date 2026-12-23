@@ -1238,6 +1238,17 @@
       var label = bucket === "New" ? "NEW" : (bucket === "Disconnected" ? "DISCONNECTED" : "ACTIVE");
       return "<span class=\"master-badge is-" + kind + "\">" + label + "</span>";
     }
+    function accountStatusPill(row) {
+      var label = String(row.account_status || "").trim();
+      if (!label) return "—";
+      var key = label.toLowerCase();
+      var kind = "active";
+      if (key === "newly installed") kind = "new";
+      else if (key.indexOf("disconnect") !== -1) kind = "off";
+      else if (key === "reconnected") kind = "reconnect";
+      else if (key === "free") kind = "free";
+      return "<span class=\"status-pill master-status is-" + kind + "\">" + esc(label) + "</span>";
+    }
     function masterAgent(row) {
       return String(row.referral_account || "").trim();
     }
@@ -1312,11 +1323,11 @@
         ? " " + list.length
         : " <span class=\"master-count\">" + list.length + "</span>";
       if (!list.length) {
-        if (!disconnectedOnly) body += "<tr class=\"master-group\"><td colspan=\"11\">" + status + countMark + "</td></tr>";
+        if (!disconnectedOnly) body += "<tr class=\"master-group\"><td colspan=\"12\">" + status + countMark + "</td></tr>";
         return;
       }
       if (seen >= ui[shownKey]) return;
-      body += "<tr class=\"master-group\"><td colspan=\"11\">" + status + countMark + "</td></tr>";
+      body += "<tr class=\"master-group\"><td colspan=\"12\">" + status + countMark + "</td></tr>";
       list.forEach(function (row) {
         if (seen >= ui[shownKey]) return;
         seen += 1;
@@ -1326,6 +1337,7 @@
         var picked = row.id === masterDetailId ? " is-selected" : "";
         var stripe = seen % 2 === 0 ? " is-alt" : "";
         body += "<tr class=\"master-row" + stripe + picked + "\" data-master-id=\"" + esc(row.id) + "\">" +
+          "<td data-label=\"Status\">" + accountStatusPill(row) + "</td>" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
           "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
           "<td><span class=\"status-dot is-" + mark + "\"></span> " + esc(title || "Unnamed") + "</td>" +
@@ -1357,9 +1369,9 @@
       "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
       "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
       "<div class=\"table-card fb-table master-sheet\"><table><thead><tr>" +
-      "<th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
+      "<th>Status</th><th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr></thead><tbody>" +
-      (body || "<tr><td colspan=\"11\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
+      (body || "<tr><td colspan=\"12\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
       (selected ? masterDetailShell(selected) : "") +
       "</div>" + more
     );

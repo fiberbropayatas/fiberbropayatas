@@ -1348,6 +1348,12 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-badge.is-new { background: #e6b000; color: #1a1400; }
 .master-badge.is-active { background: #1f9d55; color: #fff; }
 .master-badge.is-off { background: #5c6168; color: #ffb4a8; }
+.master-status { text-transform: none; }
+.master-status.is-active { background: #E7F6EE; color: #0F5C2E; }
+.master-status.is-new { background: #fff4cc; color: #6a5300; }
+.master-status.is-off { background: #f0f1f3; color: #5c6168; }
+.master-status.is-reconnect { background: #F8EDE3; color: #8A5A24; }
+.master-status.is-free { background: #eef2ff; color: #31407a; }
 @media (max-width: 800px) {
   .master-layout { grid-template-columns: 1fr; }
   .master-agents { max-height: 180px; }
