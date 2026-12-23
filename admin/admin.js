@@ -459,57 +459,41 @@
   var PERM_ACTIONS = ["view", "create", "edit", "approve", "delete", "export", "print"];
   var NAV_GROUPS = [
     ["", [
-      ["dashboard", "Dashboard", "dashboard"]
+      ["masterlist", "Masterlist", "customers"],
+      ["payments", "Payments", "payments"],
+      ["gcash", "GCash Ref", "payments"],
+      ["logbook", "Virtual Logbook", "tickets"]
     ]],
-    ["Clients", [
-      ["masterlist", "Client Management", "customers"],
+    ["More", [
+      ["dashboard", "Dashboard", "dashboard"],
+      ["billing", "Billing / SOA", "billing"],
+      ["receipts", "Receipts", "billing"],
+      ["reminders", "Reminders", "billing"],
+      ["unprocessed", "Unprocessed Payments", "payments"],
+      ["finance", "Finance", "billing"],
       ["customers", "Installation pipeline", "customers"],
       ["disconnected", "Disconnected", "customers"],
-      ["for-disconnect", "For Disconnection", "customers"]
-    ]],
-    ["Billing", [
-      ["billing", "1, 2, 4. Billing", "billing"],
-      ["reminders", "3. Reminder", "billing"],
-      ["gcash", "5. Encode GCash refs", "payments"],
-      ["logbook", "6. Verify payment", "payments"],
-      ["receipts", "7, 8. Receipts", "billing"]
-    ]],
-    ["Also in billing", [
-      ["unprocessed", "Unprocessed Payments", "payments"],
-      ["payments", "Payment queue", "payments"],
-      ["finance", "Finance", "billing"]
-    ]],
-    ["Service", [
+      ["for-disconnect", "For Disconnection", "customers"],
       ["repairs", "Service Monitoring", "repairs"],
       ["tickets", "Install tickets", "tickets"],
       ["ops", "Tickets", "tickets"],
-      ["dispatch", "Dispatch", "technicians"]
-    ]],
-    ["", [
+      ["dispatch", "Dispatch", "technicians"],
       ["map", "Network Map", "map"],
       ["exec", "Reports & Analytics", "reports"],
       ["audit", "Audit log", "tickets"],
-      ["inbox", "Messages", "messages"]
-    ]],
-    ["Settings", [
+      ["inbox", "Messages", "messages"],
       ["settings", "Settings", "settings"],
       ["admins", "Admins", "admins"],
       ["roles", "Roles", "admins"],
       ["staff", "Staff", "technicians"],
-      ["technicians", "Technicians", "technicians"]
-    ]],
-    ["Payroll", [
+      ["technicians", "Technicians", "technicians"],
       ["employees", "Employees", "technicians"],
       ["dtr", "DTR", "tickets"],
       ["adjustments", "Adjustments", "billing"],
-      ["payroll", "Payroll", "payments"]
-    ]],
-    ["Investors", [
+      ["payroll", "Payroll", "payments"],
       ["investors", "Investors", "investors"],
       ["accounts", "Account splits", "investors"],
-      ["commission", "Commission", "billing"]
-    ]],
-    ["Inventory", [
+      ["commission", "Commission", "billing"],
       ["inventory", "Inventory", "repairs"],
       ["modems", "Modems", "repairs"]
     ]]
@@ -517,17 +501,17 @@
   var PAGE_TITLES = {
     dashboard: "Dashboard",
     customers: "Customers",
-    masterlist: "Customers",
+    masterlist: "Masterlist",
     disconnected: "Disconnected",
     "for-disconnect": "For Disconnection",
     customer: "Customer",
-    billing: "Billing",
+    billing: "Billing / SOA",
     reminders: "Reminders",
-    payments: "Payment queue",
+    payments: "Payments",
     finance: "Finance",
-    gcash: "GCash refs",
+    gcash: "GCash Ref",
     unprocessed: "Unprocessed Payments",
-    logbook: "Verify payments",
+    logbook: "Virtual Logbook",
     receipts: "Receipts",
     map: "Map",
     repairs: "Repairs",
@@ -855,35 +839,6 @@
     paintBell();
   }
 
-  function billingProcess(name) {
-    var steps = [
-      ["billing", "1", "Generate bills", "#billing"],
-      ["billing", "2", "Send SOA", "#billing"],
-      ["reminders", "3", "Reminder", "#reminders"],
-      ["billing", "4", "Check balance", "#billing"],
-      ["gcash", "5", "Encode GCash refs", "#gcash"],
-      ["verify", "6", "Verify payment", "#logbook"],
-      ["receipts", "7", "Open receipt", "#receipts"],
-      ["receipts", "8", "Send receipt", "#receipts"]
-    ];
-    var here = name === "unprocessed" || name === "logbook" ? "verify" : name;
-    if (here !== "billing" && here !== "reminders" && here !== "gcash" && here !== "verify" && here !== "receipts") return "";
-    var next = {
-      billing: "Next: step 3, Reminder. Reminders are not sending yet.",
-      reminders: "Next: step 4, Check balance.",
-      gcash: "Next: step 6, Verify payment.",
-      verify: "Next: step 7, Open receipt.",
-      receipts: "Next: step 8, Send receipt. Receipt sending is off."
-    };
-    return "<nav class=\"bill-process\" aria-label=\"Billing process\">" +
-      "<p class=\"bill-process-title\">Billing process</p><ol>" +
-      steps.map(function (step) {
-        var on = step[0] === here || (here === "billing" && step[0] === "billing");
-        return "<li" + (on ? " class=\"is-current\"" : "") + "><a href=\"" + step[3] + "\"><span>" + step[1] + "</span>" + step[2] + "</a></li>";
-      }).join("") +
-      "</ol><p class=\"muted\">" + next[here] + " Step 8 does not send.</p></nav>";
-  }
-
   function shell(body) {
     var current = "";
     try { current = route().name; } catch (err) { current = ""; }
@@ -893,7 +848,7 @@
     }
     setChrome("admin");
     paintNav();
-    swapApp("<div id=\"flash\" class=\"flash\" role=\"status\" aria-live=\"polite\" hidden></div>" + billingProcess(current) + body, PAGE_TITLES[current] || "Dashboard");
+    swapApp("<div id=\"flash\" class=\"flash\" role=\"status\" aria-live=\"polite\" hidden></div>" + body, PAGE_TITLES[current] || "Dashboard");
     wireManualSections();
     portalModals(app, "page");
   }
@@ -1213,7 +1168,7 @@
       if (!masterBillIds || masterBillPeriod !== period) {
         var waitGen = viewGen;
         var billGen = ++masterBillGen;
-        shell("<div class=\"cust-head\"><h1>Customers</h1></div><p class=\"muted\">Loading…</p>");
+        shell("<div class=\"cust-head\"><h1>Masterlist</h1></div><p class=\"muted\">Loading…</p>");
         Promise.all([
           allRows(function (from, to) {
             return db.from("invoices").select("customer_id").eq("period", period).order("id").range(from, to);
@@ -1396,7 +1351,7 @@
       selected = null;
     }
     shell(
-      "<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Customers") + "</h1></div>" +
+      "<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Masterlist") + "</h1></div>" +
       "<p class=\"muted\">" + (disconnectedOnly ? "Disconnected accounts on the masterlist." : "New and existing accounts on the masterlist.") + "</p>" +
       "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui[qKey]) + "\"></div>" +
       "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
@@ -1560,35 +1515,60 @@
   function loadMasterHistories(row) {
     var box = document.getElementById("master-detail-body");
     if (!box || !db) return;
-    Promise.all([
-      db.from("customers").select("address,area,landmark,mobile,contact_number,email,email_address,messenger,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder").eq("id", row.id).single(),
-      db.from("invoices").select("id,period,bill_number,amount,previous_balance,due_date,status,created_at").eq("customer_id", row.id).order("period", { ascending: false }),
-      db.from("billing_history").select("period,bill_number,amount,previous_balance,due_date,sheet_status").eq("customer_id", row.id).order("period", { ascending: false }),
-      db.from("payments").select("id,amount,method,reference_no,status,submitted_at,confirmed_at,source").eq("customer_id", row.id).eq("status", "confirmed").order("confirmed_at", { ascending: false }),
-      db.from("virtual_logbook").select("id,collection_date,amount,mode,gcash_ref,source,payment_id,created_at").eq("customer_id", row.id).order("created_at", { ascending: false })
-    ]).then(function (parts) {
+    box.innerHTML = masterInfoHtml(row, row) +
+      "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3><p class=\"muted\">Loading bills…</p></section>" +
+      "<section class=\"master-info\" id=\"master-pays\"><h3>Payment History</h3><p class=\"muted\">Loading payments…</p></section>";
+    bindMessengerCopy(box);
+    db.from("customers").select("address,area,landmark,mobile,contact_number,email,email_address,messenger,facebook_name,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder,balance_status,total_balance,account_status,messenger_last_interaction_at").eq("id", row.id).single().then(function (result) {
       if (row.id !== masterDetailId || !document.getElementById("master-detail-body")) return;
-      var extra = parts[0].error ? {} : (parts[0].data || {});
-      var invoices = parts[1].error ? [] : (parts[1].data || []);
-      var history = parts[2].error ? [] : (parts[2].data || []);
-      var payments = parts[3].error ? [] : (parts[3].data || []);
-      var book = parts[4].error ? [] : (parts[4].data || []);
+      var extra = result.error ? row : (result.data || row);
       var note = extra.reminder || row.reminder || "";
-      var payNote = "";
-      if (parts[3].error) payNote += "<p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[3].error)) + "</p>";
-      if (parts[4].error) payNote += "<p class=\"muted\">Logbook could not be loaded. " + esc(errText(parts[4].error)) + "</p>";
-      var payTable = (!parts[3].error || !parts[4].error)
-        ? masterPayTable(parts[3].error ? [] : payments, parts[4].error ? [] : book)
-        : "";
-      var historyNote = parts[2].error ? "<p class=\"muted\">Bill history unavailable</p>" : "";
-      var bills = parts[1].error && parts[2].error
-        ? ""
-        : masterBillTable(mergeMasterBills(invoices, history));
-      if (parts[1].error) bills = "<p class=\"muted\">Bills could not be loaded. " + esc(errText(parts[1].error)) + "</p>" + (parts[2].error ? "" : bills);
-      bills = historyNote + bills;
-      box.innerHTML = masterInfoHtml(row, extra) + masterNotesHtml(note) + bills + payNote + payTable;
+      var billsBox = document.getElementById("master-bills");
+      var paysBox = document.getElementById("master-pays");
+      box.innerHTML = masterInfoHtml(row, extra) + masterNotesHtml(note) +
+        (billsBox ? billsBox.outerHTML : "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3><p class=\"muted\">Loading bills…</p></section>") +
+        (paysBox ? paysBox.outerHTML : "<section class=\"master-info\" id=\"master-pays\"><h3>Payment History</h3><p class=\"muted\">Loading payments…</p></section>");
+      bindMessengerCopy(box);
       wireMasterNotes(row, note);
+      portalModals(box, "page");
+      loadMasterBills(row);
+      loadMasterPays(row);
+    });
+  }
+
+  function loadMasterBills(row) {
+    var box = document.getElementById("master-bills");
+    if (!box || !db) return;
+    db.from("invoices").select("id,period,bill_number,amount,previous_balance,due_date,status,created_at").eq("customer_id", row.id).order("created_at", { ascending: false }).then(function (result) {
+      if (row.id !== masterDetailId || !document.getElementById("master-bills")) return;
+      if (result.error) {
+        document.getElementById("master-bills").innerHTML = "<h3>Billing History (Generated Bills)</h3><p class=\"muted\">Bills could not be loaded. " + esc(errText(result.error)) + "</p>";
+        return;
+      }
+      document.getElementById("master-bills").outerHTML = masterBillTable(result.data || [], row.id);
       wireMasterExpand();
+      wireMasterBillActions(row);
+    });
+  }
+
+  function loadMasterPays(row) {
+    var box = document.getElementById("master-pays");
+    if (!box || !db) return;
+    Promise.all([
+      db.from("payments").select("id,amount,method,reference_no,status,submitted_at,confirmed_at,invoice_id").eq("customer_id", row.id).order("submitted_at", { ascending: false }),
+      db.from("receipt_docs").select("id,receipt_no,amount,voided,created_at,payment_id,invoice_id,reference_no,kind").eq("customer_id", row.id).eq("kind", "receipt").order("created_at", { ascending: false })
+    ]).then(function (parts) {
+      if (row.id !== masterDetailId || !document.getElementById("master-pays")) return;
+      if (parts[0].error && parts[1].error) {
+        document.getElementById("master-pays").innerHTML = "<h3>Payment History</h3><p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[0].error)) + "</p>";
+        return;
+      }
+      var note = "";
+      if (parts[0].error) note += "<p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[0].error)) + "</p>";
+      if (parts[1].error) note += "<p class=\"muted\">Receipts could not be loaded. " + esc(errText(parts[1].error)) + "</p>";
+      document.getElementById("master-pays").outerHTML = note + masterPayTable(parts[0].error ? [] : (parts[0].data || []), parts[1].error ? [] : (parts[1].data || []));
+      wireMasterExpand();
+      wireMasterReceiptActions();
     });
   }
 
@@ -1606,11 +1586,28 @@
     function block(title, inner) {
       return "<section class=\"master-info\"><h3>" + esc(title) + "</h3>" + inner + "</section>";
     }
-    return block("Account", pair("Account", row.account_number) + pair("Status", row.account_status) + pair("Agent", row.referral_account || extra.referral_account) + pair("PPPoE", row.pppoe || extra.pppoe)) +
-      block("Contact", pair("Mobile", extra.mobile || row.mobile) + pair("Other number", extra.contact_number || row.contact_number) + pair("Email", extra.email || extra.email_address) + pair("Facebook", extra.fb_account || row.fb_account) + pair("Messenger", extra.messenger)) +
-      block("Location", pair("Address", extra.address) + pair("Area", extra.area || row.area) + pair("Landmark", extra.landmark)) +
-      block("Plan & Billing", pair("Plan", extra.plan_speed || extra.plan) + pair("Monthly bill", extra.monthly_bill != null && extra.monthly_bill !== "" ? pesoBalanceText(extra.monthly_bill) : "") + pair("Due day", row.due_date_number) + pair("Current due date", shownDate(extra.current_due_date || row.current_due_date)) + pair("Installed", shownDate(extra.installation_date || row.installation_date))) +
-      block("Network", pair("LP", extra.lp) + pair("NAP", extra.nap) + pair("Port", extra.port));
+    var person = Object.assign({}, row, extra || {});
+    var facebook = person.facebook_name || person.fb_account || "";
+    var monthly = person.monthly_bill != null && person.monthly_bill !== "" ? pesoBalanceText(person.monthly_bill) : "";
+    var balance = pesoBalanceText(person.total_balance) + (person.balance_status ? " · " + person.balance_status : "");
+    var windowOpen = messengerWindowOpen(person.messenger_last_interaction_at);
+    var link = messengerConnectLink(person.account_number);
+    var messenger = (windowOpen ? "Inside 24h" : "Outside 24h") +
+      (link ? " <button type=\"button\" class=\"btn secondary\" data-copy-link=\"" + esc(link) + "\">Copy connect link</button>" : "");
+    return block("Client overview",
+      pair("Name", person.name || ((person.first_name || "") + " " + (person.last_name || "")).trim()) +
+      pair("Account number", person.account_number) +
+      pair("Plan", person.plan_speed || person.plan) +
+      pair("Monthly bill", monthly) +
+      pair("Due day", person.due_date_number) +
+      pair("Balance/Status", balance) +
+      pair("Facebook name", facebook) +
+      "<div><span>Messenger 24h status</span><strong>" + messenger + "</strong></div>") +
+      block("Account", pair("Status", person.account_status) + pair("Agent", person.referral_account) + pair("PPPoE", person.pppoe)) +
+      block("Contact", pair("Mobile", person.mobile) + pair("Other number", person.contact_number) + pair("Email", person.email || person.email_address) + pair("Messenger", person.messenger)) +
+      block("Location", pair("Address", person.address) + pair("Area", person.area) + pair("Landmark", person.landmark)) +
+      block("Plan & Billing", pair("Current due date", shownDate(person.current_due_date)) + pair("Installed", shownDate(person.installation_date))) +
+      block("Network", pair("LP", person.lp) + pair("NAP", person.nap) + pair("Port", person.port));
   }
 
   function masterNotesHtml(note) {
@@ -1643,69 +1640,119 @@
     return "<span class=\"status-dot is-" + kind + "\"></span> " + esc(status || "");
   }
 
-  function mergeMasterBills(invoices, history) {
-    var rows = (invoices || []).slice();
-    var seen = {};
-    rows.forEach(function (bill) {
-      if (bill.period) seen[bill.period] = true;
-    });
-    (history || []).forEach(function (bill) {
-      if (!bill.period || seen[bill.period]) return;
-      seen[bill.period] = true;
-      rows.push({
-        period: bill.period,
-        bill_number: bill.bill_number,
-        amount: bill.amount,
-        previous_balance: bill.previous_balance,
-        due_date: bill.due_date,
-        status: String(bill.sheet_status || "").toLowerCase()
-      });
-    });
-    rows.sort(function (a, b) { return String(b.period || "").localeCompare(String(a.period || "")); });
-    return rows;
+  function billTotalDue(bill) {
+    if (!bill || bill.status === "void" || bill.status === "paid") return 0;
+    return (Number(bill.amount) || 0) + (Number(bill.previous_balance) || 0);
   }
 
-  function masterBillTable(invoices) {
+  function masterBillTable(invoices, customerId) {
     var rows = invoices || [];
     var shown = masterHist.bills ? rows : rows.slice(0, 5);
     var body = shown.map(function (bill) {
-      return "<tr><td>" + esc(bill.period || "") + "</td><td>" + esc(bill.bill_number || "") + "</td><td>" + esc(pesoBalanceText(bill.amount)) + "</td><td>" + esc(pesoBalanceText(bill.previous_balance || 0)) + "</td><td>" + esc(bill.due_date || "") + "</td><td>" + billDot(bill.status) + "</td></tr>";
+      var action = bill.id
+        ? "<button type=\"button\" class=\"btn secondary\" data-master-soa=\"" + esc(bill.id) + "\" data-customer=\"" + esc(customerId || "") + "\">Open SOA</button>"
+        : "";
+      return "<tr><td>" + esc(bill.period || "") + "</td><td>" + esc(bill.bill_number || "") + "</td><td>" + esc(pesoBalanceText(bill.amount)) + "</td><td>" + esc(pesoBalanceText(bill.previous_balance || 0)) + "</td><td>" + esc(pesoBalanceText(billTotalDue(bill))) + "</td><td>" + esc(bill.due_date || "") + "</td><td>" + billDot(bill.status) + "</td><td>" + action + "</td></tr>";
     }).join("");
-    return "<section class=\"master-info\"><h3>Billing history</h3>" +
-      (body ? "<table class=\"mini\"><thead><tr><th>Period</th><th>Bill number</th><th>Amount</th><th>Previous balance</th><th>Due date</th><th>Status</th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No bills yet.</p>") +
+    return "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3>" +
+      (body ? "<table class=\"mini\"><thead><tr><th>Period</th><th>Bill number</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due date</th><th>Status</th><th></th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No bills yet.</p>") +
       (rows.length > 5 ? "<button type=\"button\" class=\"btn secondary\" data-expand=\"bills\">" + (masterHist.bills ? "Show less" : "Show all") + "</button>" : "") +
       "</section>";
   }
 
-  function masterPayTable(payments, book) {
-    var linked = {};
-    (payments || []).forEach(function (pay) { if (pay.id) linked[pay.id] = true; });
-    var rows = (payments || []).map(function (pay) {
-      return { at: pay.confirmed_at || pay.submitted_at || "", amount: pay.amount, mode: pay.method || "", ref: pay.reference_no || "", source: pay.source || "payment" };
+  function masterPayTable(payments, receipts) {
+    var byPayment = {};
+    var byInvoice = {};
+    (receipts || []).forEach(function (doc) {
+      if (doc.payment_id) byPayment[doc.payment_id] = doc;
+      if (doc.invoice_id && !byInvoice[doc.invoice_id]) byInvoice[doc.invoice_id] = doc;
     });
-    (book || []).forEach(function (entry) {
-      if (entry.payment_id && linked[entry.payment_id]) return;
-      rows.push({ at: entry.collection_date || entry.created_at || "", amount: entry.amount, mode: entry.mode || "", ref: entry.gcash_ref || "", source: entry.source || "logbook" });
+    var used = {};
+    var rows = (payments || []).map(function (pay) {
+      var doc = byPayment[pay.id] || (pay.invoice_id ? byInvoice[pay.invoice_id] : null);
+      if (doc && doc.id) used[doc.id] = true;
+      return {
+        at: pay.confirmed_at || pay.submitted_at || "",
+        amount: pay.amount,
+        method: pay.method || "",
+        ref: pay.reference_no || "",
+        status: pay.status || "",
+        receiptNo: doc ? doc.receipt_no : "",
+        receiptId: doc && !doc.voided ? doc.id : "",
+        voided: !!(doc && doc.voided)
+      };
+    });
+    (receipts || []).forEach(function (doc) {
+      if (used[doc.id]) return;
+      rows.push({
+        at: doc.created_at || "",
+        amount: doc.amount,
+        method: "",
+        ref: doc.reference_no || "",
+        status: doc.voided ? "void" : "receipt",
+        receiptNo: doc.receipt_no || "",
+        receiptId: doc.voided ? "" : doc.id,
+        voided: !!doc.voided
+      });
     });
     rows.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
     var shown = masterHist.pays ? rows : rows.slice(0, 5);
     var body = shown.map(function (item) {
-      return "<tr><td>" + esc(String(item.at).slice(0, 10)) + "</td><td>" + esc(pesoBalanceText(item.amount)) + "</td><td>" + esc(item.mode) + "</td><td>" + esc(item.ref) + "</td><td>" + esc(item.source) + "</td></tr>";
+      var methodRef = [item.method, item.ref].filter(Boolean).join(" / ");
+      var receipt = item.receiptNo ? (item.receiptNo + (item.voided ? " · VOID" : "")) : "—";
+      var actions = item.receiptId
+        ? "<button type=\"button\" class=\"btn secondary\" data-master-receipt=\"" + esc(item.receiptId) + "\">Open</button> <button type=\"button\" class=\"btn secondary\" data-master-receipt-dl=\"" + esc(item.receiptId) + "\">Download</button>"
+        : "";
+      return "<tr><td>" + esc(String(item.at).slice(0, 10)) + "</td><td>" + esc(pesoBalanceText(item.amount)) + "</td><td>" + esc(methodRef || "—") + "</td><td>" + esc(item.status || "") + "</td><td>" + esc(receipt) + "</td><td>" + actions + "</td></tr>";
     }).join("");
-    return "<section class=\"master-info\"><h3>Payment history</h3>" +
-      (body ? "<table class=\"mini\"><thead><tr><th>Date</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Source</th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No payments yet.</p>") +
+    return "<section class=\"master-info\" id=\"master-pays\"><h3>Payment History</h3>" +
+      (body ? "<table class=\"mini\"><thead><tr><th>Date</th><th>Amount</th><th>Method / Reference</th><th>Status</th><th>Receipt #</th><th></th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No payments yet.</p>") +
       (rows.length > 5 ? "<button type=\"button\" class=\"btn secondary\" data-expand=\"pays\">" + (masterHist.pays ? "Show less" : "Show all") + "</button>" : "") +
       "</section>";
   }
 
+  function currentMasterRow() {
+    var row = null;
+    state.customers.forEach(function (item) { if (item.id === masterDetailId) row = item; });
+    return row;
+  }
+
   function wireMasterExpand() {
-    app.querySelectorAll("[data-expand]").forEach(function (button) {
+    var root = document.getElementById("master-detail") || app;
+    root.querySelectorAll("[data-expand]").forEach(function (button) {
       button.onclick = function () {
         var key = button.getAttribute("data-expand");
         masterHist[key] = !masterHist[key];
-        var row = null;
-        state.customers.forEach(function (item) { if (item.id === masterDetailId) row = item; });
-        if (row) loadMasterHistories(row);
+        var row = currentMasterRow();
+        if (!row) return;
+        if (key === "bills") loadMasterBills(row);
+        else loadMasterPays(row);
+      };
+    });
+  }
+
+  function wireMasterBillActions(row) {
+    var root = document.getElementById("master-detail") || app;
+    root.querySelectorAll("[data-master-soa]").forEach(function (button) {
+      button.onclick = function (event) {
+        event.stopPropagation();
+        downloadSoa(button.getAttribute("data-customer") || row.id, button.getAttribute("data-master-soa"));
+      };
+    });
+  }
+
+  function wireMasterReceiptActions() {
+    var root = document.getElementById("master-detail") || app;
+    root.querySelectorAll("[data-master-receipt]").forEach(function (button) {
+      button.onclick = function (event) {
+        event.stopPropagation();
+        openSavedReceipt(button.getAttribute("data-master-receipt"), false);
+      };
+    });
+    root.querySelectorAll("[data-master-receipt-dl]").forEach(function (button) {
+      button.onclick = function (event) {
+        event.stopPropagation();
+        openSavedReceipt(button.getAttribute("data-master-receipt-dl"), true);
       };
     });
   }
@@ -2475,7 +2522,7 @@
             "<td data-label=\"Technician\"><select data-assign=\"" + esc(row.id) + "\">" + options + "</select></td>" +
             "<td data-label=\"Created\">" + esc(when) + "</td></tr>";
         }).join("");
-        shell("<section class=\"panel\"><h1>Install tickets</h1><p class=\"muted\">Installation tickets created from the customer workflow (step 4). Technicians claim them in the tech portal.</p>" +
+        shell("<section class=\"panel\"><h1>Install tickets</h1><p class=\"muted\">Installation tickets created from the customer workflow. Technicians claim them in the tech portal.</p>" +
           toneLegend([["unassigned", "Unassigned"], ["assigned", "Assigned"], ["progress", "In Progress"], ["resolved", "Resolved"]]) +
           "<label>Status <select id=\"install-filter\">" +
           "<option value=\"active\"" + (filter === "active" ? " selected" : "") + ">Not resolved</option>" +
@@ -3824,7 +3871,7 @@
 
   function renderBilling() {
     var gen = viewGen;
-    shell("<section class=\"panel\"><h1>Billing</h1><p class=\"muted\">Loading bills…</p></section>");
+      shell("<section class=\"panel\"><h1>Billing / SOA</h1><p class=\"muted\">Loading bills…</p></section>");
     Promise.all([
       db.from("invoices").select("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, messenger_psid, messenger_last_interaction_at, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }),
       db.from("payments").select("*, customers(name, account_number, stage), invoices(period, id)").order("submitted_at", { ascending: false }),
@@ -3931,7 +3978,7 @@
       var tabs = Object.keys(BILLING_TABS).map(function (tab) {
         return "<button type=\"button\" data-bill-tab=\"" + tab + "\"" + (billingTab === tab ? " class=\"active\"" : "") + ">" + BILLING_TABS[tab] + "</button>";
       }).join("");
-      shell("<section class=\"panel\"><h1>Billing</h1><div class=\"stat-grid\">" + cards + "</div>" +
+      shell("<section class=\"panel\"><h1>Billing / SOA</h1><div class=\"stat-grid\">" + cards + "</div>" +
         "<p class=\"muted\">Grace period is " + graceDays + " day(s) after the due date. Change it under Settings.</p>" +
         manualSection("billing",
           "<div class=\"toolbar\"><button type=\"button\" class=\"btn\" id=\"generate-bills\">Generate bills for</button><input id=\"generate-period\" type=\"month\" value=\"" + monthNow + "\"><button type=\"button\" class=\"btn secondary\" id=\"soa-match\">Match Messenger IDs</button></div>" +
@@ -4950,7 +4997,7 @@
           "<p>Ref " + esc(row.reference_no || "—") + " · " + esc(manilaTime(row.submitted_at)) + " " + statusPill(row.status) + "</p>" +
           "<div id=\"proof-" + row.id + "\"></div>" + (actions || "") + "</article>";
       }
-      shell("<section class=\"panel\"><h1>Payment queue</h1><p class=\"muted\">This queue confirms older portal payments and records cash. Generated payment receipts are on Receipts.</p><div class=\"tabs\"><button type=\"button\" id=\"tab-pending\" class=\"active\">Pending</button><button type=\"button\" id=\"tab-confirmed\">Confirmed</button></div>" +
+      shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">This queue confirms older portal payments and records cash. Generated payment receipts are on Receipts.</p><div class=\"tabs\"><button type=\"button\" id=\"tab-pending\" class=\"active\">Pending</button><button type=\"button\" id=\"tab-confirmed\">Confirmed</button></div>" +
         "<div id=\"pending-list\" class=\"list\">" + (pending.map(function (row) {
           return paymentCard(row, "<div class=\"actions\"><button type=\"button\" class=\"btn\" data-confirm=\"" + row.id + "\">Confirm</button><button type=\"button\" class=\"btn secondary\" data-reject=\"" + row.id + "\">Reject</button></div>");
         }).join("") || "<p>No pending payments.</p>") + "</div>" +
@@ -5951,7 +5998,7 @@
       gcashUi.to = manilaDate();
       gcashUi.from = addIsoDays(gcashUi.to, -13);
     }
-    shell("<section class=\"panel\"><h1>GCash refs</h1><p class=\"muted\">Loading…</p></section>");
+    shell("<section class=\"panel\"><h1>GCash Ref</h1><p class=\"muted\">Loading…</p></section>");
     var windowQuery = gcashRefQuery(0, gcashUi.limit - 1).gte("txn_date", gcashUi.from).lte("txn_date", gcashUi.to);
     var jobs = [
       db.from("gcash_accounts").select("*").order("name"),
@@ -6097,7 +6144,7 @@
       "<form id=\"gcash-bulk\" class=\"grid\"><div class=\"field\"><label for=\"gcash-lines\">Bulk paste</label><textarea id=\"gcash-lines\" placeholder=\"One payment per line\"></textarea></div>" +
       "<button class=\"btn secondary\" type=\"submit\">Save pasted lines</button></form>");
     shell(
-      "<div class=\"cust-head\"><h1>GCash refs</h1></div>" +
+      "<div class=\"cust-head\"><h1>GCash Ref</h1></div>" +
       addBox +
       "<div class=\"filters cust-filters\"><input id=\"gcash-q\" placeholder=\"Search GCash Ref encoding\" value=\"" + esc(gcashUi.q) + "\"></div>" +
       "<p class=\"muted\">" + esc(notes.join(" ")) + "</p>" +
@@ -6526,7 +6573,7 @@
       : (logDayHead(logUi.from) + " – " + logDayHead(logUi.to) + ". Earlier loads the previous two weeks.");
     if (flags.totalsError) note += " Account totals could not be loaded. " + flags.totalsError;
     shell(
-      "<div class=\"cust-head\"><h1>Verify payments</h1><p class=\"muted\">Match the payment here. After it is processed, open the generated receipt from Receipts, or use Receipt on that row. Messenger screenshots still waiting are on <a href=\"#unprocessed\">Unprocessed Payments</a>.</p></div>" +
+      "<div class=\"cust-head\"><h1>Virtual Logbook</h1><p class=\"muted\">Match the payment here. After it is processed, open the generated receipt from Receipts, or use Receipt on that row. Messenger screenshots still waiting are on <a href=\"#unprocessed\">Unprocessed Payments</a>.</p></div>" +
       manualSection("logbook", "<div id=\"log-add-box\">" +
       "<p class=\"muted\">Portal proofs and staff uploads wait here. When the reference, amount, and date match a GCash ref, it is processed automatically. If not, the reason is shown here.</p>" +
       "<form id=\"log-form\" class=\"grid two\">" +

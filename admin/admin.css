@@ -1299,7 +1299,7 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-row.is-alt td { background: rgba(255, 255, 255, 0.035); }
 .master-row.is-selected td { background: rgba(227, 27, 35, 0.18); }
 .master-split { min-width: 0; }
-.master-split.is-open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 12px; align-items: start; }
+.master-split.is-open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 520px); gap: 12px; align-items: start; }
 .master-detail {
   display: flex; flex-direction: column; max-height: calc(100vh - 180px); overflow: auto;
   position: sticky; top: 88px; border-radius: 18px; color: #fff;
@@ -1329,8 +1329,10 @@ button.dtr-card.is-off { opacity: 0.78; }
   width: 100%; min-height: 64px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.2);
   background: rgba(255, 255, 255, 0.06); color: #fff; padding: 0.45rem;
 }
-.master-info table.mini { min-width: 0; font-size: 0.74rem; }
+.master-info table.mini { min-width: 0; width: 100%; font-size: 0.74rem; }
 .master-info table.mini th, .master-info table.mini td { padding: 0.2rem 0.28rem; white-space: nowrap; }
+.master-info { overflow-x: auto; }
+.master-info .btn.secondary { padding: 0.18rem 0.4rem; font-size: 11px; }
 .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #8a8f98; vertical-align: middle; }
 .status-dot.is-new { background: #e6b000; }
 .status-dot.is-clear { background: #1f9d55; }
