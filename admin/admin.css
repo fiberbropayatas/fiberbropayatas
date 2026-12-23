@@ -1348,6 +1348,12 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-badge.is-new { background: #e6b000; color: #1a1400; }
 .master-badge.is-active { background: #1f9d55; color: #fff; }
 .master-badge.is-off { background: #5c6168; color: #ffb4a8; }
+.master-status { text-transform: none; }
+.master-status.is-active { background: #E7F6EE; color: #0F5C2E; }
+.master-status.is-new { background: #fff4cc; color: #6a5300; }
+.master-status.is-off { background: #f0f1f3; color: #5c6168; }
+.master-status.is-reconnect { background: #F8EDE3; color: #8A5A24; }
+.master-status.is-free { background: #eef2ff; color: #31407a; }
 @media (max-width: 800px) {
   .master-layout { grid-template-columns: 1fr; }
   .master-agents { max-height: 180px; }
@@ -2254,6 +2260,30 @@ body.admin-app #master-note-form textarea {
   color: #1c1e21;
   border-color: #d5d8de;
 }
+body.admin-app .account-card {
+  background: #ffffff;
+  color: #1f2937;
+  border: 1px solid #d1d5db;
+}
+body.admin-app .account-card-name { color: #1f2937; }
+body.admin-app .account-card.is-on {
+  background: #d10000;
+  color: #ffffff;
+  border-color: #d10000;
+  box-shadow: none;
+}
+body.admin-app .account-card.is-on .account-card-name { color: #ffffff; }
+body.admin-app .master-agent { color: #1f2937; }
+body.admin-app .master-agent.is-on {
+  background: #ffe8e8;
+  color: #1f2937;
+}
+body.admin-app .master-detail,
+body.admin-app .master-detail-head,
+body.admin-app .master-info,
+body.admin-app .master-note,
+body.admin-app .master-sheet { color: #1f2937; }
+body.admin-app .master-detail-head p { color: #4b5563; }
 body.admin-app .table-card.fb-table,
 body.admin-app .fb-table {
   background: #fff;
