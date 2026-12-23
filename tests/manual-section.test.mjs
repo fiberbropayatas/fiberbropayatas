@@ -51,6 +51,16 @@ check("logbook actions stay on one line", adminJs.indexOf("aria-label=\\\"Downlo
 check("popups move out of the page panel", adminJs.indexOf("function portalModals") !== -1 && adminJs.indexOf("document.body.appendChild(modal)") !== -1 && adminJs.indexOf("clearPortaledModals()") !== -1);
 check("manual popups do not wrap the form in a panel", adminJs.indexOf("manualSection(\"gcash\", \"<section class=\\\"panel\\\"") === -1 && adminJs.indexOf("manualSection(\"logbook\", \"<section class=\\\"panel\\\"") === -1 && adminJs.indexOf("manualSection(\"commission\", \"<section class=\\\"panel\\\"") === -1);
 check("popup panel chrome is stripped", adminCss.indexOf(".form-modal .panel") !== -1 && adminCss.indexOf("body > .modal { z-index: 90; }") !== -1);
+check("admin theme is light", adminCss.indexOf("body.admin-app") !== -1 && adminCss.indexOf("color-scheme: light") !== -1 && adminCss.indexOf("background: #f4f5f7") !== -1);
+check("billing process lists the eight steps", adminJs.indexOf("Generate bills") !== -1 && adminJs.indexOf("Send SOA") !== -1 && adminJs.indexOf("[\"reminders\", \"3\", \"Reminder\"") !== -1 && adminJs.indexOf("Check balance") !== -1 && adminJs.indexOf("Encode GCash refs") !== -1 && adminJs.indexOf("Verify payment") !== -1 && adminJs.indexOf("Open receipt") !== -1 && adminJs.indexOf("Send receipt") !== -1);
+check("sidebar shows each billing page once", adminJs.indexOf("[\"billing\", \"1, 2, 4. Billing\"") !== -1 && adminJs.indexOf("[\"reminders\", \"3. Reminder\"") !== -1 && adminJs.indexOf("[\"gcash\", \"5. Encode GCash refs\"") !== -1 && adminJs.indexOf("[\"logbook\", \"6. Verify payment\"") !== -1 && adminJs.indexOf("[\"receipts\", \"7, 8. Receipts\"") !== -1 && adminJs.indexOf("[\"billing\", \"2. Send SOA\"") === -1 && adminJs.indexOf("[\"receipts\", \"8. Send receipt\"") === -1 && adminJs.indexOf("[\"unprocessed\", \"Unprocessed Payments\"") !== -1 && adminJs.indexOf("[\"payments\", \"Payment queue\"") !== -1);
+check("billing row no longer opens the bill receipt", adminJs.indexOf("data-rcpt=") === -1);
+check("generated receipts have their own page", adminJs.indexOf("function renderReceipts") !== -1 && adminJs.indexOf("Send receipt (off)") !== -1 && adminJs.indexOf("disabled>Send receipt (off)") !== -1);
+check("receipts load every payment receipt", adminJs.indexOf(".eq(\"kind\", \"receipt\")") !== -1 && adminJs.indexOf(".limit(100)") === -1 && adminJs.indexOf("id=\\\"receipt-q\\\"") !== -1);
+check("receipts without a logbook row can still open", adminJs.indexOf("function openSavedReceipt") !== -1 && adminJs.indexOf("data-receipt-open=\\\"\" + esc(row.id)") !== -1);
+check("reminders do not send", adminJs.indexOf("Reminders are not sending yet") !== -1 && adminJs.indexOf("Send reminder (off)") !== -1);
+check("reminders list overdue and grace balances", adminJs.indexOf("row._bucket !== \"overdue\" && row._bucket !== \"grace\"") !== -1);
+check("popups still move to the page body", adminJs.indexOf("function portalModals") !== -1 && adminJs.indexOf("document.body.appendChild(modal)") !== -1);
 
 if (failed) {
   console.error(failed + " failed");
