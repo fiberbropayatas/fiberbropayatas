@@ -2855,6 +2855,7 @@ begin
       if not (
         (old.stage = 'inquiry' and new.stage = 'in_progress')
         or (old.stage = 'in_progress' and new.stage = 'inquiry')
+        or (new.stage = 'archived')
       ) and new_n <> old_n + 1 then
         raise exception 'Cannot move from % to %. Complete the previous stage first.', old.stage, new.stage;
       end if;
@@ -2881,8 +2882,10 @@ begin
     );
   end if;
 
-  if new.account_status is null
-     or new.account_status not in ('Newly Installed', 'Reconnected', 'FREE') then
+  if new.stage is distinct from 'archived' and (
+    new.account_status is null
+    or new.account_status not in ('Newly Installed', 'Reconnected', 'FREE', 'Disconnected')
+  ) then
     new.account_status := public.stage_label(new.stage);
   end if;
   new.email_address := coalesce(nullif(btrim(new.email_address), ''), nullif(btrim(new.email), ''));

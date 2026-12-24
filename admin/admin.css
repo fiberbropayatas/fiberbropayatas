@@ -2355,3 +2355,8 @@ body.admin-app .bill-process li.is-current a {
 body.admin-app .bill-process li.is-current a span { color: #d10000; }
 body.admin-app .bill-process .muted { margin: 0.5rem 0 0; }
 body.admin-app [data-copy-link] { margin-top: 0.2rem; }
+.master-archive { margin: 0; padding: 0 0.85rem 0.65rem; }
+.master-photo { margin: 0.4rem 0 0.7rem; }
+.master-photo img { display: block; width: 100%; max-height: 140px; object-fit: cover; border-radius: 8px; margin-top: 0.35rem; }
+#master-modem-form, #master-service-form { display: flex; flex-direction: column; gap: 0.4rem; }
+body.admin-app .master-archive .btn.secondary { color: #1f2937; }
