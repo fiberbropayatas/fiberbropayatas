@@ -448,7 +448,7 @@
   var NAV_PERM = {
     dashboard: "reports", exec: "reports", customers: "customers", customer: "customers", masterlist: "customers", disconnected: "customers",
     tickets: "installations", repairs: "tickets", billing: "billing", payments: "payments",
-    finance: "billing", gcash: "payments", unprocessed: "payments", "for-disconnect": "customers", logbook: "payments", ops: "tickets",
+    finance: "billing", gcash: "payments", unprocessed: "payments", verify: "payments", "for-disconnect": "customers", logbook: "payments", ops: "tickets",
     reminders: "billing", receipts: "billing",
     staff: "users", modems: "inventory", map: "network", investors: "investors",
     accounts: "investors", commission: "investors", technicians: "users",
@@ -462,6 +462,7 @@
     ["", [
       ["masterlist", "Masterlist", "customers"],
       ["payments", "Payments", "payments"],
+      ["verify", "Payment Verification", "payments"],
       ["gcash", "GCash Ref", "payments"],
       ["logbook", "Virtual Logbook", "tickets"]
     ]],
@@ -509,6 +510,7 @@
     billing: "Billing / SOA",
     reminders: "Reminders",
     payments: "Payments",
+    verify: "Payment Verification",
     finance: "Finance",
     gcash: "GCash Ref",
     unprocessed: "Unprocessed Payments",
@@ -5301,6 +5303,229 @@
     });
   }
 
+  var verifyFilter = "pending";
+  var verifySearch = "";
+  var verifyOpen = "";
+
+  function verifyStatusLabel(status) {
+    var labels = {
+      submitted: "Submitted",
+      ocr_processing: "OCR processing",
+      ocr_processed: "OCR processed",
+      for_review: "Needs review",
+      needs_review: "Needs review",
+      pending_clarification: "Needs review",
+      approved: "Approved",
+      rejected: "Rejected",
+      duplicate: "Duplicate",
+      duplicate_flagged: "Duplicate",
+      cancelled: "Rejected"
+    };
+    return labels[status] || status || "Submitted";
+  }
+
+  function verifyFlags(row) {
+    var flags = row.ocr_flags || [];
+    if (typeof flags === "string") {
+      try { flags = JSON.parse(flags); } catch (err) { flags = []; }
+    }
+    var html = "";
+    if (flags.indexOf("gcash_ref_matched") !== -1) html += "<span class=\"verify-badge is-good\">GCash Ref Matched</span>";
+    if (flags.indexOf("duplicate_reference") !== -1 || row.status === "duplicate") html += "<span class=\"verify-badge is-bad\">Duplicate Ref</span>";
+    if (flags.indexOf("amount_mismatch") !== -1) html += "<span class=\"verify-badge is-warn\">Amount Mismatch</span>";
+    if (flags.indexOf("low_confidence") !== -1) html += "<span class=\"verify-badge is-warn\">Low Confidence</span>";
+    return html;
+  }
+
+  function verifyPending(status) {
+    return ["submitted", "ocr_processing", "ocr_processed", "for_review", "needs_review", "pending_clarification"].indexOf(status) !== -1;
+  }
+
+  function showSubmissionShot(path, target) {
+    var el = document.getElementById(target);
+    if (!el) return;
+    if (!path) {
+      el.innerHTML = "<p class=\"muted\">No screenshot on this submission.</p>";
+      return;
+    }
+    if (/^https:\/\//i.test(path)) {
+      db.auth.getSession().then(function (session) {
+        var token = session.data && session.data.session && session.data.session.access_token;
+        if (!token) return;
+        return fetch("/api/messenger/attachment?src=" + encodeURIComponent(path), {
+          headers: { Authorization: "Bearer " + token }
+        }).then(function (response) {
+          if (!response.ok) throw new Error("no");
+          return response.blob();
+        }).then(function (blob) {
+          var url = URL.createObjectURL(blob);
+          el.innerHTML = "<a href=\"" + esc(url) + "\" target=\"_blank\" rel=\"noopener\"><img class=\"verify-shot\" alt=\"Payment screenshot\" src=\"" + esc(url) + "\"></a>";
+          el.setAttribute("data-shot-url", url);
+        });
+      }).catch(function () {
+        el.innerHTML = "<p class=\"muted\">The screenshot could not be loaded.</p>";
+      });
+      return;
+    }
+    db.storage.from("payment-proofs").createSignedUrl(path, 3600).then(function (signed) {
+      if (!signed.data || !signed.data.signedUrl) {
+        el.innerHTML = "<p class=\"muted\">The screenshot could not be loaded.</p>";
+        return;
+      }
+      el.innerHTML = "<a href=\"" + esc(signed.data.signedUrl) + "\" target=\"_blank\" rel=\"noopener\"><img class=\"verify-shot\" alt=\"Payment screenshot\" src=\"" + esc(signed.data.signedUrl) + "\"></a>";
+      el.setAttribute("data-shot-url", signed.data.signedUrl);
+    });
+  }
+
+  function renderPaymentVerification() {
+    var gen = viewGen;
+    shell("<section class=\"panel\"><h1>Payment Verification</h1><p class=\"muted\">Loading…</p></section>");
+    db.from("payment_submissions").select("*, customers(name, account_number, total_balance)").order("created_at", { ascending: false }).then(function (result) {
+      if (gen !== viewGen) return;
+      if (result.error) {
+        shell("<section class=\"panel\"><h1>Payment Verification</h1><p>Payment submissions could not be loaded. Apply supabase/migrations/20261224c_milestone4_payment_verification.sql first. " + esc(errText(result.error)) + "</p></section>");
+        return;
+      }
+      var rows = result.data || [];
+      var query = verifySearch.trim().toLowerCase();
+      var visible = rows.filter(function (row) {
+        if (verifyFilter === "pending" && !verifyPending(row.status)) return false;
+        if (verifyFilter === "duplicate" && row.status !== "duplicate" && row.status !== "duplicate_flagged") return false;
+        if (verifyFilter === "approved" && row.status !== "approved") return false;
+        if (verifyFilter === "rejected" && row.status !== "rejected" && row.status !== "cancelled") return false;
+        if (!query) return true;
+        var person = row.customers || {};
+        var hay = [person.name, person.account_number, row.submitted_ref, row.ocr_ref].join(" ").toLowerCase();
+        return hay.indexOf(query) !== -1;
+      });
+      var selected = rows.filter(function (row) { return row.id === verifyOpen; })[0] || null;
+      function chip(id, label) {
+        return "<button type=\"button\" class=\"chip" + (verifyFilter === id ? " chip-on" : "") + "\" data-verify-filter=\"" + id + "\">" + label + "</button>";
+      }
+      var list = visible.map(function (row) {
+        var person = row.customers || {};
+        return "<button type=\"button\" class=\"row-card verify-row" + (row.id === verifyOpen ? " is-open" : "") + "\" data-verify-open=\"" + row.id + "\">" +
+          "<strong>" + esc(person.name || "Unlinked submission") + "</strong>" +
+          "<p class=\"meta\">" + esc(person.account_number || "No account") + " · " + esc(row.channel === "messenger" ? "Messenger" : "Portal") + " · " + esc(money(row.ocr_amount || row.submitted_amount)) + "</p>" +
+          "<p>Ref " + esc(row.ocr_ref || row.submitted_ref || "—") + " · " + esc(verifyStatusLabel(row.status)) + "</p>" +
+          "<p>" + verifyFlags(row) + "</p></button>";
+      }).join("") || "<p>No submissions in this view.</p>";
+      shell("<section class=\"panel\"><h1>Payment Verification</h1>" +
+        "<p class=\"verify-warning\">OCR is assistance only — not proof of payment. Staff verification and approval are required.</p>" +
+        "<div class=\"chip-row\">" + chip("all", "All") + chip("pending", "Pending / Needs Review") + chip("duplicate", "Duplicate") + chip("approved", "Approved") + chip("rejected", "Rejected") + "</div>" +
+        "<div class=\"cust-filters\"><input id=\"verify-search\" type=\"search\" placeholder=\"Search name, account, or reference\" value=\"" + esc(verifySearch) + "\"></div>" +
+        "<div class=\"verify-layout\"><div class=\"list\">" + list + "</div><div id=\"verify-detail\">" +
+        (selected ? "<p class=\"muted\">Loading review…</p>" : "<p class=\"muted\">Select a submission to review it.</p>") +
+        "</div></div></section>");
+      app.querySelectorAll("[data-verify-filter]").forEach(function (button) {
+        button.onclick = function () {
+          verifyFilter = button.getAttribute("data-verify-filter");
+          renderPaymentVerification();
+        };
+      });
+      document.getElementById("verify-search").oninput = function (event) {
+        verifySearch = event.target.value;
+        renderPaymentVerification();
+      };
+      app.querySelectorAll("[data-verify-open]").forEach(function (button) {
+        button.onclick = function () {
+          verifyOpen = button.getAttribute("data-verify-open");
+          renderPaymentVerification();
+        };
+      });
+      if (selected) openVerifyDetail(selected, gen);
+    });
+  }
+
+  function openVerifyDetail(row, gen) {
+    var person = row.customers || {};
+    var detail = document.getElementById("verify-detail");
+    if (!detail) return;
+    var billsPromise = row.customer_id
+      ? db.from("invoices").select("id, bill_number, period, period_label, amount, previous_balance, status, due_date").eq("customer_id", row.customer_id).in("status", ["unpaid", "pending"]).order("due_date")
+      : Promise.resolve({ data: [] });
+    billsPromise.then(function (bills) {
+      if (gen !== viewGen) return;
+      var openBills = bills.data || [];
+      var options = openBills.map(function (bill) {
+        var due = Number(bill.amount || 0) + Number(bill.previous_balance || 0);
+        var selectedBill = (row.invoice_id && row.invoice_id === bill.id) || (!row.invoice_id && openBills[0] && openBills[0].id === bill.id);
+        return "<option value=\"" + bill.id + "\"" + (selectedBill ? " selected" : "") + ">" + esc(bill.bill_number || bill.period_label || bill.period) + " · " + esc(money(due)) + "</option>";
+      }).join("") || "<option value=\"\">No open bill</option>";
+      var amount = row.ocr_amount || row.submitted_amount || "";
+      var reference = row.ocr_ref || row.submitted_ref || "";
+      detail.innerHTML = "<article class=\"card verify-detail\">" +
+        "<h2>" + esc(person.name || "Unlinked submission") + "</h2>" +
+        "<p class=\"meta\">" + esc(person.account_number || "No account") + " · Open balance " + esc(money(person.total_balance)) + "</p>" +
+        "<p class=\"verify-warning\">OCR is assistance only — not proof of payment. Staff verification and approval are required.</p>" +
+        "<div id=\"verify-shot\"></div>" +
+        "<p>" + verifyFlags(row) + " <span class=\"status-pill\">" + esc(verifyStatusLabel(row.status)) + "</span></p>" +
+        "<p class=\"muted\">OCR ref " + esc(row.ocr_ref || "—") + " · OCR amount " + esc(money(row.ocr_amount)) + " · OCR date " + esc(row.ocr_date || "—") + " · Receiver " + esc(row.ocr_receiver || "—") + "</p>" +
+        "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"verify-ocr\">Run GCash OCR</button></div>" +
+        "<div class=\"field\"><label for=\"verify-bill\">Target Bill</label><select id=\"verify-bill\">" + options + "</select></div>" +
+        "<div class=\"field\"><label for=\"verify-amount\">Amount</label><input id=\"verify-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" value=\"" + esc(amount) + "\"></div>" +
+        "<div class=\"field\"><label for=\"verify-ref\">Reference Number</label><input id=\"verify-ref\" value=\"" + esc(reference) + "\"></div>" +
+        "<div class=\"field\"><label for=\"verify-note\">Review Note</label><textarea id=\"verify-note\">" + esc(row.review_note || row.review_notes || "") + "</textarea></div>" +
+        "<div class=\"actions\">" +
+        "<button type=\"button\" class=\"btn\" id=\"verify-approve\">Approve &amp; Post Payment</button>" +
+        "<button type=\"button\" class=\"btn secondary\" id=\"verify-review\">Needs Review</button>" +
+        "<button type=\"button\" class=\"btn secondary\" id=\"verify-reject\">Reject</button>" +
+        "</div></article>";
+      showSubmissionShot(row.screenshot_path, "verify-shot");
+      document.getElementById("verify-ocr").onclick = function () { runSubmissionOcr(row); };
+      document.getElementById("verify-approve").onclick = function () { reviewSubmission(row.id, "approve"); };
+      document.getElementById("verify-review").onclick = function () { reviewSubmission(row.id, "needs_review"); };
+      document.getElementById("verify-reject").onclick = function () { reviewSubmission(row.id, "reject"); };
+    });
+  }
+
+  function reviewSubmission(id, action) {
+    var bill = document.getElementById("verify-bill");
+    db.rpc("admin_review_payment_submission", {
+      p_submission_id: id,
+      p_action: action,
+      p_note: document.getElementById("verify-note").value.trim(),
+      p_invoice_id: bill && bill.value ? bill.value : null,
+      p_amount: Number(document.getElementById("verify-amount").value) || null,
+      p_reference: document.getElementById("verify-ref").value.trim()
+    }).then(function (result) {
+      if (result.error) return flash(errText(result.error));
+      flash(action === "approve" ? "Payment posted. The receipt was created and not sent." : "Submission updated.", true);
+      renderPaymentVerification();
+    });
+  }
+
+  function runSubmissionOcr(row) {
+    var shot = document.getElementById("verify-shot");
+    var url = shot && shot.getAttribute("data-shot-url");
+    if (!url) return flash("Load the screenshot before running OCR.");
+    flash("Reading the GCash screenshot…", true);
+    loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js").then(function () {
+      if (!window.Tesseract) throw new Error("The receipt reader did not load.");
+      return fetch(url).then(function (response) { return response.blob(); }).then(function (blob) {
+        return window.Tesseract.recognize(blob, "eng");
+      });
+    }).then(function (result) {
+      var text = (result && result.data && result.data.text) || "";
+      var confidence = result && result.data ? Number(result.data.confidence || 0) : 0;
+      var parsed = window.FiberBroGcashOcr.parseGcashReceipt(text, confidence);
+      return db.rpc("admin_save_submission_ocr", {
+        p_submission_id: row.id,
+        p_ocr_ref: parsed.ref,
+        p_ocr_amount: parsed.amount,
+        p_ocr_date: parsed.date,
+        p_ocr_receiver: parsed.receiver,
+        p_ocr_confidence: parsed.confidence,
+        p_ocr_raw_text: parsed.raw_text
+      });
+    }).then(function (saved) {
+      if (!saved) return;
+      if (saved.error) return flash(errText(saved.error));
+      flash("OCR saved for staff review. It does not approve the payment.", true);
+      renderPaymentVerification();
+    }).catch(function (error) { flash(errText(error)); });
+  }
+
   function renderPayments() {
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">Loading…</p></section>");
@@ -5315,8 +5540,11 @@
         var bill = row.invoices || {};
         return "<article class=\"row-card\" data-payment=\"" + row.id + "\"><strong>" + esc(person.name || "Customer") + "</strong>" +
           "<p class=\"meta\">" + esc(person.account_number || "") + " · " + esc(bill.period || "") + " · " + esc(money(row.amount)) + " · " + esc(row.method) + "</p>" +
-          "<p>Ref " + esc(row.reference_no || "—") + " · " + esc(manilaTime(row.submitted_at)) + " " + statusPill(row.status) + "</p>" +
-          "<div id=\"proof-" + row.id + "\"></div>" + (actions || "") + "</article>";
+          "<p>Ref " + esc(row.reference_no || "—") + " · " + esc(manilaTime(row.submitted_at)) + " " + statusPill(row.status) +
+          (row.reversed_at ? " <span class=\"verify-badge is-bad\">REVERSED</span> " + esc(row.reversal_reason || "") : "") + "</p>" +
+          "<div id=\"proof-" + row.id + "\"></div>" + (actions || "") +
+          (row.status === "confirmed" && !row.reversed_at ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" data-reverse=\"" + row.id + "\">Reverse Payment</button></div>" : "") +
+          "</article>";
       }
       shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">This queue confirms older portal payments and records cash. Generated payment receipts are on Receipts.</p><div class=\"tabs\"><button type=\"button\" id=\"tab-pending\" class=\"active\">Pending</button><button type=\"button\" id=\"tab-confirmed\">Confirmed</button></div>" +
         "<div id=\"pending-list\" class=\"list\">" + (pending.map(function (row) {
@@ -5352,6 +5580,19 @@
             confirmed_at: new Date().toISOString()
           }).eq("id", id).then(function (update) {
             if (update.error) return flash(errText(update.error));
+            renderPayments();
+          });
+        };
+      });
+      app.querySelectorAll("[data-reverse]").forEach(function (button) {
+        button.onclick = function () {
+          var reason = window.prompt("Enter the reversal reason. The payment stays on record.");
+          if (reason == null) return;
+          reason = String(reason).trim();
+          if (reason.length < 3) return flash("Enter a reversal reason.");
+          db.rpc("admin_reverse_payment", { p_payment_id: button.getAttribute("data-reverse"), p_reason: reason }).then(function (result) {
+            if (result.error) return flash(errText(result.error));
+            flash("Payment reversed. The original row was kept.", true);
             renderPayments();
           });
         };
@@ -9383,6 +9624,7 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (current.name === "gcash") return renderGcash();
     if (current.name === "logbook") return renderLogbook();
     if (current.name === "payments") return renderPayments();
+    if (current.name === "verify") return renderPaymentVerification();
     if (current.name === "map") return renderMap();
     if (current.name === "repairs") return renderRepairs();
     if (current.name === "ops") return renderOps();
