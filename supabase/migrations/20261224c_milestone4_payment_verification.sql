@@ -95,7 +95,7 @@ begin
     ))
     from public.invoices i
     where i.customer_id = p_customer
-      and i.status <> 'void'
+      and i.status not in ('void', 'paid')
   ), 0)
   where id = p_customer;
 end;
@@ -284,7 +284,7 @@ begin
 
   if flags @> '["duplicate_reference"]'::jsonb then
     next_status := 'duplicate';
-  elsif jsonb_array_length(flags) > 0 then
+  elsif flags ?| array['amount_mismatch', 'low_confidence'] then
     next_status := 'needs_review';
   else
     next_status := 'ocr_processed';
