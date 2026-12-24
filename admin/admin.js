@@ -139,6 +139,7 @@
   var logUi = { account: "", q: "", from: "", to: "", limit: 300, add: false, totals: null, timer: 0, focusQ: false };
   var masterDetailId = "";
   var masterHist = { id: "", bills: false, pays: false };
+  var masterExportRows = [];
   var masterEscBound = false;
   var masterBillIds = null;
   var masterBillPeriod = "";
@@ -1305,6 +1306,7 @@
       if (!ui[agentKey]) return true;
       return masterAgent(row).toLowerCase() === String(ui[agentKey]).toLowerCase();
     });
+    masterExportRows = matched.slice();
     var groupOrder = disconnectedOnly ? ["Disconnected"] : ["New", "Existing"];
     var groups = { New: [], Existing: [], Disconnected: [] };
     matched.forEach(function (row) {
@@ -1366,6 +1368,7 @@
       "<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Masterlist") + "</h1></div>" +
       "<p class=\"muted\">" + (disconnectedOnly ? "Disconnected accounts on the masterlist." : "New and existing accounts on the masterlist.") + "</p>" +
       "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui[qKey]) + "\"></div>" +
+      "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-export\">Export CSV</button> <button type=\"button\" class=\"btn secondary\" id=\"master-import\">Import CSV</button></div>" +
       "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
       "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
       "<div class=\"table-card fb-table master-sheet\"><table><thead><tr>" +
@@ -1402,6 +1405,10 @@
       ui[shownKey] += 100;
       renderMasterlist(mode);
     };
+    var exportButton = document.getElementById("master-export");
+    if (exportButton) exportButton.onclick = function () { exportMasterCsv(); };
+    var importButton = document.getElementById("master-import");
+    if (importButton) importButton.onclick = function () { openMasterImport(mode); };
     app.querySelectorAll("[data-master-id]").forEach(function (rowEl) {
       rowEl.onclick = function () {
         masterDetailId = rowEl.getAttribute("data-master-id") || "";
@@ -1441,6 +1448,7 @@
       "<p><span class=\"master-badge is-" + kind + "\">" + label + "</span> <strong>" + esc(pesoBalanceText(row.total_balance)) + "</strong></p>" +
       "</div>" +
       "<div class=\"master-actions\" id=\"master-actions\"></div>" +
+      "<p class=\"master-archive\"><button type=\"button\" class=\"btn secondary\" id=\"master-archive\">Archive Subscriber</button></p>" +
       "<div id=\"master-detail-body\"><p class=\"muted\">Loading…</p></div></aside>";
   }
 
@@ -1482,6 +1490,8 @@
         button.onclick = function () { runMasterAction(button.getAttribute("data-act"), row, mode); };
       });
     }
+    var archive = document.getElementById("master-archive");
+    if (archive) archive.onclick = function () { archiveMasterSubscriber(row, mode); };
     loadMasterHistories(row);
   }
 
@@ -1531,7 +1541,13 @@
       "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3><p class=\"muted\">Loading bills…</p></section>" +
       "<section class=\"master-info\" id=\"master-pays\"><h3>Payment History</h3><p class=\"muted\">Loading payments…</p></section>";
     bindMessengerCopy(box);
-    db.from("customers").select("address,area,landmark,mobile,contact_number,email,email_address,messenger,facebook_name,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder,balance_status,total_balance,account_status,messenger_last_interaction_at").eq("id", row.id).single().then(function (result) {
+    var detailColumns = "address,area,landmark,mobile,contact_number,email,email_address,messenger,facebook_name,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder,balance_status,total_balance,account_status,messenger_last_interaction_at,modem_brand,mac_address,modem_serial,pin_loc,latitude,longitude,preferred_notification_channel,landmark_picture,house_picture,modem_picture,nap_picture";
+    db.from("customers").select(detailColumns).eq("id", row.id).single().then(function (result) {
+      if (result.error) {
+        return db.from("customers").select("address,area,landmark,mobile,contact_number,email,email_address,messenger,facebook_name,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder,balance_status,total_balance,account_status,messenger_last_interaction_at,modem_brand,mac_address,modem_serial,pin_loc,latitude,longitude").eq("id", row.id).single();
+      }
+      return result;
+    }).then(function (result) {
       if (row.id !== masterDetailId || !document.getElementById("master-detail-body")) return;
       var extra = result.error ? row : (result.data || row);
       var note = extra.reminder || row.reminder || "";
@@ -1545,6 +1561,7 @@
       portalModals(box, "page");
       loadMasterBills(row);
       loadMasterPays(row);
+      loadMasterExtras(row, extra);
     });
   }
 
@@ -1581,6 +1598,270 @@
       document.getElementById("master-pays").outerHTML = note + masterPayTable(parts[0].error ? [] : (parts[0].data || []), parts[1].error ? [] : (parts[1].data || []));
       wireMasterExpand();
       wireMasterReceiptActions();
+    });
+  }
+
+  function archiveMasterSubscriber(row, mode) {
+    if (!window.confirm("Archive this subscriber? The account stays in the records and is removed from the active Masterlist.")) return;
+    db.from("customers").update({ stage: "archived" }).eq("id", row.id).then(function (result) {
+      if (result.error) return flash(errText(result.error));
+      masterDetailId = "";
+      flash("Subscriber archived.", true);
+      rosterPromise = null;
+      loadRoster().then(function () { renderMasterlist(mode); });
+    });
+  }
+
+  function exportMasterCsv() {
+    if (!window.FiberBroMasterCsv) return flash("CSV export is not ready.");
+    var columns = [
+      { key: "account_number", label: "account_number" },
+      { key: "name", label: "name" },
+      { key: "account_status", label: "account_status" },
+      { key: "due_date_number", label: "due_day" },
+      { key: "monthly_bill", label: "monthly_bill" },
+      { key: "fb_account", label: "facebook" },
+      { key: "area", label: "area" },
+      { key: "mobile", label: "mobile" },
+      { key: "total_balance", label: "total_balance" },
+      { key: "pppoe", label: "pppoe" }
+    ];
+    var csv = window.FiberBroMasterCsv.toCsv(masterExportRows, columns);
+    var blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "masterlist.csv";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  function openMasterImport(mode) {
+    var html = "<div class=\"modal form-modal\" id=\"master-import-modal\"><div class=\"modal-card form-modal-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"master-import-title\">" +
+      "<div class=\"form-modal-head\"><div><h2 id=\"master-import-title\">Import CSV</h2><p class=\"muted\">Preview new, update, and error rows before confirming. Archived customers are not changed.</p></div>" +
+      "<button type=\"button\" class=\"btn secondary form-modal-close\" id=\"master-import-close\" aria-label=\"Close\">×</button></div>" +
+      "<div class=\"field\"><label for=\"master-import-file\">CSV file</label><input id=\"master-import-file\" type=\"file\" accept=\".csv,text/csv\"></div>" +
+      "<div id=\"master-import-preview\"><p class=\"muted\">Choose a CSV file to preview.</p></div>" +
+      "<button type=\"button\" class=\"btn\" id=\"master-import-confirm\" disabled>Confirm Import</button></div></div>";
+    var wrap = document.createElement("div");
+    wrap.innerHTML = html;
+    document.body.appendChild(wrap.firstChild);
+    var modal = document.getElementById("master-import-modal");
+    var previewRows = [];
+    document.getElementById("master-import-close").onclick = function () { modal.remove(); };
+    document.getElementById("master-import-file").onchange = function (event) {
+      var file = event.target.files && event.target.files[0];
+      if (!file || !window.FiberBroMasterCsv) return;
+      file.text().then(function (text) {
+        return db.from("customers").select("id, account_number, stage, account_status, name").then(function (result) {
+          if (result.error) throw result.error;
+          previewRows = window.FiberBroMasterCsv.previewImport(text, result.data || []);
+          var body = previewRows.map(function (item) {
+            return "<tr><td>" + esc(item.line) + "</td><td>" + esc(item.account_number) + "</td><td>" + esc(item.name) + "</td><td>" + esc(item.action) + "</td><td>" + esc(item.error || "") + "</td></tr>";
+          }).join("");
+          document.getElementById("master-import-preview").innerHTML = "<table class=\"mini\"><thead><tr><th>Line</th><th>Account</th><th>Name</th><th>Result</th><th>Note</th></tr></thead><tbody>" + (body || "<tr><td colspan=\"5\">No data rows.</td></tr>") + "</tbody></table>";
+          document.getElementById("master-import-confirm").disabled = !previewRows.some(function (item) { return item.action === "new" || item.action === "update"; });
+        });
+      }).catch(function (error) { flash(errText(error)); });
+    };
+    document.getElementById("master-import-confirm").onclick = function () {
+      confirmMasterImport(previewRows, mode, modal);
+    };
+  }
+
+  function confirmMasterImport(previewRows, mode, modal) {
+    var jobs = (previewRows || []).filter(function (item) { return item.action === "new" || item.action === "update"; });
+    if (!jobs.length) return flash("No rows to import.");
+    var chain = Promise.resolve();
+    jobs.forEach(function (item) {
+      chain = chain.then(function () {
+        var record = item.record || {};
+        var payload = {
+          name: item.name,
+          account_number: item.account_number
+        };
+        if (record.mobile) payload.mobile = record.mobile;
+        if (record.area) payload.area = record.area;
+        if (record.monthly_bill) payload.monthly_bill = Number(record.monthly_bill);
+        if (record.due_day || record.due_date_number) payload.due_date_number = Number(record.due_day || record.due_date_number);
+        if (record.plan) payload.plan = record.plan;
+        if (item.action === "update") {
+          var existing = item.existing || {};
+          if (String(existing.account_status || "").toLowerCase() === "disconnected") payload.account_status = "Disconnected";
+          else if (record.account_status) payload.account_status = record.account_status;
+          return db.from("customers").update(payload).eq("id", existing.id).neq("stage", "archived");
+        }
+        if (record.account_status && String(record.account_status).toLowerCase() !== "active") payload.account_status = record.account_status;
+        return db.from("customers").insert(payload);
+      }).then(function (result) {
+        if (result && result.error) throw result.error;
+      });
+    });
+    chain.then(function () {
+      if (modal) modal.remove();
+      flash("Import saved.", true);
+      rosterPromise = null;
+      loadRoster().then(function () { renderMasterlist(mode); });
+    }).catch(function (error) { flash(errText(error)); });
+  }
+
+  function loadMasterExtras(row, extra) {
+    var box = document.getElementById("master-detail-body");
+    if (!box) return;
+    box.insertAdjacentHTML("beforeend", masterModemHtml(extra || row) +
+      "<section class=\"master-info\" id=\"master-comms\"><h3>Communication History</h3><p class=\"muted\">Loading messages…</p></section>" +
+      "<section class=\"master-info\" id=\"master-service\"><h3>Technical Service History</h3><p class=\"muted\">Loading tickets…</p></section>" +
+      masterPhotoHtml(row));
+    wireMasterModem(row);
+    wireMasterPhotos(row);
+    loadMasterComms(row);
+    loadMasterService(row);
+    showMasterPhotos(extra || row);
+  }
+
+  function masterModemHtml(person) {
+    function field(id, label, value) {
+      return "<div class=\"field\"><label for=\"" + id + "\">" + esc(label) + "</label><input id=\"" + id + "\" value=\"" + esc(value == null ? "" : value) + "\"></div>";
+    }
+    var channel = person.preferred_notification_channel || "messenger";
+    return "<section class=\"master-info\"><h3>Modem, Location & Notification</h3><form id=\"master-modem-form\">" +
+      field("master-modem-brand", "Modem brand", person.modem_brand) +
+      field("master-mac", "MAC address", person.mac_address) +
+      field("master-serial", "Modem serial", person.modem_serial) +
+      field("master-pin", "PIN LOC", person.pin_loc) +
+      field("master-lat", "Latitude", person.latitude) +
+      field("master-lng", "Longitude", person.longitude) +
+      "<div class=\"field\"><label for=\"master-channel\">Preferred notification channel</label><select id=\"master-channel\">" +
+      ["messenger", "email", "portal", "none"].map(function (item) {
+        return "<option value=\"" + item + "\"" + (channel === item ? " selected" : "") + ">" + item + "</option>";
+      }).join("") + "</select></div>" +
+      "<button type=\"submit\" class=\"btn\">Save modem and location</button></form></section>";
+  }
+
+  function wireMasterModem(row) {
+    var form = document.getElementById("master-modem-form");
+    if (!form) return;
+    form.onsubmit = function (event) {
+      event.preventDefault();
+      db.from("customers").update({
+        modem_brand: document.getElementById("master-modem-brand").value.trim(),
+        mac_address: document.getElementById("master-mac").value.trim(),
+        modem_serial: document.getElementById("master-serial").value.trim(),
+        pin_loc: document.getElementById("master-pin").value.trim(),
+        latitude: document.getElementById("master-lat").value.trim() || null,
+        longitude: document.getElementById("master-lng").value.trim() || null,
+        preferred_notification_channel: document.getElementById("master-channel").value
+      }).eq("id", row.id).then(function (result) {
+        if (result.error) return flash(errText(result.error));
+        flash("Modem, location, and notification saved.", true);
+      });
+    };
+  }
+
+  function masterPhotoHtml(row) {
+    return "<section class=\"master-info\"><h3>Subscriber Photos</h3>" +
+      ["landmark", "house", "modem", "nap"].map(function (kind) {
+        var label = kind === "nap" ? "NAP LP Port" : kind.charAt(0).toUpperCase() + kind.slice(1);
+        return "<div class=\"master-photo\"><label>" + esc(label) + "</label><input type=\"file\" accept=\"image/jpeg,image/png,image/webp\" data-photo-kind=\"" + kind + "\" data-photo-customer=\"" + esc(row.id) + "\"><img alt=\"\" data-photo-preview=\"" + kind + "\" hidden></div>";
+      }).join("") + "</section>";
+  }
+
+  function wireMasterPhotos(row) {
+    document.querySelectorAll("[data-photo-kind]").forEach(function (input) {
+      input.onchange = function () {
+        var file = input.files && input.files[0];
+        if (!file) return;
+        if (["image/jpeg", "image/png", "image/webp"].indexOf(file.type) === -1) return flash("Use a JPEG, PNG, or WebP photo.");
+        if (file.size > 5242880) return flash("Photo must be 5 MB or smaller.");
+        var kind = input.getAttribute("data-photo-kind");
+        var ext = file.type === "image/png" ? "png" : (file.type === "image/webp" ? "webp" : "jpg");
+        var path = "customers/" + row.id + "/" + kind + "-" + Date.now() + "." + ext;
+        db.storage.from("subscriber-photos").upload(path, file, { contentType: file.type, upsert: false }).then(function (result) {
+          if (result.error) return flash(errText(result.error));
+          var patch = {};
+          patch[kind === "nap" ? "nap_picture" : kind + "_picture"] = path;
+          return db.from("customers").update(patch).eq("id", row.id);
+        }).then(function (saved) {
+          if (!saved) return;
+          if (saved.error) return flash(errText(saved.error));
+          flash("Photo saved.", true);
+          row[kind === "nap" ? "nap_picture" : kind + "_picture"] = path;
+          showMasterPhotos(row);
+        });
+      };
+    });
+  }
+
+  function showMasterPhotos(person) {
+    ["landmark", "house", "modem", "nap"].forEach(function (kind) {
+      var path = person[kind === "nap" ? "nap_picture" : kind + "_picture"];
+      var img = document.querySelector("[data-photo-preview=\"" + kind + "\"]");
+      if (!path || !img) return;
+      db.storage.from("subscriber-photos").createSignedUrl(path, 3600).then(function (signed) {
+        if (signed.error || !signed.data || !signed.data.signedUrl) return;
+        img.src = signed.data.signedUrl;
+        img.hidden = false;
+      });
+    });
+  }
+
+  function loadMasterComms(row) {
+    var box = document.getElementById("master-comms");
+    if (!box) return;
+    Promise.all([
+      db.from("message_logs").select("created_at, channel, direction, message_type, status").eq("customer_id", row.id).order("created_at", { ascending: false }),
+      db.from("invoices").select("id").eq("customer_id", row.id)
+    ]).then(function (parts) {
+      var logs = parts[0].error ? [] : (parts[0].data || []);
+      var ids = (parts[1].data || []).map(function (item) { return item.id; });
+      var sendJob = ids.length
+        ? db.from("soa_sends").select("sent_at, bill_number, status, mode").in("invoice_id", ids).order("sent_at", { ascending: false })
+        : Promise.resolve({ data: [] });
+      return sendJob.then(function (sends) {
+        if (row.id !== masterDetailId || !document.getElementById("master-comms")) return;
+        var rows = logs.map(function (item) {
+          return "<tr><td>" + esc(String(item.created_at || "").slice(0, 16).replace("T", " ")) + "</td><td>" + esc(item.channel || "") + "</td><td>" + esc(item.direction || "") + "</td><td>" + esc(item.message_type || item.status || "") + "</td></tr>";
+        });
+        (sends.data || []).forEach(function (item) {
+          rows.push("<tr><td>" + esc(String(item.sent_at || "").slice(0, 16).replace("T", " ")) + "</td><td>messenger</td><td>outbound</td><td>" + esc((item.bill_number || "SOA") + " · " + (item.status || "")) + "</td></tr>");
+        });
+        document.getElementById("master-comms").innerHTML = "<h3>Communication History</h3>" +
+          (parts[0].error ? "<p class=\"muted\">Message logs are not ready. Apply supabase/migrations/20261224a_milestone1_foundation.sql.</p>" : "") +
+          (rows.length ? "<table class=\"mini\"><thead><tr><th>When</th><th>Channel</th><th>Direction</th><th>Detail</th></tr></thead><tbody>" + rows.join("") + "</tbody></table>" : "<p class=\"muted\">No communication history yet.</p>");
+      });
+    });
+  }
+
+  function loadMasterService(row) {
+    Promise.all([
+      db.from("support_tickets").select("created_at, subject, details, status").eq("customer_id", row.id).order("created_at", { ascending: false }),
+      db.from("repair_tickets").select("created_at, title, description, status").eq("customer_id", row.id).order("created_at", { ascending: false }),
+      db.from("ops_tickets").select("created_at, ticket_no, issue, status").eq("customer_id", row.id).order("created_at", { ascending: false })
+    ]).then(function (parts) {
+      if (row.id !== masterDetailId || !document.getElementById("master-service")) return;
+      var rows = [];
+      (parts[0].error ? [] : (parts[0].data || [])).forEach(function (item) {
+        rows.push("<tr><td>" + esc(String(item.created_at || "").slice(0, 10)) + "</td><td>" + esc(item.subject || "Service note") + "</td><td>" + esc(item.status || "") + "</td></tr>");
+      });
+      (parts[1].data || []).forEach(function (item) {
+        rows.push("<tr><td>" + esc(String(item.created_at || "").slice(0, 10)) + "</td><td>" + esc(item.title || "Repair") + "</td><td>" + esc(item.status || "") + "</td></tr>");
+      });
+      (parts[2].data || []).forEach(function (item) {
+        rows.push("<tr><td>" + esc(String(item.created_at || "").slice(0, 10)) + "</td><td>" + esc(item.issue || item.ticket_no || "Ticket") + "</td><td>" + esc(item.status || "") + "</td></tr>");
+      });
+      document.getElementById("master-service").innerHTML = "<h3>Technical Service History</h3>" +
+        (rows.length ? "<table class=\"mini\"><thead><tr><th>Date</th><th>Detail</th><th>Status</th></tr></thead><tbody>" + rows.join("") + "</tbody></table>" : "<p class=\"muted\">No service history yet.</p>") +
+        "<form id=\"master-service-form\"><div class=\"field\"><label for=\"master-service-note\">Service note</label><textarea id=\"master-service-note\"></textarea></div><button class=\"btn\" type=\"submit\">Log service note</button></form>";
+      var form = document.getElementById("master-service-form");
+      if (form) form.onsubmit = function (event) {
+        event.preventDefault();
+        var note = document.getElementById("master-service-note").value.trim();
+        if (!note) return flash("Write a service note first.");
+        db.from("support_tickets").insert({ customer_id: row.id, subject: "Service note", details: note, created_by: sessionEmail }).then(function (result) {
+          if (result.error) return flash(errText(result.error));
+          flash("Service note saved.", true);
+          loadMasterService(row);
+        });
+      };
     });
   }
 
