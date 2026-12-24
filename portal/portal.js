@@ -202,6 +202,7 @@
       "<section class=\"portal-block\"><h2>Receipts</h2><ul>" + receiptRows + "</ul></section>" +
       "<section class=\"portal-block\"><h2>Pay</h2>" + payForm + "</section>" +
       "<section class=\"portal-block\"><h2>Payments</h2><ul>" + paymentRows + "</ul></section>" +
+      "<section class=\"portal-block\" id=\"payment-verification\"><h2>Payment Verification Status</h2><p class=\"pay-note\">Loading submitted payments…</p></section>" +
       "<section class=\"portal-block\"><h2>Transaction history</h2><p class=\"pay-note\">Wallet credit: " + esc(peso(history.credit)) + "</p><ul>" + historyRows + "</ul></section>" +
       "<section class=\"portal-block\"><h2>Technical inquiry</h2>" +
       "<p class=\"pay-note\">This is shown to FiberBro repairs.</p>" +
@@ -329,7 +330,17 @@
       if (result.error) throw new Error(englishError(result.error, "The payment was not sent."));
       if (!result.data || result.data.ok !== true) throw new Error("The payment was not sent.");
       showStatus("success", "Thank you! We received your payment. Please wait for confirmation.");
-      load();
+      getClient().then(function (client) {
+        if (!client) return null;
+        return client.rpc("portal_record_submission", {
+          token: token,
+          p_invoice: current.invoiceId,
+          p_amount: amount,
+          p_reference: reference,
+          p_proof: null,
+          p_key: "portal-" + String(current.invoiceId || "") + "-" + reference
+        });
+      }).catch(function () { return null; }).then(function () { load(); });
     }).catch(function (err) {
       if (err.message && err.message.indexOf("login expired") !== -1) return leave();
       showStatus("error", englishError(err, "Something went wrong. Try again."));
@@ -438,6 +449,42 @@
     });
   }
 
+  function statusLabel(value) {
+    var labels = {
+      submitted: "Submitted",
+      ocr_processing: "For Review",
+      for_review: "For Review",
+      pending_clarification: "For Review",
+      approved: "Approved",
+      rejected: "Rejected",
+      duplicate_flagged: "For Review",
+      cancelled: "Rejected"
+    };
+    return labels[value] || "Submitted";
+  }
+
+  function loadPaymentStatus() {
+    var box = document.getElementById("payment-verification");
+    if (!box) return;
+    getClient().then(function (client) {
+      if (!client) return null;
+      return client.rpc("portal_payment_submissions", { token: token });
+    }).then(function (result) {
+      if (!box) return;
+      if (!result || result.error) {
+        box.innerHTML = "<h2>Payment Verification Status</h2><p class=\"pay-note\">Payment verification status is not ready yet.</p>";
+        return;
+      }
+      var rows = (result.data || []).map(function (row) {
+        return "<li><strong>" + esc(statusLabel(row.status)) + "</strong> · " + esc(peso(row.submitted_amount)) +
+          (row.submitted_ref ? "<br>Reference " + esc(row.submitted_ref) : "") + "</li>";
+      }).join("") || "<li>No portal payment submission yet.</li>";
+      box.innerHTML = "<h2>Payment Verification Status</h2><ul>" + rows + "</ul>";
+    }).catch(function () {
+      if (box) box.innerHTML = "<h2>Payment Verification Status</h2><p class=\"pay-note\">Payment verification status is not ready yet.</p>";
+    });
+  }
+
   function load() {
     getClient().then(function (client) {
       if (!client) throw new Error("The portal is not connected yet.");
@@ -451,6 +498,7 @@
       var settings = {};
       (parts[1].data || []).forEach(function (row) { settings[row.key] = row.value; });
       render(me.data, settings);
+      loadPaymentStatus();
     }).catch(function () { leave(); });
   }
 
