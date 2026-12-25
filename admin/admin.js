@@ -2048,14 +2048,11 @@
       "<button type=\"button\" class=\"btn secondary master-profile-close\" id=\"master-close\" aria-label=\"Close\">×</button></div>" +
       "<div class=\"master-profile-meta\">" + masterAccountStatusBadge(row) + " " + paymentStatusPill(row) +
       " <strong class=\"master-profile-balance " + (owing ? "is-owing" : "is-clear") + "\">" + esc(pesoBalanceText(row.total_balance)) + "</strong></div>" +
-      "<div class=\"master-profile-actions\">" +
+      "<div class=\"master-profile-actions\" id=\"master-actions\">" +
       (messengerInboxUrl(row.messenger) ? messengerButton(row, true) : "") +
-      (link ? " <button type=\"button\" class=\"btn secondary\" data-copy-link=\"" + esc(link) + "\">Copy connect link</button>" : "") +
-      "<button type=\"button\" class=\"btn secondary\" id=\"master-edit-toggle\">Edit Profile</button>" +
+      (link ? "<button type=\"button\" class=\"btn secondary\" data-copy-link=\"" + esc(link) + "\">Copy connect link</button>" : "") +
       "<button type=\"button\" class=\"btn secondary\" data-open-modal=\"master-promissory-modal\">Add Promissory Note</button>" +
       "</div>" +
-      "<div class=\"master-actions\" id=\"master-actions\"></div>" +
-      "<p class=\"master-archive\"><button type=\"button\" class=\"btn secondary\" id=\"master-archive\">Archive Subscriber</button></p>" +
       "</div>" +
       "<div class=\"master-profile-tabs\" role=\"tablist\">" +
       masterProfileTabButton("profile", "Profile") +
@@ -2117,27 +2114,23 @@
         closeMasterProfile(mode);
       };
     }
-    var editToggle = document.getElementById("master-edit-toggle");
-    if (editToggle) editToggle.onclick = function () { showMasterProfileTab("edit", row); };
     var actions = document.getElementById("master-actions");
     if (actions) {
       var icons = {
-        edit: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z\"/></svg>",
         soa: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6 2h9l5 5v15H6V2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.5H8V12zm0 3h8v1.5H8V15z\"/></svg>",
         bill: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5z\"/></svg>",
         dc: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z\"/></svg>",
         pppoe: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z\"/></svg>"
       };
       var items = [
-        ["Edit Profile", "edit"],
-        ["View SOA", "soa"],
-        ["Add bill", "bill"],
-        [row.for_disconnection ? "Clear disconnection" : "Mark for disconnection", "dc"],
-        ["Copy PPPoE", "pppoe"]
+        ["View SOA", "soa", ""],
+        ["Add bill", "bill", ""],
+        ["Copy PPPoE", "pppoe", ""],
+        [row.for_disconnection ? "Clear disconnection" : "Mark for disconnection", "dc", row.for_disconnection ? "" : " is-danger"]
       ];
-      actions.innerHTML = items.map(function (item) {
-        return "<button type=\"button\" class=\"master-action\" data-act=\"" + item[1] + "\">" + icons[item[1]] + "<span>" + esc(item[0]) + "</span></button>";
-      }).join("");
+      actions.insertAdjacentHTML("beforeend", items.map(function (item) {
+        return "<button type=\"button\" class=\"master-action" + item[2] + "\" data-act=\"" + item[1] + "\">" + icons[item[1]] + "<span>" + esc(item[0]) + "</span></button>";
+      }).join("") + "<button type=\"button\" class=\"master-action is-danger\" id=\"master-archive\">Archive Subscriber</button>");
       actions.querySelectorAll("[data-act]").forEach(function (button) {
         button.onclick = function () { runMasterAction(button.getAttribute("data-act"), row, mode); };
       });
