@@ -830,10 +830,7 @@
 
   function clearPortaledModals(kind) {
     var selector = kind ? "body > .modal[data-admin-portal=\"" + kind + "\"]" : "body > .modal[data-admin-portal]";
-    document.querySelectorAll(selector).forEach(function (modal) {
-      if (modal.id === "master-detail") return;
-      modal.remove();
-    });
+    document.querySelectorAll(selector).forEach(function (modal) { modal.remove(); });
   }
 
   function portalMasterNestedModals() {
