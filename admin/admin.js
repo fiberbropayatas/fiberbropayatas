@@ -5648,8 +5648,8 @@
         "<td class=\"pay-actions\">" + (actions || "—") + "</td></tr>";
     }
     shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">This queue confirms older portal payments and records cash. Generated payment receipts are on Receipts.</p>" +
-      "<div class=\"tabs\"><button type=\"button\" id=\"tab-confirmed\"" + (paymentsUi.tab === "confirmed" ? " class=\"active\"" : "") + ">Confirmed (" + confirmedAll.length + ")</button>" +
-      "<button type=\"button\" id=\"tab-pending\"" + (paymentsUi.tab === "pending" ? " class=\"active\"" : "") + ">Pending (" + pendingAll.length + ")</button></div>" +
+      "<div class=\"tabs\"><button type=\"button\" id=\"tab-confirmed\"" + (paymentsUi.tab === "confirmed" ? " class=\"active\"" : "") + ">Confirmed <span class=\"pay-tab-badge is-ok\">" + confirmedAll.length + "</span></button>" +
+      "<button type=\"button\" id=\"tab-pending\" class=\"" + (paymentsUi.tab === "pending" ? "active" : "") + (pendingAll.length > 0 ? " pay-tab-alert" : "") + "\">Pending <span class=\"pay-tab-badge" + (pendingAll.length > 0 ? " is-alert" : "") + "\">" + pendingAll.length + "</span></button></div>" +
       "<div class=\"payments-toolbar\">" +
       "<input id=\"payments-search\" type=\"search\" placeholder=\"Search name, account, reference, period, or cut-off\" value=\"" + esc(paymentsUi.q) + "\">" +
       "<select id=\"payments-cutoff\" aria-label=\"Cut-off\">" +
@@ -5657,17 +5657,17 @@
       "<option value=\"" + esc(current) + "\"" + (paymentsUi.cutoff === current ? " selected" : "") + ">" + esc(current) + " (Current)</option>" +
       "<option value=\"" + esc(previous) + "\"" + (paymentsUi.cutoff === previous ? " selected" : "") + ">" + esc(previous) + " (Previous)</option>" +
       "</select></div>" +
-      "<p class=\"payments-summary\">Showing " + visible.length + " payment" + (visible.length === 1 ? "" : "s") + " · " + esc(money(activeTotal)) +
-      (reversedCount ? " · " + reversedCount + " reversed, excluded from the total" : "") + "</p>" +
-      "<div class=\"table-card fb-table payments-table\"><table><thead><tr>" +
-      "<th>Date</th><th>Customer</th><th>Account</th><th>Bill Period</th><th class=\"pay-amount\">Amount</th><th>Method</th><th>Reference</th><th>Cut-off</th><th>Status</th><th>Proof</th><th>Actions</th>" +
-      "</tr></thead><tbody>" + (visible.map(paymentRow).join("") || "<tr><td colspan=\"11\">No payments in this view.</td></tr>") + "</tbody></table></div>" +
       manualSection("payments", "<form id=\"cash-form\" class=\"grid two\">" +
       "<div class=\"field\"><label>Customer</label><select id=\"cash-customer\" required><option value=\"\">Select</option>" + customerChoices() + "</select></div>" +
       "<div class=\"field\"><label>Invoice</label><select id=\"cash-invoice\" required><option value=\"\">Select customer first</option></select></div>" +
       "<div class=\"field\"><label>Amount</label><input id=\"cash-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
       "<div class=\"field\"><label>Reference</label><input id=\"cash-ref\" required value=\"CASH\"></div>" +
-      "<button class=\"btn\" type=\"submit\">Record cash payment</button></form>") + "</section>");
+      "<button class=\"btn\" type=\"submit\">Record cash payment</button></form>") +
+      "<p class=\"payments-summary\">Showing " + visible.length + " payment" + (visible.length === 1 ? "" : "s") + " · " + esc(money(activeTotal)) +
+      (reversedCount ? " · " + reversedCount + " reversed, excluded from the total" : "") + "</p>" +
+      "<div class=\"table-card fb-table payments-table\"><table><thead><tr>" +
+      "<th>Date</th><th>Customer</th><th>Account</th><th>Bill Period</th><th class=\"pay-amount\">Amount</th><th>Method</th><th>Reference</th><th>Cut-off</th><th>Status</th><th>Proof</th><th>Actions</th>" +
+      "</tr></thead><tbody>" + (visible.map(paymentRow).join("") || "<tr><td colspan=\"11\">No payments in this view.</td></tr>") + "</tbody></table></div></section>");
     visible.forEach(function (row) { if (row.proof_path) proofThumb(row.proof_path, "proof-" + row.id); });
     document.getElementById("tab-confirmed").onclick = function () {
       paymentsUi.tab = "confirmed";
