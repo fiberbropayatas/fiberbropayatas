@@ -1027,6 +1027,10 @@ tr.emp-row { cursor: pointer; }
 .form-modal .field:has(textarea) { grid-column: 1 / -1; }
 .form-modal-foot { display: flex; justify-content: flex-end; gap: 8px; grid-column: 1 / -1; margin-top: 4px; }
 body > .modal { z-index: 90; }
+#master-promissory-modal.modal,
+#master-note-modal.modal { z-index: 85; }
+body > #master-promissory-modal.modal,
+body > #master-note-modal.modal { z-index: 95; }
 .form-modal .panel {
   margin: 0;
   padding: 0;

@@ -833,6 +833,15 @@
     document.querySelectorAll(selector).forEach(function (modal) { modal.remove(); });
   }
 
+  function portalMasterNestedModals() {
+    var detail = document.getElementById("master-detail");
+    if (!detail) return;
+    detail.querySelectorAll(".modal").forEach(function (modal) {
+      modal.setAttribute("data-admin-portal", "page");
+      document.body.appendChild(modal);
+    });
+  }
+
   function portalModals(root, kind) {
     var scope = root || app;
     if (!scope || !scope.querySelectorAll) return;
@@ -1790,7 +1799,7 @@
     }
     if (keepHead) {
       var liveBody = app.querySelector(".master-sheet tbody");
-      var detailOpen = !!app.querySelector(".master-detail");
+      var detailOpen = !!document.getElementById("master-detail");
       if (liveBody && !(detailOpen && !masterDetailId)) {
         liveBody.innerHTML = body || "<tr><td colspan=\"14\">No customers in this view.</td></tr>";
         var countLine = app.querySelector(".master-sheet + .muted") || app.querySelector(".master-split + .muted");
@@ -2137,7 +2146,7 @@
     if (archive) archive.onclick = function () { archiveMasterSubscriber(row, mode); };
     var detail = document.getElementById("master-detail");
     if (detail) {
-      portalModals(detail, "page");
+      portalMasterNestedModals();
       wireManualSections(document);
       wireMasterPromissory(row);
       bindMessengerCopy(detail);
@@ -2222,7 +2231,10 @@
   function loadMasterHistories(row) {
     var box = document.getElementById("master-detail-body");
     if (!box || !db) return;
-    clearPortaledModals("page");
+    document.querySelectorAll("body > .modal[data-admin-portal=\"page\"]").forEach(function (modal) {
+      if (modal.id === "master-detail") return;
+      modal.remove();
+    });
     ensureMasterPromissoryModal();
     box.innerHTML = masterProfilePanelsHtml(row, row, row.reminder || "");
     bindMessengerCopy(box);
@@ -2234,7 +2246,7 @@
       box.innerHTML = masterProfilePanelsHtml(row, extra, note);
       bindMessengerCopy(box);
       wireMasterNotes(row, note);
-      portalModals(document.getElementById("master-detail") || box, "page");
+      portalMasterNestedModals();
       wireManualSections(document);
       wireMasterPromissory(row);
       document.querySelectorAll("[data-master-tab]").forEach(function (button) {
