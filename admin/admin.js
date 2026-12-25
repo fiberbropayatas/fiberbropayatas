@@ -2813,9 +2813,12 @@
           } else messengerOpen.hidden = true;
         });
       }
-      document.getElementById("save-customer").onclick = function () { saveCustomer(masterEditCustomer, false); };
+      var saveButton = document.getElementById("save-customer");
+      if (saveButton) saveButton.onclick = function () {
+        withBusy(saveButton, function (done) { saveCustomer(masterEditCustomer, false, done); });
+      };
       wireDuplicateChecks(masterEditCustomer);
-      wireCustomerPhotos();
+      wireCustomerPhotos(document.getElementById("master-detail"));
       wireMasterPhotos(row);
       showMasterPhotos(masterEditCustomer);
     }).catch(function (error) {
@@ -3172,14 +3175,20 @@
       "<div class=\"photo-link\" hidden><input id=\"" + id + "\" data-key=\"" + key + "\" data-type=\"text\" type=\"url\" value=\"" + esc(raw) + "\"></div></article>";
   }
 
-  function wireCustomerPhotos() {
-    app.querySelectorAll(".photo-edit").forEach(function (button) {
+  function formRoot() {
+    return (masterDetailId && document.getElementById("master-detail")) || app;
+  }
+
+  function wireCustomerPhotos(root) {
+    var scope = root || formRoot();
+    if (!scope || !scope.querySelectorAll) return;
+    scope.querySelectorAll(".photo-edit").forEach(function (button) {
       button.onclick = function () {
         var link = button.parentNode.querySelector(".photo-link");
         if (link) link.hidden = !link.hidden;
       };
     });
-    app.querySelectorAll("[data-photo-open]").forEach(function (button) {
+    scope.querySelectorAll("[data-photo-open]").forEach(function (button) {
       button.onclick = function () {
         var missing = button.querySelector(".photo-missing");
         if (missing && !missing.hidden) return;
@@ -3221,9 +3230,11 @@
     return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes());
   }
 
-  function readForm() {
+  function readForm(root) {
     var payload = {};
-    app.querySelectorAll("[data-key]").forEach(function (el) {
+    var scope = root || formRoot();
+    if (!scope || !scope.querySelectorAll) return payload;
+    scope.querySelectorAll("[data-key]").forEach(function (el) {
       var key = el.getAttribute("data-key");
       var type = el.getAttribute("data-type");
       if (type === "bool") {
@@ -3645,9 +3656,12 @@
         }
       });
     }
-    document.getElementById("save-customer").onclick = function () { saveCustomer(customer, isNew); };
+    var saveButton = document.getElementById("save-customer");
+    if (saveButton) saveButton.onclick = function () {
+      withBusy(saveButton, function (done) { saveCustomer(customer, isNew, done); });
+    };
     wireDuplicateChecks(customer);
-    wireCustomerPhotos();
+    wireCustomerPhotos(app);
     if (!isNew) wireCustomerSteps(customer);
   }
 
@@ -3668,8 +3682,14 @@
     });
   }
 
-  function saveCustomer(customer, isNew) {
-    var payload = readForm();
+  function saveCustomer(customer, isNew, done) {
+    done = typeof done === "function" ? done : function () {};
+    var payload = readForm(isNew || !masterDetailId ? app : document.getElementById("master-detail"));
+    if (!Object.keys(payload).length) {
+      flash("Could not read the customer form.");
+      done();
+      return;
+    }
     if (payload.first_name || payload.last_name) {
       var parts = [];
       if (payload.first_name) parts.push(payload.first_name);
@@ -3678,7 +3698,10 @@
       if (!payload.name) payload.name = parts.join(" ");
     }
     var confirmed = document.getElementById("dup-name-confirm");
-    if (customerDuplicateBlock(payload, isNew ? "" : customer.id, !!(confirmed && confirmed.checked))) return;
+    if (customerDuplicateBlock(payload, isNew ? "" : customer.id, !!(confirmed && confirmed.checked))) {
+      done();
+      return;
+    }
     var query;
     if (!payload.account_number) delete payload.account_number;
     if (isNew) {
@@ -3689,18 +3712,28 @@
       query = db.from("customers").update(payload).eq("id", customer.id);
     }
     query.then(function (result) {
+      done();
       if (result.error) return flash(errText(result.error));
       flash("Saved.", true);
       if (isNew && result.data) go("customer/" + result.data.id);
       else if (masterDetailId && (route().name === "masterlist" || route().name === "disconnected")) {
+        Object.keys(payload).forEach(function (key) { customer[key] = payload[key]; });
         rosterPromise = null;
         masterProfileTab = "profile";
         loadRoster().then(function () {
-          renderMasterlist(route().name === "disconnected" ? "disconnected" : "customers");
+          var mode = route().name === "disconnected" ? "disconnected" : "customers";
+          var saved = masterCustomerById(customer.id) || customer;
+          Object.keys(payload).forEach(function (key) { saved[key] = payload[key]; });
+          renderMasterlist(mode);
+          openMasterProfile(saved.id, mode);
         }).catch(function () {
-          loadMasterHistories(customer);
+          var mode = route().name === "disconnected" ? "disconnected" : "customers";
+          openMasterProfile(customer.id, mode);
         });
       } else loadCustomer(customer.id);
+    }).catch(function (error) {
+      done();
+      flash(errText(error));
     });
   }
 
