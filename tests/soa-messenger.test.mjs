@@ -126,6 +126,10 @@ check("public statement heading is STATEMENT OF ACCOUNT", html.indexOf("STATEMEN
 check("public statement does not say SERVICE INVOICE", html.indexOf("SERVICE INVOICE") === -1, true);
 check("public statement says Bill number", html.indexOf("Bill number:") !== -1, true);
 check("public statement does not say Invoice number", html.indexOf("Invoice number") === -1, true);
+check("public statement says Billing Period", html.indexOf("Billing Period:") !== -1, true);
+check("public statement says Bill Date", html.indexOf("Bill Date:") !== -1, true);
+check("public statement does not say Invoice Period", html.indexOf("Invoice Period") === -1, true);
+check("public statement does not say Invoice Date", html.indexOf("Invoice Date") === -1, true);
 check("public statement shows the due-day period", html.indexOf("November 21, 2026 to December 20, 2026") !== -1, true);
 check("public statement shows the invoice date", html.indexOf("December 10, 2026") !== -1, true);
 check("public statement shows the grace end", html.indexOf("January 3, 2027") !== -1, true);

@@ -112,8 +112,8 @@ async function buildSoaPdf(input) {
   labeled("Address:", model.address, left, y + 18);
 
   var metaY = y + 48;
-  labeled("Invoice Period:", model.periodStart + " to " + model.periodEnd, left, metaY);
-  labeled("Invoice Date:", model.invoiceDate, left, metaY + 18);
+  labeled("Billing Period:", model.periodStart + " to " + model.periodEnd, left, metaY);
+  labeled("Bill Date:", model.invoiceDate, left, metaY + 18);
   var rightCol = xOf(470);
   labeled("Account number:", model.accountNumber, rightCol, metaY);
   labeled("Bill number:", model.invoiceNumber, rightCol, metaY + 18);
