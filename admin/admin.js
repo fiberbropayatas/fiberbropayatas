@@ -134,7 +134,7 @@
   var sessionEmail = "";
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", discQ: "", discAgent: "", disconnectAccount: "" };
+  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", discQ: "", discAgent: "", disconnectAccount: "", masterFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", dc: "", group: "" }, discFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", dc: "", group: "" } };
   var gcashUi = { account: "", q: "", from: "", to: "", detail: "", add: false, totals: null, books: {}, timer: 0, esc: false };
   var logUi = { account: "", q: "", from: "", to: "", add: false, totals: null, timer: 0, focusQ: false };
   var masterDetailId = "";
@@ -1177,16 +1177,13 @@
     return "<a class=\"master-msg-btn" + (withLabel ? " has-label" : "") + "\" href=\"" + esc(url) + "\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"Open Messenger\" aria-label=\"Open Messenger\" onclick=\"event.stopPropagation()\">" + icon + (withLabel ? " Messenger" : "") + "</a>";
   }
 
-  function paymentStatusPill(row) {
+  function paymentStatusLabel(row) {
     var open = masterPayMap && row && masterPayMap[row.id];
     var status = open ? String(open.status || "") : "";
     var review = status === "for_review" || status === "needs_review" || status === "pending_clarification" || status === "duplicate" || status === "duplicate_flagged";
     var detected = status === "pending" || status === "submitted" || status === "ocr_processing" || status === "ocr_processed";
-    if (open && (review || detected)) {
-      var label = review ? "Pending Review" : "Payment Detected";
-      var tone = review ? "is-review" : "is-detected";
-      return "<button type=\"button\" class=\"master-pay-pill " + tone + "\" data-pay-detected=\"" + esc(open.id) + "\" data-pay-status=\"" + esc(status) + "\" data-pay-search=\"" + esc(row.account_number || row.name || "") + "\">" + label + "</button>";
-    }
+    if (open && review) return "Pending Review";
+    if (open && detected) return "Payment Detected";
     var raw = row && row.total_balance;
     var balance = raw == null || raw === "" ? 0 : Number(raw);
     if (isNaN(balance)) balance = 0;
@@ -1194,11 +1191,22 @@
       var acct = String((row && row.account_status) || "").trim().toLowerCase();
       var disconnected = acct.indexOf("disconnect") !== -1;
       var billed = !!(masterBillIds && row && masterBillIds[row.id]);
-      if (acct === "free" || acct === "newly installed" || (!disconnected && !billed)) {
-        return "<span class=\"master-pay-pill is-nobill\">No Bill</span>";
-      }
-      return "<span class=\"master-pay-pill is-posted\">Posted</span>";
+      if (acct === "free" || acct === "newly installed" || (!disconnected && !billed)) return "No Bill";
+      return "Posted";
     }
+    return "No Payment Yet";
+  }
+
+  function paymentStatusPill(row) {
+    var open = masterPayMap && row && masterPayMap[row.id];
+    var status = open ? String(open.status || "") : "";
+    var label = paymentStatusLabel(row);
+    if (label === "Pending Review" || label === "Payment Detected") {
+      var tone = label === "Pending Review" ? "is-review" : "is-detected";
+      return "<button type=\"button\" class=\"master-pay-pill " + tone + "\" data-pay-detected=\"" + esc(open.id) + "\" data-pay-status=\"" + esc(status) + "\" data-pay-search=\"" + esc(row.account_number || row.name || "") + "\">" + label + "</button>";
+    }
+    if (label === "No Bill") return "<span class=\"master-pay-pill is-nobill\">No Bill</span>";
+    if (label === "Posted") return "<span class=\"master-pay-pill is-posted\">Posted</span>";
     return "<span class=\"master-pay-pill is-none\">No Payment Yet</span>";
   }
 
@@ -1267,6 +1275,9 @@
     }
     var qKey = disconnectedOnly ? "discQ" : "masterQ";
     var agentKey = disconnectedOnly ? "discAgent" : "masterAgent";
+    var filterKey = disconnectedOnly ? "discFilters" : "masterFilters";
+    if (!ui[filterKey]) ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", dc: "", group: "" };
+    var filters = ui[filterKey];
     function masterName(row) {
       return row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "";
     }
@@ -1370,9 +1381,81 @@
       if (agent) agentCounts[agent] = (agentCounts[agent] || 0) + 1;
     });
     var agents = Object.keys(agentCounts).sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: "base" }); });
-    var matched = searched.filter(function (row) {
+    var baseMatched = searched.filter(function (row) {
       if (!ui[agentKey]) return true;
       return masterAgent(row).toLowerCase() === String(ui[agentKey]).toLowerCase();
+    });
+    function masterGroupLabel(row) {
+      if (disconnectedOnly) return "DISCONNECTED";
+      if (String(row.account_status || "").trim().toLowerCase() === "free") return "FREE";
+      return hasMonthBill(row) ? "EXISTING" : "NEW";
+    }
+    function masterPlanKey(row) {
+      if (row.monthly_bill == null || row.monthly_bill === "") return "";
+      var n = Number(row.monthly_bill);
+      return isNaN(n) ? "" : String(n);
+    }
+    function masterFiltersOn() {
+      return !!(filters.status || filters.payment || filters.balance || filters.due || filters.plan || filters.area || filters.dc || filters.group);
+    }
+    function masterFilterSelect(key, current, options) {
+      var html = "<select class=\"master-col-filter\" data-master-filter=\"" + key + "\" aria-label=\"Filter " + key + "\"><option value=\"\">All</option>";
+      options.forEach(function (option) {
+        html += "<option value=\"" + esc(option.value) + "\"" + (String(current) === String(option.value) ? " selected" : "") + ">" + esc(option.label) + "</option>";
+      });
+      return html + "</select>";
+    }
+    var statusOptions = [];
+    var dueOptions = [];
+    var planOptions = [];
+    var areaOptions = [];
+    var seenStatus = {};
+    var seenDue = {};
+    var seenPlan = {};
+    var seenArea = {};
+    baseMatched.forEach(function (row) {
+      var statusLabel = String(row.account_status || "").trim();
+      if (statusLabel && !seenStatus[statusLabel]) {
+        seenStatus[statusLabel] = true;
+        statusOptions.push({ value: statusLabel, label: statusLabel });
+      }
+      var due = masterDue(row);
+      if (due != null && !seenDue[due]) {
+        seenDue[due] = true;
+        dueOptions.push(due);
+      }
+      var planKey = masterPlanKey(row);
+      if (planKey && !seenPlan[planKey]) {
+        seenPlan[planKey] = true;
+        planOptions.push({ value: planKey, label: money(Number(planKey)) });
+      }
+      var area = String(row.area || "").trim();
+      var areaKey = area || "__none__";
+      if (!seenArea[areaKey]) {
+        seenArea[areaKey] = true;
+        areaOptions.push({ value: areaKey, label: area || "—" });
+      }
+    });
+    statusOptions.sort(function (a, b) { return a.label.localeCompare(b.label, undefined, { sensitivity: "base" }); });
+    dueOptions.sort(function (a, b) { return a - b; });
+    planOptions.sort(function (a, b) { return Number(a.value) - Number(b.value); });
+    areaOptions.sort(function (a, b) { return a.label.localeCompare(b.label, undefined, { sensitivity: "base" }); });
+    var matched = baseMatched.filter(function (row) {
+      if (filters.status && String(row.account_status || "").trim() !== filters.status) return false;
+      if (filters.payment && paymentStatusLabel(row) !== filters.payment) return false;
+      var balance = Number(row.total_balance || 0);
+      if (filters.balance === "owing" && !(balance > 0)) return false;
+      if (filters.balance === "clear" && !(balance <= 0)) return false;
+      if (filters.due && String(masterDue(row) == null ? "" : masterDue(row)) !== String(filters.due)) return false;
+      if (filters.plan && masterPlanKey(row) !== String(filters.plan)) return false;
+      if (filters.area) {
+        var area = String(row.area || "").trim();
+        if (filters.area === "__none__" ? area !== "" : area !== filters.area) return false;
+      }
+      if (filters.dc === "yes" && !row.for_disconnection) return false;
+      if (filters.dc === "no" && row.for_disconnection) return false;
+      if (filters.group && masterGroupLabel(row) !== filters.group) return false;
+      return true;
     });
     masterExportRows = matched.slice();
     var groupOrder = disconnectedOnly ? ["Disconnected"] : ["Free", "New", "Existing"];
@@ -1440,11 +1523,36 @@
       "<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Masterlist") + "</h1></div>" +
       "<p class=\"muted\">" + (disconnectedOnly ? "Disconnected accounts on the masterlist." : "New and existing accounts on the masterlist.") + "</p>" +
       "<div class=\"filters cust-filters\"><input id=\"master-q\" placeholder=\"Search name, account, or mobile\" value=\"" + esc(ui[qKey]) + "\"></div>" +
-      "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-export\">Export CSV</button> <button type=\"button\" class=\"btn secondary\" id=\"master-import\">Import CSV</button></div>" +
+      "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-export\">Export CSV</button> <button type=\"button\" class=\"btn secondary\" id=\"master-import\">Import CSV</button>" +
+      (masterFiltersOn() ? " <button type=\"button\" class=\"btn secondary\" id=\"master-clear-filters\">Clear filters</button>" : "") +
+      "</div>" +
       "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
       "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
       "<div class=\"table-card fb-table master-sheet\"><table><thead><tr>" +
       "<th>#</th><th>Status</th><th>Payment</th><th>Balance</th><th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
+      "</tr><tr class=\"master-filter-row\">" +
+      "<th></th>" +
+      "<th>" + masterFilterSelect("status", filters.status, statusOptions) + "</th>" +
+      "<th>" + masterFilterSelect("payment", filters.payment, [
+        { value: "No Payment Yet", label: "No Payment Yet" },
+        { value: "Payment Detected", label: "Payment Detected" },
+        { value: "Pending Review", label: "Pending Review" },
+        { value: "Posted", label: "Posted" },
+        { value: "No Bill", label: "No Bill" }
+      ]) + "</th>" +
+      "<th>" + masterFilterSelect("balance", filters.balance, [
+        { value: "owing", label: "With Balance (> 0)" },
+        { value: "clear", label: "Zero / Clear (≤ 0)" }
+      ]) + "</th>" +
+      "<th>" + masterFilterSelect("due", filters.due, dueOptions.map(function (day) { return { value: String(day), label: String(day) }; })) + "</th>" +
+      "<th>" + masterFilterSelect("plan", filters.plan, planOptions) + "</th>" +
+      "<th></th><th></th>" +
+      "<th>" + masterFilterSelect("area", filters.area, areaOptions) + "</th>" +
+      "<th></th><th></th><th></th>" +
+      "<th>" + masterFilterSelect("dc", filters.dc, [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]) + "</th>" +
+      "<th>" + masterFilterSelect("group", filters.group, disconnectedOnly
+        ? [{ value: "DISCONNECTED", label: "DISCONNECTED" }]
+        : [{ value: "FREE", label: "FREE" }, { value: "NEW", label: "NEW" }, { value: "EXISTING", label: "EXISTING" }]) + "</th>" +
       "</tr></thead><tbody>" +
       (body || "<tr><td colspan=\"14\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
       (selected ? masterDetailShell(selected) : "") +
@@ -1470,6 +1578,18 @@
         renderMasterlist(mode);
       };
     });
+    app.querySelectorAll("[data-master-filter]").forEach(function (select) {
+      select.onchange = function () {
+        filters[select.getAttribute("data-master-filter")] = select.value || "";
+        renderMasterlist(mode);
+      };
+      select.onclick = function (event) { event.stopPropagation(); };
+    });
+    var clearFilters = document.getElementById("master-clear-filters");
+    if (clearFilters) clearFilters.onclick = function () {
+      ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", dc: "", group: "" };
+      renderMasterlist(mode);
+    };
     var exportButton = document.getElementById("master-export");
     if (exportButton) exportButton.onclick = function () { exportMasterCsv(); };
     var importButton = document.getElementById("master-import");

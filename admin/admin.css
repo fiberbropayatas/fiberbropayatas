@@ -1288,6 +1288,25 @@ button.dtr-card.is-off { opacity: 0.78; }
 .master-sheet table { font-size: 0.8rem; min-width: 980px; }
 .master-sheet th, .master-sheet td { padding: 0.22rem 0.4rem; white-space: nowrap; }
 .master-sheet thead th { position: sticky; top: 0; z-index: 2; }
+.master-sheet thead tr.master-filter-row th {
+  top: 1.7rem;
+  z-index: 3;
+  padding-top: 0.12rem;
+  padding-bottom: 0.28rem;
+}
+.master-col-filter {
+  display: block;
+  width: 100%;
+  min-width: 4.6rem;
+  max-width: 9.5rem;
+  padding: 0.1rem 0.22rem;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  background: #ffffff;
+  color: #1f2937;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+}
 .master-sheet .master-group td { font-weight: 700; background: rgba(255, 255, 255, 0.06); padding-top: 0.55rem; }
 .master-count {
   display: inline-flex; align-items: center; justify-content: center;
