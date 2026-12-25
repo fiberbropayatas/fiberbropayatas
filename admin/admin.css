@@ -2359,6 +2359,17 @@ body.admin-app [data-copy-link] { margin-top: 0.2rem; }
 .master-photo { margin: 0.4rem 0 0.7rem; }
 .master-photo img { display: block; width: 100%; max-height: 140px; object-fit: cover; border-radius: 8px; margin-top: 0.35rem; }
 .verify-warning { background: #fff4e5; color: #7a4b00; border: 1px solid #f0d2a2; border-radius: 10px; padding: 0.7rem 0.85rem; font-weight: 650; }
+body.admin-app .panel .chip-row .chip {
+  color: #1f2937;
+  background: #f3f4f6;
+  border: 1px solid #d1d5db;
+}
+body.admin-app .panel .chip-row .chip-on,
+body.admin-app .panel .chip-row .chip-on:hover {
+  background: #d10000;
+  color: #fff;
+  border-color: #d10000;
+}
 .verify-layout { display: grid; grid-template-columns: minmax(240px, 0.9fr) minmax(280px, 1.1fr); gap: 12px; }
 .verify-row { width: 100%; text-align: left; cursor: pointer; }
 .verify-row.is-open { outline: 2px solid #d10000; }
