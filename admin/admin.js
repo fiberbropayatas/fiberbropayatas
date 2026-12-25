@@ -2163,14 +2163,10 @@
     var actions = document.getElementById("master-actions");
     if (actions) {
       var icons = {
-        soa: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6 2h9l5 5v15H6V2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.5H8V12zm0 3h8v1.5H8V15z\"/></svg>",
-        bill: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5z\"/></svg>",
         dc: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z\"/></svg>",
         pppoe: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z\"/></svg>"
       };
       var items = [
-        ["View SOA", "soa", ""],
-        ["Add bill", "bill", ""],
         ["Copy PPPoE", "pppoe", ""],
         [row.for_disconnection ? "Clear disconnection" : "Mark for disconnection", "dc", row.for_disconnection ? "" : " is-danger"]
       ];
@@ -2198,7 +2194,6 @@
 
   function runMasterAction(act, row, mode) {
     if (act === "edit") return showMasterProfileTab("edit", row);
-    if (act === "soa") return downloadSoa(row.id);
     if (act === "pppoe") {
       var text = row.pppoe || "";
       if (!text) return flash("No PPPoE username to copy.");
@@ -2213,23 +2208,6 @@
         row.for_disconnection = !row.for_disconnection;
         flash(row.for_disconnection ? "Marked for disconnection." : "Disconnection flag cleared.", true);
         renderMasterlist(mode);
-      });
-      return;
-    }
-    if (act === "bill") {
-      var amount = Number(row.monthly_bill || row.price || 0);
-      if (!amount) return flash("Set a monthly bill on the customer before adding a bill.");
-      db.from("invoices").insert({
-        customer_id: row.id,
-        period: manilaPeriod(),
-        amount: amount,
-        status: "unpaid",
-        created_by: sessionEmail
-      }).then(function (result) {
-        if (result.error) return flash(errText(result.error));
-        flash("Bill added.", true);
-        if (masterBillIds && row.id) masterBillIds[row.id] = true;
-        loadMasterHistories(row);
       });
     }
   }
