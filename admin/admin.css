@@ -2478,3 +2478,13 @@ body.admin-app .master-msg-btn:hover {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+body.admin-app .master-name-owing { color: #c81e1e; }
+body.admin-app .master-name-clear { color: #15803d; }
+.master-balance {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #1f2937;
+}
+body.admin-app .master-balance.is-owing { color: #c81e1e; }
+body.admin-app .master-balance.is-clear { color: #1f2937; }

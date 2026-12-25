@@ -1407,18 +1407,21 @@
         var mark = nameMark(row);
         var picked = row.id === masterDetailId ? " is-selected" : "";
         var stripe = seen % 2 === 0 ? " is-alt" : "";
+        var owing = Number(row.total_balance || 0) > 0;
+        var nameClass = owing ? "master-name-owing" : "master-name-clear";
+        var balanceClass = owing ? "master-balance is-owing" : "master-balance is-clear";
         body += "<tr class=\"master-row" + stripe + picked + "\" data-master-id=\"" + esc(row.id) + "\">" +
           "<td data-label=\"#\" class=\"master-row-num\">" + groupIndex + "</td>" +
           "<td data-label=\"Status\">" + accountStatusPill(row) + "</td>" +
           "<td data-label=\"Payment\">" + paymentStatusPill(row) + "</td>" +
+          "<td data-label=\"Balance\" class=\"" + balanceClass + "\">" + esc(pesoBalance(row.total_balance)) + "</td>" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
           "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
-          "<td>" + (messengerButton(row) ? messengerButton(row) + " " : "") + "<span class=\"status-dot is-" + mark + "\"></span> " + esc(title || "Unnamed") + "</td>" +
+          "<td>" + (messengerButton(row) ? messengerButton(row) + " " : "") + "<span class=\"status-dot is-" + mark + "\"></span> <span class=\"" + nameClass + "\">" + esc(title || "Unnamed") + "</span></td>" +
           "<td>" + esc(row.fb_account || "") + "</td>" +
           "<td>" + esc(row.area || "") + "</td>" +
           "<td>" + esc(masterDate(row.installation_date)) + "</td>" +
           "<td>" + esc(masterDate(row.current_due_date)) + "</td>" +
-          "<td>" + esc(pesoBalance(row.total_balance)) + "</td>" +
           "<td>" + esc(row.pppoe || "") + "</td>" +
           "<td>" + (row.for_disconnection ? "Yes" : "") + "</td>" +
           "<td>" + (disconnectedOnly ? statusBadge(masterBucket(row)) : (String(row.account_status || "").trim().toLowerCase() === "free" ? "<span class=\"master-badge is-free\">FREE</span>" : (hasMonthBill(row) ? "<span class=\"master-badge is-active\">EXISTING</span>" : "<span class=\"master-badge is-new\">NEW</span>"))) + "</td></tr>";
@@ -1441,7 +1444,7 @@
       "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
       "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
       "<div class=\"table-card fb-table master-sheet\"><table><thead><tr>" +
-      "<th>#</th><th>Status</th><th>Payment</th><th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
+      "<th>#</th><th>Status</th><th>Payment</th><th>Balance</th><th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr></thead><tbody>" +
       (body || "<tr><td colspan=\"14\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
       (selected ? masterDetailShell(selected) : "") +
