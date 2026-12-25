@@ -337,7 +337,7 @@
           p_invoice: current.invoiceId,
           p_amount: amount,
           p_reference: reference,
-          p_proof: null,
+          p_proof: result.data && result.data.id ? "proof-file:" + result.data.id : null,
           p_key: "portal-" + String(current.invoiceId || "") + "-" + reference
         });
       }).catch(function () { return null; }).then(function () { load(); });

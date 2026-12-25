@@ -224,7 +224,7 @@ globalThis.fetch = originalFetch;
 var admin = readFileSync(new URL("../admin/admin.js", import.meta.url), "utf8");
 var html = readFileSync(new URL("../admin/index.html", import.meta.url), "utf8");
 check("the billing button follows next_cursor and then finalizes", admin.indexOf("next_cursor") !== -1 && admin.indexOf("finalize: true") !== -1 && admin.indexOf("next === sent") !== -1 && admin.indexOf("pages >= 100") !== -1, true);
-check("admin.js cache is 20261224c", html.indexOf("/admin/admin.js?v=20261224c") !== -1, true);
+check("admin.js cache is 20261225a", html.indexOf("/admin/admin.js?v=20261225a") !== -1, true);
 check("the logbook review opens in a modal that can close", admin.indexOf("modal log-review") !== -1 && admin.indexOf("log-detail-close") !== -1 && admin.indexOf("function closeLogReview") !== -1 && admin.indexOf("event.key === \"Escape\") closeLogReview()") !== -1, true);
 var migration = readFileSync(new URL("../supabase/migrations/20261217_soa_match_staging.sql", import.meta.url), "utf8");
 check("the final write uses only the existing match values", migration.indexOf("then 'matched'") !== -1 && migration.indexOf("then 'duplicate'") !== -1 && migration.indexOf("then 'unmatched'") !== -1 && migration.indexOf("d.status <> 'stored_psid'") !== -1, true);

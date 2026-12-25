@@ -5348,6 +5348,24 @@
       el.innerHTML = "<p class=\"muted\">No screenshot on this submission.</p>";
       return;
     }
+    if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(path)) {
+      el.innerHTML = "<img class=\"verify-shot\" alt=\"Payment screenshot\" src=\"" + esc(path) + "\">";
+      el.setAttribute("data-shot-url", path);
+      return;
+    }
+    var proofMatch = String(path).match(/^proof-file:([0-9a-f-]{36})$/i);
+    if (proofMatch) {
+      db.from("payment_proof_files").select("content_type, image_base64").eq("payment_id", proofMatch[1]).maybeSingle().then(function (proof) {
+        if (!proof.data || !proof.data.image_base64) {
+          el.innerHTML = "<p class=\"muted\">The screenshot could not be loaded.</p>";
+          return;
+        }
+        var dataUrl = "data:" + (proof.data.content_type || "image/jpeg") + ";base64," + proof.data.image_base64;
+        el.innerHTML = "<img class=\"verify-shot\" alt=\"Payment screenshot\" src=\"" + esc(dataUrl) + "\">";
+        el.setAttribute("data-shot-url", dataUrl);
+      });
+      return;
+    }
     if (/^https:\/\//i.test(path)) {
       db.auth.getSession().then(function (session) {
         var token = session.data && session.data.session && session.data.session.access_token;
