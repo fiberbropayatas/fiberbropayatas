@@ -2440,3 +2440,18 @@ body.admin-app .master-msg-btn:hover {
   color: #1d4ed8;
   border-color: #bfdbfe;
 }
+.master-pay-btn {
+  display: inline-block;
+  margin-right: 0.35rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid #f0d2a2;
+  background: #fff4e5;
+  color: #7a4b00;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  vertical-align: middle;
+  cursor: pointer;
+}
