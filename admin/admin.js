@@ -1217,7 +1217,7 @@
     "needs_review", "pending_clarification", "duplicate", "duplicate_flagged"
   ];
 
-  function renderMasterlist(mode) {
+  function renderMasterlist(mode, keepHead) {
     var disconnectedOnly = mode === "disconnected";
     if (masterPayMap == null) {
       var payWait = viewGen;
@@ -1384,10 +1384,13 @@
       }
       return disconnectedOnly ? compareMaster(a, b) : compareCustomer(a, b);
     }
+    function currentManilaMonthKey() {
+      return manilaDate().slice(0, 7);
+    }
     function masterGroupName(row) {
       var status = String(row.account_status || "").trim().toLowerCase();
       if (status === "free") return "Free";
-      if (status === "newly installed") return "New";
+      if (status === "newly installed" || masterInstallMonthKey(row) === currentManilaMonthKey()) return "New";
       return "Existing";
     }
     function masterInstallMonthKey(row) {
@@ -1589,6 +1592,63 @@
       masterDetailId = "";
       selected = null;
     }
+    if (keepHead) {
+      var liveBody = app.querySelector(".master-sheet tbody");
+      var detailOpen = !!app.querySelector(".master-detail");
+      if (liveBody && !(detailOpen && !masterDetailId)) {
+        liveBody.innerHTML = body || "<tr><td colspan=\"14\">No customers in this view.</td></tr>";
+        var countLine = app.querySelector(".master-split + .muted");
+        if (countLine) countLine.textContent = matched.length + " customers.";
+        var actions = app.querySelector(".cust-head + p + .filters + .actions") || app.querySelector(".actions");
+        var clearBtn = document.getElementById("master-clear-filters");
+        if (masterFiltersOn() && !clearBtn && actions) {
+          actions.insertAdjacentHTML("beforeend", " <button type=\"button\" class=\"btn secondary\" id=\"master-clear-filters\">Clear filters</button>");
+          clearBtn = document.getElementById("master-clear-filters");
+        } else if (!masterFiltersOn() && clearBtn) {
+          clearBtn.remove();
+          clearBtn = null;
+        }
+        if (clearBtn) clearBtn.onclick = function () {
+          ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", installFrom: "", installTo: "", dc: "", group: "" };
+          ui[sortKey] = "";
+          renderMasterlist(mode);
+        };
+        app.querySelectorAll("[data-master-id]").forEach(function (rowEl) {
+          rowEl.onclick = function () {
+            masterDetailId = rowEl.getAttribute("data-master-id") || "";
+            masterHist = { id: masterDetailId };
+            renderMasterlist(mode);
+          };
+        });
+        app.querySelectorAll(".master-msg-btn").forEach(function (link) {
+          link.onclick = function (event) { event.stopPropagation(); };
+        });
+        app.querySelectorAll("[data-pay-detected]").forEach(function (button) {
+          button.onclick = function (event) {
+            event.stopPropagation();
+            var status = button.getAttribute("data-pay-status") || "";
+            verifyFilter = status === "duplicate" || status === "duplicate_flagged" ? "duplicate" : "pending";
+            verifySearch = button.getAttribute("data-pay-search") || "";
+            verifyOpen = button.getAttribute("data-pay-detected") || "";
+            go("verify");
+          };
+        });
+        return;
+      }
+    }
+    var prevSheet = app.querySelector(".master-sheet");
+    var prevScrollLeft = prevSheet ? prevSheet.scrollLeft : 0;
+    var prevScrollTop = prevSheet ? prevSheet.scrollTop : 0;
+    var prevWinX = window.scrollX;
+    var prevWinY = window.scrollY;
+    var focusSel = "";
+    var active = document.activeElement;
+    if (active && app.contains(active)) {
+      if (active.id === "master-q") focusSel = "#master-q";
+      else if (active.id === "master-install-sort") focusSel = "#master-install-sort";
+      else if (active.getAttribute && active.getAttribute("data-master-date")) focusSel = "[data-master-date=\"" + active.getAttribute("data-master-date") + "\"]";
+      else if (active.getAttribute && active.getAttribute("data-master-filter")) focusSel = "[data-master-filter=\"" + active.getAttribute("data-master-filter") + "\"]";
+    }
     shell(
       "<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Masterlist") + "</h1></div>" +
       "<p class=\"muted\">" + (disconnectedOnly ? "Disconnected accounts on the masterlist." : "New and existing accounts on the masterlist.") + "</p>" +
@@ -1618,7 +1678,7 @@
       "<th>" + masterFilterSelect("plan", filters.plan, planOptions) + "</th>" +
       "<th></th><th></th>" +
       "<th>" + masterFilterSelect("area", filters.area, areaOptions) + "</th>" +
-      "<th><div class=\"master-date-range\"><input type=\"date\" class=\"master-date-filter\" data-master-date=\"installFrom\" aria-label=\"Installation date from\" value=\"" + esc(filters.installFrom || "") + "\"><input type=\"date\" class=\"master-date-filter\" data-master-date=\"installTo\" aria-label=\"Installation date to\" value=\"" + esc(filters.installTo || "") + "\"></div></th>" +
+      "<th><div class=\"master-date-range\"><input type=\"date\" class=\"master-date-filter\" data-master-date=\"installFrom\" aria-label=\"Installation date from\" title=\"From date\" value=\"" + esc(filters.installFrom || "") + "\"><input type=\"date\" class=\"master-date-filter\" data-master-date=\"installTo\" aria-label=\"Installation date to\" title=\"To date\" value=\"" + esc(filters.installTo || "") + "\"></div></th>" +
       "<th></th><th></th>" +
       "<th>" + masterFilterSelect("dc", filters.dc, [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]) + "</th>" +
       "<th>" + masterFilterSelect("group", filters.group, disconnectedOnly
@@ -1629,6 +1689,29 @@
       (selected ? masterDetailShell(selected) : "") +
       "</div>" + more
     );
+    if (prevSheet) {
+      var nextSheet = app.querySelector(".master-sheet");
+      if (nextSheet) {
+        nextSheet.scrollLeft = prevScrollLeft;
+        nextSheet.scrollTop = prevScrollTop;
+      }
+      window.scrollTo(prevWinX, prevWinY);
+      if (focusSel) {
+        var focused = app.querySelector(focusSel);
+        if (focused) {
+          try { focused.focus({ preventScroll: true }); } catch (err) { focused.focus(); }
+          if (nextSheet) nextSheet.scrollLeft = prevScrollLeft;
+        }
+      }
+      requestAnimationFrame(function () {
+        var laterSheet = app.querySelector(".master-sheet");
+        if (laterSheet) {
+          laterSheet.scrollLeft = prevScrollLeft;
+          laterSheet.scrollTop = prevScrollTop;
+        }
+        window.scrollTo(prevWinX, prevWinY);
+      });
+    }
     var accountCards = document.getElementById("account-cards");
     if (accountCards) {
       appendAccountCard(accountCards, "All", searched.length, "", !ui[agentKey]);
@@ -1641,7 +1724,12 @@
       ui[qKey] = event.target.value.trim().toLowerCase();
       renderMasterlist(mode);
       var box = document.getElementById("master-q");
-      if (box) { box.focus(); box.selectionStart = box.selectionEnd = box.value.length; }
+      if (box) {
+        try { box.focus({ preventScroll: true }); } catch (err) { box.focus(); }
+        box.selectionStart = box.selectionEnd = box.value.length;
+        var sheet = app.querySelector(".master-sheet");
+        if (sheet) sheet.scrollLeft = prevScrollLeft;
+      }
     });
     app.querySelectorAll("[data-agent]").forEach(function (button) {
       button.onclick = function () {
@@ -1659,7 +1747,7 @@
     app.querySelectorAll("[data-master-date]").forEach(function (input) {
       input.onchange = function () {
         filters[input.getAttribute("data-master-date")] = input.value || "";
-        renderMasterlist(mode);
+        renderMasterlist(mode, true);
       };
       input.onclick = function (event) { event.stopPropagation(); };
     });
