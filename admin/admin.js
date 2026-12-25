@@ -3346,12 +3346,17 @@
       light.id = "photo-lightbox";
       light.className = "photo-lightbox";
       light.hidden = true;
-      light.innerHTML = "<p class=\"photo-lightbox-title\"></p><img alt=\"\" referrerpolicy=\"no-referrer\"><a target=\"_blank\" rel=\"noopener\">Open original</a>";
+      light.innerHTML = "<button type=\"button\" class=\"photo-lightbox-close\" aria-label=\"Close\">×</button><p class=\"photo-lightbox-title\"></p><img alt=\"\" referrerpolicy=\"no-referrer\"><a target=\"_blank\" rel=\"noopener\">Open original</a>";
       document.body.appendChild(light);
       light.addEventListener("click", function (event) {
         if (event.target.closest("a")) return;
         light.hidden = true;
       });
+      var closePhoto = light.querySelector(".photo-lightbox-close");
+      if (closePhoto) closePhoto.onclick = function (event) {
+        event.stopPropagation();
+        light.hidden = true;
+      };
       document.addEventListener("keydown", function (event) {
         if (event.key === "Escape") light.hidden = true;
       });
