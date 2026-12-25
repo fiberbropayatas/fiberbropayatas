@@ -1170,10 +1170,11 @@
     return text;
   }
 
-  function messengerButton(row) {
+  function messengerButton(row, withLabel) {
     var url = messengerInboxUrl(row && row.messenger);
     if (!url) return "";
-    return "<a class=\"btn secondary master-msg-btn\" href=\"" + esc(url) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"event.stopPropagation()\">Messenger</a>";
+    var icon = "<svg class=\"master-msg-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M12 3C6.9 3 3 6.7 3 11.3c0 2.6 1.3 4.9 3.4 6.5V21l3.2-1.8c.8.2 1.6.3 2.4.3 5.1 0 9-3.7 9-8.2S17.1 3 12 3zm1.1 10.9-2.3-2.4-4.4 2.4 4.8-5.1 2.3 2.4 4.4-2.4-4.8 5.1z\"/></svg>";
+    return "<a class=\"master-msg-btn" + (withLabel ? " has-label" : "") + "\" href=\"" + esc(url) + "\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"Open Messenger\" aria-label=\"Open Messenger\" onclick=\"event.stopPropagation()\">" + icon + (withLabel ? " Messenger" : "") + "</a>";
   }
 
   function paymentStatusPill(row) {
@@ -1518,7 +1519,7 @@
       "<h2>" + esc(title) + "</h2>" +
       "<p class=\"muted\">" + esc(row.account_number || "No account number") + "</p>" +
       "<p><span class=\"master-badge is-" + kind + "\">" + label + "</span> " + paymentStatusPill(row) + " <strong>" + esc(pesoBalanceText(row.total_balance)) + "</strong></p>" +
-      (messengerInboxUrl(row.messenger) ? "<p>" + messengerButton(row) + "</p>" : "") +
+      (messengerInboxUrl(row.messenger) ? "<p>" + messengerButton(row, true) + "</p>" : "") +
       "</div>" +
       "<div class=\"master-actions\" id=\"master-actions\"></div>" +
       "<p class=\"master-archive\"><button type=\"button\" class=\"btn secondary\" id=\"master-archive\">Archive Subscriber</button></p>" +

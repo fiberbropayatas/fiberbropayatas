@@ -2420,20 +2420,31 @@ body.admin-app .tabs button.pay-tab-alert,
   color: #9d1020;
 }
 .master-msg-btn {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  width: 24px;
+  height: 24px;
   margin-right: 0.35rem;
-  padding: 0.12rem 0.45rem;
+  padding: 0;
   border-radius: 999px;
   border: 1px solid #bfdbfe;
   background: #eff6ff;
   color: #1d4ed8;
   font-size: 0.72rem;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1;
   white-space: nowrap;
   text-decoration: none;
   vertical-align: middle;
 }
+.master-msg-btn.has-label {
+  width: auto;
+  height: auto;
+  padding: 0.18rem 0.5rem;
+}
+.master-msg-icon { width: 14px; height: 14px; display: block; }
 body.admin-app .master-msg-btn,
 body.admin-app .master-msg-btn:hover {
   background: #eff6ff;
