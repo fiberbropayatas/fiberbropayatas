@@ -1369,6 +1369,18 @@
       if (status === "newly installed") return "New";
       return "Existing";
     }
+    function masterInstallMonthKey(row) {
+      var raw = String(row.installation_date || "").slice(0, 10);
+      var match = raw.match(/^(\d{4})-(\d{2})-\d{2}$/);
+      return match ? match[1] + "-" + match[2] : "";
+    }
+    function masterNewGroupTitle(row) {
+      var key = masterInstallMonthKey(row);
+      if (!key) return "New";
+      var date = new Date(key + "-01T00:00:00");
+      if (isNaN(date.getTime())) return "New";
+      return "New — " + new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(date);
+    }
     var searched = [];
     var agentCounts = {};
     state.customers.forEach(function (row) {
@@ -1463,12 +1475,40 @@
       return true;
     });
     masterExportRows = matched.slice();
-    var groupOrder = disconnectedOnly ? ["Disconnected"] : ["Free", "New", "Existing"];
-    var groups = { Free: [], New: [], Existing: [], Disconnected: [] };
+    var groupOrder = disconnectedOnly ? ["Disconnected"] : ["Free"];
+    var groups = { Free: [], Existing: [], Disconnected: [] };
+    var newMonthKeys = [];
     matched.forEach(function (row) {
-      if (disconnectedOnly) groups.Disconnected.push(row);
-      else groups[masterGroupName(row)].push(row);
+      if (disconnectedOnly) {
+        groups.Disconnected.push(row);
+        return;
+      }
+      var group = masterGroupName(row);
+      if (group !== "New") {
+        groups[group].push(row);
+        return;
+      }
+      var title = masterNewGroupTitle(row);
+      if (!groups[title]) {
+        groups[title] = [];
+        newMonthKeys.push({ title: title, key: masterInstallMonthKey(row) });
+      }
+      groups[title].push(row);
     });
+    if (!disconnectedOnly) {
+      newMonthKeys.sort(function (a, b) {
+        if (!a.key && b.key) return 1;
+        if (a.key && !b.key) return -1;
+        return String(b.key).localeCompare(String(a.key));
+      });
+      if (!newMonthKeys.length) {
+        groups.New = [];
+        groupOrder.push("New");
+      } else {
+        newMonthKeys.forEach(function (item) { groupOrder.push(item.title); });
+      }
+      groupOrder.push("Existing");
+    }
     groupOrder.forEach(function (status) {
       groups[status].sort(disconnectedOnly ? compareMaster : compareCustomer);
     });
