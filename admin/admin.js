@@ -134,7 +134,7 @@
   var sessionEmail = "";
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", masterShown: 100, discQ: "", discAgent: "", discShown: 100, disconnectAccount: "" };
+  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", discQ: "", discAgent: "", disconnectAccount: "" };
   var gcashUi = { account: "", q: "", from: "", to: "", limit: 300, detail: "", add: false, totals: null, books: {}, timer: 0, esc: false };
   var logUi = { account: "", q: "", from: "", to: "", limit: 300, add: false, totals: null, timer: 0, focusQ: false };
   var masterDetailId = "";
@@ -1257,7 +1257,6 @@
     }
     var qKey = disconnectedOnly ? "discQ" : "masterQ";
     var agentKey = disconnectedOnly ? "discAgent" : "masterAgent";
-    var shownKey = disconnectedOnly ? "discShown" : "masterShown";
     function masterName(row) {
       return row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "";
     }
@@ -1388,11 +1387,9 @@
         if (!disconnectedOnly) body += "<tr class=\"master-group\"><td colspan=\"14\">" + status + countMark + "</td></tr>";
         return;
       }
-      if (seen >= ui[shownKey]) return;
       body += "<tr class=\"master-group\"><td colspan=\"14\">" + status + countMark + "</td></tr>";
       var groupIndex = 0;
       list.forEach(function (row) {
-        if (seen >= ui[shownKey]) return;
         seen += 1;
         groupIndex += 1;
         var due = masterDue(row);
@@ -1417,9 +1414,7 @@
           "<td>" + (disconnectedOnly ? statusBadge(masterBucket(row)) : (String(row.account_status || "").trim().toLowerCase() === "free" ? "<span class=\"master-badge is-free\">FREE</span>" : (hasMonthBill(row) ? "<span class=\"master-badge is-active\">EXISTING</span>" : "<span class=\"master-badge is-new\">NEW</span>"))) + "</td></tr>";
       });
     });
-    var more = matched.length > seen
-      ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"master-more\">Show more</button><span class=\"muted\">" + seen + " of " + matched.length + "</span></div>"
-      : "<p class=\"muted\">" + matched.length + " customers.</p>";
+    var more = "<p class=\"muted\">" + matched.length + " customers.</p>";
     var selected = null;
     state.customers.forEach(function (row) {
       if (row.id === masterDetailId) selected = row;
@@ -1452,7 +1447,6 @@
     }
     document.getElementById("master-q").addEventListener("input", function (event) {
       ui[qKey] = event.target.value.trim().toLowerCase();
-      ui[shownKey] = 100;
       renderMasterlist(mode);
       var box = document.getElementById("master-q");
       if (box) { box.focus(); box.selectionStart = box.selectionEnd = box.value.length; }
@@ -1460,15 +1454,9 @@
     app.querySelectorAll("[data-agent]").forEach(function (button) {
       button.onclick = function () {
         ui[agentKey] = button.getAttribute("data-agent") || "";
-        ui[shownKey] = 100;
         renderMasterlist(mode);
       };
     });
-    var moreButton = document.getElementById("master-more");
-    if (moreButton) moreButton.onclick = function () {
-      ui[shownKey] += 100;
-      renderMasterlist(mode);
-    };
     var exportButton = document.getElementById("master-export");
     if (exportButton) exportButton.onclick = function () { exportMasterCsv(); };
     var importButton = document.getElementById("master-import");
