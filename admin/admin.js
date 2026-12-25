@@ -5303,6 +5303,49 @@
     });
   }
 
+  function manilaCutoffParts() {
+    var stamp = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Manila" }));
+    return { year: stamp.getFullYear(), month: stamp.getMonth() + 1, day: stamp.getDate() };
+  }
+
+  function cutoffLabel(year, month, half) {
+    var mm = month < 10 ? "0" + month : String(month);
+    return year + "-" + mm + (half === "first" ? " 1-15" : " 16-end");
+  }
+
+  function currentCutoffLabel() {
+    var parts = manilaCutoffParts();
+    return cutoffLabel(parts.year, parts.month, parts.day <= 15 ? "first" : "second");
+  }
+
+  function previousCutoffLabel() {
+    var parts = manilaCutoffParts();
+    if (parts.day > 15) return cutoffLabel(parts.year, parts.month, "first");
+    var month = parts.month - 1;
+    var year = parts.year;
+    if (month < 1) {
+      month = 12;
+      year -= 1;
+    }
+    return cutoffLabel(year, month, "second");
+  }
+
+  function cutoffOptions(selected) {
+    var current = currentCutoffLabel();
+    var previous = previousCutoffLabel();
+    var chosen = selected || current;
+    var options = [
+      { value: current, label: current + " (Current)" },
+      { value: previous, label: previous + " (Previous)" }
+    ];
+    if (chosen && chosen !== current && chosen !== previous) {
+      options.push({ value: chosen, label: chosen });
+    }
+    return options.map(function (option) {
+      return "<option value=\"" + esc(option.value) + "\"" + (option.value === chosen ? " selected" : "") + ">" + esc(option.label) + "</option>";
+    }).join("");
+  }
+
   var verifyFilter = "pending";
   var verifySearch = "";
   var verifyOpen = "";
@@ -5483,6 +5526,7 @@
         "<div class=\"field\"><label for=\"verify-bill\">Target Bill</label><select id=\"verify-bill\">" + options + "</select></div>" +
         "<div class=\"field\"><label for=\"verify-amount\">Amount</label><input id=\"verify-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" value=\"" + esc(amount) + "\"></div>" +
         "<div class=\"field\"><label for=\"verify-ref\">Reference Number</label><input id=\"verify-ref\" value=\"" + esc(reference) + "\"></div>" +
+        "<div class=\"field\"><label for=\"verify-cutoff\">Cut-off</label><select id=\"verify-cutoff\">" + cutoffOptions(currentCutoffLabel()) + "</select></div>" +
         "<div class=\"field\"><label for=\"verify-note\">Review Note</label><textarea id=\"verify-note\">" + esc(row.review_note || row.review_notes || "") + "</textarea></div>" +
         "<div class=\"actions\">" +
         "<button type=\"button\" class=\"btn\" id=\"verify-approve\">Approve &amp; Post Payment</button>" +
@@ -5505,7 +5549,8 @@
       p_note: document.getElementById("verify-note").value.trim(),
       p_invoice_id: bill && bill.value ? bill.value : null,
       p_amount: Number(document.getElementById("verify-amount").value) || null,
-      p_reference: document.getElementById("verify-ref").value.trim()
+      p_reference: document.getElementById("verify-ref").value.trim(),
+      p_cutoff: document.getElementById("verify-cutoff") ? document.getElementById("verify-cutoff").value : null
     }).then(function (result) {
       if (result.error) return flash(errText(result.error));
       flash(action === "approve" ? "Payment posted. The receipt was created and not sent." : "Submission updated.", true);
@@ -5559,6 +5604,7 @@
         return "<article class=\"row-card\" data-payment=\"" + row.id + "\"><strong>" + esc(person.name || "Customer") + "</strong>" +
           "<p class=\"meta\">" + esc(person.account_number || "") + " · " + esc(bill.period || "") + " · " + esc(money(row.amount)) + " · " + esc(row.method) + "</p>" +
           "<p>Ref " + esc(row.reference_no || "—") + " · " + esc(manilaTime(row.submitted_at)) + " " + statusPill(row.status) +
+          (row.cutoff ? " · Cut-off: " + esc(row.cutoff) : "") +
           (row.reversed_at ? " <span class=\"verify-badge is-bad\">REVERSED</span> " + esc(row.reversal_reason || "") : "") + "</p>" +
           "<div id=\"proof-" + row.id + "\"></div>" + (actions || "") +
           (row.status === "confirmed" && !row.reversed_at ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" data-reverse=\"" + row.id + "\">Reverse Payment</button></div>" : "") +
@@ -7116,7 +7162,7 @@
       byDate[key].total += Number(row.amount) || 0;
     });
     var body = groups.map(function (group) {
-      var html = "<tr class=\"master-group\"><td colspan=\"15\">" + esc(logDayHead(group.date)) + "  " + esc(logMoney(group.total)) + "</td></tr>";
+      var html = "<tr class=\"master-group\"><td colspan=\"16\">" + esc(logDayHead(group.date)) + "  " + esc(logMoney(group.total)) + "</td></tr>";
       group.rows.forEach(function (row) {
         var done = row.status === "processed" ? " is-done" : "";
         var remarks = row.period_label || row.remarks || "";
@@ -7137,6 +7183,7 @@
           "<td>" + logModeHtml(row.mode) + "</td>" +
           "<td>" + esc(logMoney(row.amount)) + "</td>" +
           "<td>" + esc(row.gcash_ref || "") + "</td>" +
+          "<td>" + esc(row.cutoff || "—") + "</td>" +
           "<td>" + esc(remarks) + "</td>" +
           "<td>" + pic + "</td>" +
           "<td>" + esc(row.unique_code || "") + "</td>" +
@@ -7172,8 +7219,8 @@
       "</div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Account\">" + side + "</nav>" +
       "<div class=\"table-card fb-table log-sheet\"><table><thead><tr>" +
-      "<th></th><th>Collection Date</th><th>Account</th><th>Type</th><th>Name</th><th>FB Account</th><th>Mode</th><th>Amount</th><th>GCash Ref number</th><th>Remarks</th><th>Picture</th><th>Unique Code</th><th>Status</th><th>Logged By</th><th></th>" +
-      "</tr></thead><tbody>" + (body || "<tr><td colspan=\"15\">No entries in this view.</td></tr>") + "</tbody></table></div></div>" +
+      "<th></th><th>Collection Date</th><th>Account</th><th>Type</th><th>Name</th><th>FB Account</th><th>Mode</th><th>Amount</th><th>GCash Ref number</th><th>Cut-off</th><th>Remarks</th><th>Picture</th><th>Unique Code</th><th>Status</th><th>Logged By</th><th></th>" +
+      "</tr></thead><tbody>" + (body || "<tr><td colspan=\"16\">No entries in this view.</td></tr>") + "</tbody></table></div></div>" +
       "<div id=\"log-detail\" class=\"modal log-review form-modal\" hidden><div class=\"modal-card log-review-card form-modal-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"log-detail-title\">" +
       "<div class=\"form-modal-head log-review-head\"><div><h2 id=\"log-detail-title\">Review</h2><p class=\"muted\">Check the reference, amount, and date, then save or open the receipt.</p></div><button type=\"button\" class=\"btn secondary form-modal-close log-review-close\" id=\"log-detail-close\" aria-label=\"Close\">×</button></div>" +
       "<div id=\"log-detail-shot\"></div><div id=\"log-detail-body\"></div></div></div>"
@@ -7301,15 +7348,26 @@
           "<div class=\"field\"><label>Ref</label><input id=\"edit-ref\" value=\"" + esc(row.gcash_ref || "") + "\"></div>" +
           "<div class=\"field\"><label>Amount</label><input id=\"edit-amount\" type=\"number\" step=\"0.01\" value=\"" + esc(row.amount || "") + "\"></div>" +
           "<div class=\"field\"><label>Date</label><input id=\"edit-date\" type=\"date\" value=\"" + esc(row.collection_date || "") + "\"></div>" +
+          "<div class=\"field\"><label for=\"edit-cutoff\">Cut-off</label><select id=\"edit-cutoff\">" + cutoffOptions(row.cutoff || currentCutoffLabel()) + "</select></div>" +
           "<div class=\"field\"><label>Customer</label><select id=\"edit-customer\"><option value=\"\">Unknown</option>" + people.map(function (person) {
             return "<option value=\"" + person.id + "\"" + (person.id === row.customer_id ? " selected" : "") + ">" + esc(person.name || person.account_number || "Customer") + "</option>";
           }).join("") + "</select></div>" +
           "<p class=\"muted\">" + esc(row.match_reason || row.status) + " · Cut-off " + esc(row.cutoff || "—") + "</p>" +
           "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Save and match again</button>" +
+          "<button type=\"button\" class=\"btn secondary\" id=\"log-save-cutoff\">Save Cut-off</button>" +
           "<button type=\"button\" class=\"btn secondary\" id=\"log-override\">Process anyway</button>" +
           "<button type=\"button\" class=\"btn secondary\" id=\"log-receipt\">Receipt</button>" +
           "<button type=\"button\" class=\"btn secondary\" id=\"log-receipt-dl\">Download Receipt</button>" +
           "<button type=\"button\" class=\"btn secondary\" id=\"log-copy\">Copy message + note</button></div></form>";
+        document.getElementById("log-save-cutoff").onclick = function () {
+          var cutoff = document.getElementById("edit-cutoff").value;
+          db.from("virtual_logbook").update({ cutoff: cutoff }).eq("id", row.id).then(function (update) {
+            if (update.error) return flash(errText(update.error));
+            row.cutoff = cutoff;
+            flash("Cut-off saved.", true);
+            renderLogbook();
+          });
+        };
         document.getElementById("log-edit").onsubmit = function (event) {
           event.preventDefault();
           var chosen = people.filter(function (person) { return person.id === document.getElementById("edit-customer").value; })[0];
@@ -7317,6 +7375,7 @@
             gcash_ref: document.getElementById("edit-ref").value.replace(/\D/g, ""),
             amount: Number(document.getElementById("edit-amount").value),
             collection_date: document.getElementById("edit-date").value,
+            cutoff: document.getElementById("edit-cutoff").value,
             customer_id: document.getElementById("edit-customer").value || null,
             client_name: chosen ? chosen.name : row.client_name,
             status: "unmatched"
