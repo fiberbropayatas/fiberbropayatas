@@ -2584,6 +2584,7 @@
 
   function photoPlaceholderText(value) {
     if (isBrokenPhotoValue(value)) return "No photo";
+    if (subscriberStoragePath(value)) return "Photo not available";
     return /^https?:\/\//i.test(String(value || "").trim()) ? "Photo not available" : "Photo needs Drive sync";
   }
 
@@ -2608,6 +2609,16 @@
     wireCustomerPhotos(document.getElementById("master-detail") || box.parentNode);
   }
 
+  function signSubscriberPhoto(slot, path, fallbackValue, person) {
+    db.storage.from("subscriber-photos").createSignedUrl(path, 3600).then(function (signed) {
+      if (person && person.id && person.id !== masterDetailId) return;
+      var src = signed && signed.data && signed.data.signedUrl ? signed.data.signedUrl : "";
+      paintMasterPhotoSlot(slot.id, src, slot.label, fallbackValue);
+    }).catch(function () {
+      paintMasterPhotoSlot(slot.id, "", slot.label, fallbackValue);
+    });
+  }
+
   function showMasterPhotos(person) {
     if (!person) return;
     masterPhotoSlots().forEach(function (slot) {
@@ -2627,14 +2638,23 @@
       }
       var stored = slot.storage ? person[slot.storage] : "";
       var urlValue = slot.urlKey ? person[slot.urlKey] : "";
-      if (stored && !isBrokenPhotoValue(stored) && db) {
-        db.storage.from("subscriber-photos").createSignedUrl(stored, 3600).then(function (signed) {
+      var storedPath = subscriberStoragePath(stored) || (!isBrokenPhotoValue(stored) && stored && !/^https?:\/\//i.test(String(stored).trim()) && String(stored).indexOf("storage://") !== 0 ? String(stored).trim() : "");
+      var urlPath = subscriberStoragePath(urlValue);
+      if (storedPath && db) {
+        db.storage.from("subscriber-photos").createSignedUrl(storedPath, 3600).then(function (signed) {
           if (person.id && person.id !== masterDetailId) return;
-          var src = signed && signed.data && signed.data.signedUrl ? signed.data.signedUrl : photoUrl(urlValue);
-          paintMasterPhotoSlot(slot.id, src, slot.label, urlValue || stored);
+          var src = signed && signed.data && signed.data.signedUrl ? signed.data.signedUrl : "";
+          if (src) return paintMasterPhotoSlot(slot.id, src, slot.label, urlValue || stored);
+          if (urlPath) return signSubscriberPhoto(slot, urlPath, urlValue, person);
+          paintMasterPhotoSlot(slot.id, photoUrl(urlValue), slot.label, urlValue || stored);
         }).catch(function () {
+          if (urlPath) return signSubscriberPhoto(slot, urlPath, urlValue, person);
           paintMasterPhotoSlot(slot.id, photoUrl(urlValue), slot.label, urlValue);
         });
+        return;
+      }
+      if (urlPath && db) {
+        signSubscriberPhoto(slot, urlPath, urlValue, person);
         return;
       }
       paintMasterPhotoSlot(slot.id, photoUrl(urlValue), slot.label, urlValue);
@@ -2884,6 +2904,7 @@
       };
       wireDuplicateChecks(masterEditCustomer);
       wireCustomerPhotos(document.getElementById("master-detail"));
+      resolveEditStoragePhotos(document.getElementById("master-detail"));
       wireMasterPhotos(row);
       showMasterPhotos(masterEditCustomer);
     }).catch(function (error) {
@@ -3232,8 +3253,16 @@
     return match ? match[1] : "";
   }
 
+  function subscriberStoragePath(value) {
+    var text = String(value || "").trim();
+    var prefix = "storage://subscriber-photos/";
+    if (text.indexOf(prefix) !== 0) return "";
+    return text.slice(prefix.length);
+  }
+
   function photoUrl(value) {
     if (isBrokenPhotoValue(value)) return "";
+    if (subscriberStoragePath(value)) return "";
     var text = String(value).trim();
     var driveId = drivePhotoId(text);
     if (driveId && /drive\.google\.com/i.test(text)) {
@@ -3247,10 +3276,13 @@
     var key = field[0];
     var label = field[1];
     var raw = customer[key] == null ? "" : String(customer[key]);
+    var storagePath = subscriberStoragePath(raw);
     var src = photoUrl(raw);
     var id = "f-" + key;
     var missing = photoPlaceholderText(raw);
-    var box = src
+    var box = storagePath
+      ? "<div class=\"photo-box\" data-storage-photo=\"" + esc(storagePath) + "\" data-photo-label=\"" + esc(label) + "\"><span class=\"muted\">Loading photo…</span></div>"
+      : src
       ? "<button type=\"button\" class=\"photo-box\" data-photo-open=\"" + esc(src) + "\" data-photo-label=\"" + esc(label) + "\">" +
         "<img loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" alt=\"" + esc(label) + "\" src=\"" + esc(src) + "\" onerror=\"this.hidden=true;var n=this.nextElementSibling;if(n)n.hidden=false;this.parentNode.removeAttribute('data-photo-open')\">" +
         "<span class=\"muted photo-missing\" hidden>" + esc(missing) + "</span></button>"
@@ -3262,6 +3294,30 @@
 
   function formRoot() {
     return (masterDetailId && document.getElementById("master-detail")) || app;
+  }
+
+  function resolveEditStoragePhotos(root) {
+    var scope = root || formRoot();
+    if (!scope || !scope.querySelectorAll || !db) return;
+    scope.querySelectorAll("[data-storage-photo]").forEach(function (box) {
+      var path = box.getAttribute("data-storage-photo") || "";
+      var label = box.getAttribute("data-photo-label") || "";
+      if (!path) return;
+      db.storage.from("subscriber-photos").createSignedUrl(path, 3600).then(function (signed) {
+        if (!box.parentNode) return;
+        var src = signed && signed.data && signed.data.signedUrl ? signed.data.signedUrl : "";
+        if (!src) {
+          box.innerHTML = "<span class=\"muted\">Photo not available</span>";
+          return;
+        }
+        box.outerHTML = "<button type=\"button\" class=\"photo-box\" data-photo-open=\"" + esc(src) + "\" data-photo-label=\"" + esc(label) + "\">" +
+          "<img loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" alt=\"" + esc(label) + "\" src=\"" + esc(src) + "\">" +
+          "<span class=\"muted photo-missing\" hidden>Photo not available</span></button>";
+        wireCustomerPhotos(scope);
+      }).catch(function () {
+        if (box.parentNode) box.innerHTML = "<span class=\"muted\">Photo not available</span>";
+      });
+    });
   }
 
   function wireCustomerPhotos(root) {
@@ -3750,6 +3806,7 @@
     };
     wireDuplicateChecks(customer);
     wireCustomerPhotos(app);
+    resolveEditStoragePhotos(app);
     if (!isNew) wireCustomerSteps(customer);
   }
 
