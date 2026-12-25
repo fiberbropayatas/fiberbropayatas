@@ -1307,6 +1307,33 @@ button.dtr-card.is-off { opacity: 0.78; }
   border: 1px solid #d1d5db;
   border-radius: 4px;
 }
+.master-sort {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.master-date-range {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  width: 7.6rem;
+}
+.master-date-filter {
+  width: 7.6rem;
+  max-width: 7.6rem;
+  padding: 0.08rem 0.16rem;
+  font-size: 0.64rem;
+  line-height: 1.2;
+  background: #ffffff;
+  color: #1f2937;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+}
 .master-sheet .master-group td { font-weight: 700; background: rgba(255, 255, 255, 0.06); padding-top: 0.55rem; }
 .master-count {
   display: inline-flex; align-items: center; justify-content: center;
