@@ -5589,6 +5589,17 @@
     }).catch(function (error) { flash(errText(error)); });
   }
 
+  var paymentsUi = { tab: "confirmed", q: "", cutoff: "" };
+
+  function paymentMatches(row, query, cutoff) {
+    var person = row.customers || {};
+    var bill = row.invoices || {};
+    if (cutoff && row.cutoff !== cutoff) return false;
+    if (!query) return true;
+    var hay = [person.name, person.account_number, row.reference_no, bill.period, row.cutoff].join(" ").toLowerCase();
+    return hay.indexOf(query) !== -1;
+  }
+
   function renderPayments() {
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">Loading…</p></section>");
@@ -5596,106 +5607,150 @@
       if (result.error) return flash(errText(result.error));
       if (gen !== viewGen) return;
       var rows = (result.data || []).filter(function (row) { return !isArchived(row.customers); });
-      var pending = rows.filter(function (row) { return row.status === "pending"; });
-      var confirmed = rows.filter(function (row) { return row.status === "confirmed"; });
-      function paymentCard(row, actions) {
-        var person = row.customers || {};
-        var bill = row.invoices || {};
-        return "<article class=\"row-card\" data-payment=\"" + row.id + "\"><strong>" + esc(person.name || "Customer") + "</strong>" +
-          "<p class=\"meta\">" + esc(person.account_number || "") + " · " + esc(bill.period || "") + " · " + esc(money(row.amount)) + " · " + esc(row.method) + "</p>" +
-          "<p>Ref " + esc(row.reference_no || "—") + " · " + esc(manilaTime(row.submitted_at)) + " " + statusPill(row.status) +
-          (row.cutoff ? " · Cut-off: " + esc(row.cutoff) : "") +
-          (row.reversed_at ? " <span class=\"verify-badge is-bad\">REVERSED</span> " + esc(row.reversal_reason || "") : "") + "</p>" +
-          "<div id=\"proof-" + row.id + "\"></div>" + (actions || "") +
-          (row.status === "confirmed" && !row.reversed_at ? "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" data-reverse=\"" + row.id + "\">Reverse Payment</button></div>" : "") +
-          "</article>";
+      paintPayments(rows);
+    });
+  }
+
+  function paintPayments(rows) {
+    var pendingAll = rows.filter(function (row) { return row.status === "pending"; });
+    var confirmedAll = rows.filter(function (row) { return row.status === "confirmed"; });
+    var query = paymentsUi.q.trim().toLowerCase();
+    var source = paymentsUi.tab === "pending" ? pendingAll : confirmedAll;
+    var visible = source.filter(function (row) { return paymentMatches(row, query, paymentsUi.cutoff); });
+    var activeTotal = 0;
+    var reversedCount = 0;
+    visible.forEach(function (row) {
+      if (row.reversed_at) reversedCount += 1;
+      else activeTotal += Number(row.amount) || 0;
+    });
+    var current = currentCutoffLabel();
+    var previous = previousCutoffLabel();
+    function paymentRow(row) {
+      var person = row.customers || {};
+      var bill = row.invoices || {};
+      var actions = "";
+      if (row.status === "pending") {
+        actions = "<button type=\"button\" class=\"btn\" data-confirm=\"" + row.id + "\">Confirm</button> <button type=\"button\" class=\"btn secondary\" data-reject=\"" + row.id + "\">Reject</button>";
+      } else if (row.status === "confirmed" && !row.reversed_at) {
+        actions = "<button type=\"button\" class=\"btn secondary\" data-reverse=\"" + row.id + "\">Reverse Payment</button>";
       }
-      shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">This queue confirms older portal payments and records cash. Generated payment receipts are on Receipts.</p><div class=\"tabs\"><button type=\"button\" id=\"tab-pending\" class=\"active\">Pending</button><button type=\"button\" id=\"tab-confirmed\">Confirmed</button></div>" +
-        "<div id=\"pending-list\" class=\"list\">" + (pending.map(function (row) {
-          return paymentCard(row, "<div class=\"actions\"><button type=\"button\" class=\"btn\" data-confirm=\"" + row.id + "\">Confirm</button><button type=\"button\" class=\"btn secondary\" data-reject=\"" + row.id + "\">Reject</button></div>");
-        }).join("") || "<p>No pending payments.</p>") + "</div>" +
-        "<div id=\"confirmed-list\" class=\"list\" hidden>" + (confirmed.map(function (row) { return paymentCard(row); }).join("") || "<p>No confirmed payments yet.</p>") + "</div>" +
-        manualSection("payments", "<form id=\"cash-form\" class=\"grid two\">" +
-        "<div class=\"field\"><label>Customer</label><select id=\"cash-customer\" required><option value=\"\">Select</option>" + customerChoices() + "</select></div>" +
-        "<div class=\"field\"><label>Invoice</label><select id=\"cash-invoice\" required><option value=\"\">Select customer first</option></select></div>" +
-        "<div class=\"field\"><label>Amount</label><input id=\"cash-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
-        "<div class=\"field\"><label>Reference</label><input id=\"cash-ref\" required value=\"CASH\"></div>" +
-        "<button class=\"btn\" type=\"submit\">Record cash payment</button></form>") + "</section>");
-      pending.concat(confirmed).forEach(function (row) { if (row.proof_path) proofThumb(row.proof_path, "proof-" + row.id); });
-      document.getElementById("tab-pending").onclick = function () {
-        document.getElementById("pending-list").hidden = false;
-        document.getElementById("confirmed-list").hidden = true;
-        document.getElementById("tab-pending").classList.add("active");
-        document.getElementById("tab-confirmed").classList.remove("active");
-      };
-      document.getElementById("tab-confirmed").onclick = function () {
-        document.getElementById("pending-list").hidden = true;
-        document.getElementById("confirmed-list").hidden = false;
-        document.getElementById("tab-confirmed").classList.add("active");
-        document.getElementById("tab-pending").classList.remove("active");
-      };
-      app.querySelectorAll("[data-confirm], [data-reject]").forEach(function (button) {
-        button.onclick = function () {
-          var confirming = button.hasAttribute("data-confirm");
-          var id = button.getAttribute(confirming ? "data-confirm" : "data-reject");
-          db.from("payments").update({
-            status: confirming ? "confirmed" : "rejected",
-            confirmed_by: sessionEmail,
-            confirmed_at: new Date().toISOString()
-          }).eq("id", id).then(function (update) {
-            if (update.error) return flash(errText(update.error));
-            renderPayments();
-          });
-        };
-      });
-      app.querySelectorAll("[data-reverse]").forEach(function (button) {
-        button.onclick = function () {
-          var reason = window.prompt("Enter the reversal reason. The payment stays on record.");
-          if (reason == null) return;
-          reason = String(reason).trim();
-          if (reason.length < 3) return flash("Enter a reversal reason.");
-          db.rpc("admin_reverse_payment", { p_payment_id: button.getAttribute("data-reverse"), p_reason: reason }).then(function (result) {
-            if (result.error) return flash(errText(result.error));
-            flash("Payment reversed. The original row was kept.", true);
-            renderPayments();
-          });
-        };
-      });
-      document.getElementById("cash-customer").onchange = function (event) {
-        db.from("invoices").select("id, period, amount, status").eq("customer_id", event.target.value).in("status", ["unpaid", "pending"]).then(function (bills) {
-          var select = document.getElementById("cash-invoice");
-          select.innerHTML = (bills.data || []).map(function (bill) {
-            return "<option value=\"" + bill.id + "\" data-amount=\"" + bill.amount + "\">" + esc(bill.period) + " · " + esc(money(bill.amount)) + "</option>";
-          }).join("") || "<option value=\"\">No open bill</option>";
-          var first = select.options[0];
-          if (first && first.getAttribute("data-amount")) document.getElementById("cash-amount").value = first.getAttribute("data-amount");
-        });
-      };
-      document.getElementById("cash-invoice").onchange = function (event) {
-        var option = event.target.options[event.target.selectedIndex];
-        var amount = option && option.getAttribute("data-amount");
-        if (amount) document.getElementById("cash-amount").value = amount;
-      };
-      document.getElementById("cash-form").onsubmit = function (event) {
-        event.preventDefault();
-        db.from("payments").insert({
-          customer_id: document.getElementById("cash-customer").value,
-          invoice_id: document.getElementById("cash-invoice").value,
-          amount: Number(document.getElementById("cash-amount").value),
-          method: "cash",
-          reference_no: document.getElementById("cash-ref").value.trim(),
-          status: "confirmed",
-          source: "admin",
+      return "<tr data-payment=\"" + row.id + "\">" +
+        "<td>" + esc(manilaTime(row.submitted_at)) + "</td>" +
+        "<td><strong>" + esc(person.name || "Customer") + "</strong></td>" +
+        "<td class=\"pay-mono\">" + esc(person.account_number || "—") + "</td>" +
+        "<td>" + esc(bill.period || "—") + "</td>" +
+        "<td class=\"pay-amount\">" + esc(money(row.amount)) + "</td>" +
+        "<td>" + esc(row.method || "—") + "</td>" +
+        "<td class=\"pay-mono\">" + esc(row.reference_no || "—") + "</td>" +
+        "<td>" + esc(row.cutoff || "—") + "</td>" +
+        "<td>" + statusPill(row.status) + (row.reversed_at ? " <span class=\"verify-badge is-bad\">REVERSED</span> " + esc(row.reversal_reason || "") : "") + "</td>" +
+        "<td>" + (row.proof_path ? "<div id=\"proof-" + row.id + "\" class=\"pay-proof\"></div>" : "—") + "</td>" +
+        "<td class=\"pay-actions\">" + (actions || "—") + "</td></tr>";
+    }
+    shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">This queue confirms older portal payments and records cash. Generated payment receipts are on Receipts.</p>" +
+      "<div class=\"tabs\"><button type=\"button\" id=\"tab-confirmed\"" + (paymentsUi.tab === "confirmed" ? " class=\"active\"" : "") + ">Confirmed (" + confirmedAll.length + ")</button>" +
+      "<button type=\"button\" id=\"tab-pending\"" + (paymentsUi.tab === "pending" ? " class=\"active\"" : "") + ">Pending (" + pendingAll.length + ")</button></div>" +
+      "<div class=\"payments-toolbar\">" +
+      "<input id=\"payments-search\" type=\"search\" placeholder=\"Search name, account, reference, period, or cut-off\" value=\"" + esc(paymentsUi.q) + "\">" +
+      "<select id=\"payments-cutoff\" aria-label=\"Cut-off\">" +
+      "<option value=\"\">All cut-offs</option>" +
+      "<option value=\"" + esc(current) + "\"" + (paymentsUi.cutoff === current ? " selected" : "") + ">" + esc(current) + " (Current)</option>" +
+      "<option value=\"" + esc(previous) + "\"" + (paymentsUi.cutoff === previous ? " selected" : "") + ">" + esc(previous) + " (Previous)</option>" +
+      "</select></div>" +
+      "<p class=\"payments-summary\">Showing " + visible.length + " payment" + (visible.length === 1 ? "" : "s") + " · " + esc(money(activeTotal)) +
+      (reversedCount ? " · " + reversedCount + " reversed, excluded from the total" : "") + "</p>" +
+      "<div class=\"table-card fb-table payments-table\"><table><thead><tr>" +
+      "<th>Date</th><th>Customer</th><th>Account</th><th>Bill Period</th><th class=\"pay-amount\">Amount</th><th>Method</th><th>Reference</th><th>Cut-off</th><th>Status</th><th>Proof</th><th>Actions</th>" +
+      "</tr></thead><tbody>" + (visible.map(paymentRow).join("") || "<tr><td colspan=\"11\">No payments in this view.</td></tr>") + "</tbody></table></div>" +
+      manualSection("payments", "<form id=\"cash-form\" class=\"grid two\">" +
+      "<div class=\"field\"><label>Customer</label><select id=\"cash-customer\" required><option value=\"\">Select</option>" + customerChoices() + "</select></div>" +
+      "<div class=\"field\"><label>Invoice</label><select id=\"cash-invoice\" required><option value=\"\">Select customer first</option></select></div>" +
+      "<div class=\"field\"><label>Amount</label><input id=\"cash-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required></div>" +
+      "<div class=\"field\"><label>Reference</label><input id=\"cash-ref\" required value=\"CASH\"></div>" +
+      "<button class=\"btn\" type=\"submit\">Record cash payment</button></form>") + "</section>");
+    visible.forEach(function (row) { if (row.proof_path) proofThumb(row.proof_path, "proof-" + row.id); });
+    document.getElementById("tab-confirmed").onclick = function () {
+      paymentsUi.tab = "confirmed";
+      paintPayments(rows);
+    };
+    document.getElementById("tab-pending").onclick = function () {
+      paymentsUi.tab = "pending";
+      paintPayments(rows);
+    };
+    document.getElementById("payments-search").oninput = function (event) {
+      paymentsUi.q = event.target.value;
+      paintPayments(rows);
+      var search = document.getElementById("payments-search");
+      if (search) {
+        search.focus();
+        search.selectionStart = search.selectionEnd = search.value.length;
+      }
+    };
+    document.getElementById("payments-cutoff").onchange = function (event) {
+      paymentsUi.cutoff = event.target.value;
+      paintPayments(rows);
+    };
+    app.querySelectorAll("[data-confirm], [data-reject]").forEach(function (button) {
+      button.onclick = function () {
+        var confirming = button.hasAttribute("data-confirm");
+        var id = button.getAttribute(confirming ? "data-confirm" : "data-reject");
+        db.from("payments").update({
+          status: confirming ? "confirmed" : "rejected",
           confirmed_by: sessionEmail,
           confirmed_at: new Date().toISOString()
-        }).then(function (insert) {
-          if (insert.error) return flash(errText(insert.error));
-          flash("Cash payment recorded.", true);
+        }).eq("id", id).then(function (update) {
+          if (update.error) return flash(errText(update.error));
           renderPayments();
         });
       };
-      focusLanded();
     });
+    app.querySelectorAll("[data-reverse]").forEach(function (button) {
+      button.onclick = function () {
+        var reason = window.prompt("Enter the reversal reason. The payment stays on record.");
+        if (reason == null) return;
+        reason = String(reason).trim();
+        if (reason.length < 3) return flash("Enter a reversal reason.");
+        db.rpc("admin_reverse_payment", { p_payment_id: button.getAttribute("data-reverse"), p_reason: reason }).then(function (result) {
+          if (result.error) return flash(errText(result.error));
+          flash("Payment reversed. The original row was kept.", true);
+          renderPayments();
+        });
+      };
+    });
+    document.getElementById("cash-customer").onchange = function (event) {
+      db.from("invoices").select("id, period, amount, status").eq("customer_id", event.target.value).in("status", ["unpaid", "pending"]).then(function (bills) {
+        var select = document.getElementById("cash-invoice");
+        select.innerHTML = (bills.data || []).map(function (bill) {
+          return "<option value=\"" + bill.id + "\" data-amount=\"" + bill.amount + "\">" + esc(bill.period) + " · " + esc(money(bill.amount)) + "</option>";
+        }).join("") || "<option value=\"\">No open bill</option>";
+        var first = select.options[0];
+        if (first && first.getAttribute("data-amount")) document.getElementById("cash-amount").value = first.getAttribute("data-amount");
+      });
+    };
+    document.getElementById("cash-invoice").onchange = function (event) {
+      var option = event.target.options[event.target.selectedIndex];
+      var amount = option && option.getAttribute("data-amount");
+      if (amount) document.getElementById("cash-amount").value = amount;
+    };
+    document.getElementById("cash-form").onsubmit = function (event) {
+      event.preventDefault();
+      db.from("payments").insert({
+        customer_id: document.getElementById("cash-customer").value,
+        invoice_id: document.getElementById("cash-invoice").value,
+        amount: Number(document.getElementById("cash-amount").value),
+        method: "cash",
+        reference_no: document.getElementById("cash-ref").value.trim(),
+        status: "confirmed",
+        source: "admin",
+        confirmed_by: sessionEmail,
+        confirmed_at: new Date().toISOString()
+      }).then(function (insert) {
+        if (insert.error) return flash(errText(insert.error));
+        flash("Cash payment recorded.", true);
+        renderPayments();
+      });
+    };
+    focusLanded();
   }
 
   var NODE_COLORS = { OLT: "#FF0000", LCP: "#B87333", NAP: "#2C2F33", CLOSURE: "#6B6F76", POLE: "#D4A574", OTHER: "#111" };

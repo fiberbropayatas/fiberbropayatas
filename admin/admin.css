@@ -2382,3 +2382,20 @@ body.admin-app .panel .chip-row .chip-on:hover {
 @media (max-width: 860px) { .verify-layout { grid-template-columns: 1fr; } }
 #master-modem-form, #master-service-form { display: flex; flex-direction: column; gap: 0.4rem; }
 body.admin-app .master-archive .btn.secondary { color: #1f2937; }
+.payments-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.payments-toolbar input, .payments-toolbar select { height: 42px; min-width: 220px; }
+.payments-summary { margin: 0 0 10px; color: #1f2937; font-weight: 650; }
+.payments-table { overflow-x: auto; }
+.payments-table table { min-width: 1080px; }
+.payments-table th, .payments-table td { white-space: nowrap; padding: 0.65rem 0.5rem; }
+.payments-table thead th { position: sticky; top: 0; z-index: 1; background: #f8fafc; color: #1f2937; }
+.payments-table .pay-amount { text-align: right; font-variant-numeric: tabular-nums; }
+.payments-table .pay-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.payments-table .pay-proof .id-thumb { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; }
+.payments-table .pay-actions { white-space: nowrap; }
+@media (max-width: 720px) {
+  .payments-table table, .payments-table thead, .payments-table tbody, .payments-table tr, .payments-table th, .payments-table td { display: revert; }
+  .payments-table thead { display: table-header-group; }
+  .payments-table tr { display: table-row; border: 0; margin: 0; padding: 0; background: transparent; }
+  .payments-table td { display: table-cell; }
+}
