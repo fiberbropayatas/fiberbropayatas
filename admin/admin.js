@@ -460,6 +460,7 @@
   var PERM_ACTIONS = ["view", "create", "edit", "approve", "delete", "export", "print"];
   var NAV_GROUPS = [
     ["", [
+      ["dashboard", "Dashboard", "dashboard"],
       ["masterlist", "Masterlist", "customers"],
       ["payments", "Payments", "payments"],
       ["verify", "Payment Verification", "payments"],
@@ -467,7 +468,6 @@
       ["logbook", "Virtual Logbook", "tickets"]
     ]],
     ["More", [
-      ["dashboard", "Dashboard", "dashboard"],
       ["billing", "Billing / SOA", "billing"],
       ["receipts", "Receipts", "billing"],
       ["reminders", "Reminders", "billing"],
