@@ -1176,6 +1176,14 @@
     return "<a class=\"btn secondary master-msg-btn\" href=\"" + esc(url) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"event.stopPropagation()\">Messenger</a>";
   }
 
+  function paymentStatusPill(row) {
+    var raw = row && row.total_balance;
+    var balance = raw == null || raw === "" ? 0 : Number(raw);
+    if (isNaN(balance)) balance = 0;
+    if (balance <= 0) return "<span class=\"master-pay-pill is-paid\">Paid</span>";
+    return "<span class=\"master-pay-pill is-unpaid\">Unpaid</span>";
+  }
+
   function paymentDetectedButton(row) {
     var open = masterPayMap && row && masterPayMap[row.id];
     if (!open) return "";
@@ -1372,11 +1380,11 @@
         ? " " + list.length
         : " <span class=\"master-count\">" + list.length + "</span>";
       if (!list.length) {
-        if (!disconnectedOnly) body += "<tr class=\"master-group\"><td colspan=\"12\">" + status + countMark + "</td></tr>";
+        if (!disconnectedOnly) body += "<tr class=\"master-group\"><td colspan=\"13\">" + status + countMark + "</td></tr>";
         return;
       }
       if (seen >= ui[shownKey]) return;
-      body += "<tr class=\"master-group\"><td colspan=\"12\">" + status + countMark + "</td></tr>";
+      body += "<tr class=\"master-group\"><td colspan=\"13\">" + status + countMark + "</td></tr>";
       list.forEach(function (row) {
         if (seen >= ui[shownKey]) return;
         seen += 1;
@@ -1387,6 +1395,7 @@
         var stripe = seen % 2 === 0 ? " is-alt" : "";
         body += "<tr class=\"master-row" + stripe + picked + "\" data-master-id=\"" + esc(row.id) + "\">" +
           "<td data-label=\"Status\">" + accountStatusPill(row) + "</td>" +
+          "<td data-label=\"Payment\">" + paymentStatusPill(row) + "</td>" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
           "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
           "<td>" + (messengerButton(row) ? messengerButton(row) + " " : "") + paymentDetectedButton(row) + "<span class=\"status-dot is-" + mark + "\"></span> " + esc(title || "Unnamed") + "</td>" +
@@ -1419,9 +1428,9 @@
       "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
       "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
       "<div class=\"table-card fb-table master-sheet\"><table><thead><tr>" +
-      "<th>Status</th><th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
+      "<th>Status</th><th>Payment</th><th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr></thead><tbody>" +
-      (body || "<tr><td colspan=\"12\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
+      (body || "<tr><td colspan=\"13\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
       (selected ? masterDetailShell(selected) : "") +
       "</div>" + more
     );
@@ -1505,7 +1514,7 @@
       "<button type=\"button\" class=\"btn secondary\" id=\"master-close\">Close</button>" +
       "<h2>" + esc(title) + "</h2>" +
       "<p class=\"muted\">" + esc(row.account_number || "No account number") + "</p>" +
-      "<p><span class=\"master-badge is-" + kind + "\">" + label + "</span> <strong>" + esc(pesoBalanceText(row.total_balance)) + "</strong></p>" +
+      "<p><span class=\"master-badge is-" + kind + "\">" + label + "</span> " + paymentStatusPill(row) + " <strong>" + esc(pesoBalanceText(row.total_balance)) + "</strong></p>" +
       (messengerInboxUrl(row.messenger) ? "<p>" + messengerButton(row) + "</p>" : "") +
       "</div>" +
       "<div class=\"master-actions\" id=\"master-actions\"></div>" +
@@ -5613,6 +5622,7 @@
     }).then(function (result) {
       if (result.error) return flash(errText(result.error));
       flash(action === "approve" ? "Payment posted. The receipt was created and not sent." : "Submission updated.", true);
+      masterPayMap = null;
       renderPaymentVerification();
     });
   }
@@ -5772,6 +5782,7 @@
         db.rpc("admin_reverse_payment", { p_payment_id: button.getAttribute("data-reverse"), p_reason: reason }).then(function (result) {
           if (result.error) return flash(errText(result.error));
           flash("Payment reversed. The original row was kept.", true);
+          masterPayMap = null;
           renderPayments();
         });
       };
@@ -9821,8 +9832,14 @@ var names = { left: "left", right: "right", nod: "nod" };
     if (current.name === "ops") return renderOps();
     if (current.name === "inbox") return renderInbox();
     if (current.name === "unprocessed") return renderUnpaid();
-    if (current.name === "masterlist") return renderMasterlist("customers");
-    if (current.name === "disconnected") return renderMasterlist("disconnected");
+    if (current.name === "masterlist") {
+      masterPayMap = null;
+      return renderMasterlist("customers");
+    }
+    if (current.name === "disconnected") {
+      masterPayMap = null;
+      return renderMasterlist("disconnected");
+    }
     if (current.name === "for-disconnect") return renderForDisconnect();
     if (current.name === "staff") return renderStaff();
     if (current.name === "modems") return renderModems();

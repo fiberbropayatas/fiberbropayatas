@@ -2440,6 +2440,17 @@ body.admin-app .master-msg-btn:hover {
   color: #1d4ed8;
   border-color: #bfdbfe;
 }
+.master-pay-pill {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.12rem 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.master-pay-pill.is-paid { background: #e7f6ee; color: #0b7a32; }
+.master-pay-pill.is-unpaid { background: #fdecea; color: #9d1020; }
 .master-pay-btn {
   display: inline-block;
   margin-right: 0.35rem;
