@@ -1164,6 +1164,18 @@
     parent.appendChild(button);
   }
 
+  function messengerInboxUrl(value) {
+    var text = String(value || "").trim();
+    if (!/^https?:\/\//i.test(text)) return "";
+    return text;
+  }
+
+  function messengerButton(row) {
+    var url = messengerInboxUrl(row && row.messenger);
+    if (!url) return "";
+    return "<a class=\"btn secondary master-msg-btn\" href=\"" + esc(url) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"event.stopPropagation()\">Messenger</a>";
+  }
+
   function renderMasterlist(mode) {
     var disconnectedOnly = mode === "disconnected";
     if (!disconnectedOnly) {
@@ -1344,7 +1356,7 @@
           "<td data-label=\"Status\">" + accountStatusPill(row) + "</td>" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
           "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
-          "<td><span class=\"status-dot is-" + mark + "\"></span> " + esc(title || "Unnamed") + "</td>" +
+          "<td>" + (messengerButton(row) ? messengerButton(row) + " " : "") + "<span class=\"status-dot is-" + mark + "\"></span> " + esc(title || "Unnamed") + "</td>" +
           "<td>" + esc(row.fb_account || "") + "</td>" +
           "<td>" + esc(row.area || "") + "</td>" +
           "<td>" + esc(masterDate(row.installation_date)) + "</td>" +
@@ -1418,6 +1430,9 @@
         renderMasterlist(mode);
       };
     });
+    app.querySelectorAll(".master-msg-btn").forEach(function (link) {
+      link.onclick = function (event) { event.stopPropagation(); };
+    });
     if (selected) wireMasterDetail(selected, mode);
     if (!masterEscBound) {
       masterEscBound = true;
@@ -1448,6 +1463,7 @@
       "<h2>" + esc(title) + "</h2>" +
       "<p class=\"muted\">" + esc(row.account_number || "No account number") + "</p>" +
       "<p><span class=\"master-badge is-" + kind + "\">" + label + "</span> <strong>" + esc(pesoBalanceText(row.total_balance)) + "</strong></p>" +
+      (messengerInboxUrl(row.messenger) ? "<p>" + messengerButton(row) + "</p>" : "") +
       "</div>" +
       "<div class=\"master-actions\" id=\"master-actions\"></div>" +
       "<p class=\"master-archive\"><button type=\"button\" class=\"btn secondary\" id=\"master-archive\">Archive Subscriber</button></p>" +
@@ -2896,7 +2912,7 @@
     return next(0);
   }
 
-  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,area,stage,due_date_number,monthly_bill,fb_account,installation_date,current_due_date,total_balance,pppoe,for_disconnection,referral_account,account_status,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,balance_status,price";
+  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,area,stage,due_date_number,monthly_bill,fb_account,messenger,installation_date,current_due_date,total_balance,pppoe,for_disconnection,referral_account,account_status,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,balance_status,price";
   var corePromise = null;
   var rosterPromise = null;
   var coreToken = null;
