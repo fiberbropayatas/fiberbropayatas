@@ -226,6 +226,17 @@
     return fromDay(manilaDay);
   }
 
+  function formatPeriodLabel(period) {
+    if (period == null || period === "") return period == null ? "" : String(period);
+    var text = String(period).trim();
+    var match = /^(\d{4})-(\d{2})$/.exec(text);
+    if (!match) return text;
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    var monthIndex = Number(match[2]) - 1;
+    if (monthIndex < 0 || monthIndex > 11) return text;
+    return months[monthIndex] + " " + match[1];
+  }
+
   function historyValue(field, value) {
     if (field === "valid_id_path") {
       if (value == null || String(value).trim() === "") return "(blank)";
@@ -1818,14 +1829,7 @@
           ui[sortKey] = "";
           renderMasterlist(mode);
         };
-        app.querySelectorAll("[data-master-id]").forEach(function (rowEl) {
-          rowEl.onclick = function () {
-            masterDetailId = rowEl.getAttribute("data-master-id") || "";
-            masterProfileTab = "profile";
-            masterHist = { id: masterDetailId };
-            renderMasterlist(mode);
-          };
-        });
+        bindMasterRowClicks(app, mode);
         app.querySelectorAll(".master-msg-btn").forEach(function (link) {
           link.onclick = function (event) { event.stopPropagation(); };
         });
@@ -1972,14 +1976,7 @@
     if (exportButton) exportButton.onclick = function () { exportMasterCsv(); };
     var importButton = document.getElementById("master-import");
     if (importButton) importButton.onclick = function () { openMasterImport(mode); };
-    app.querySelectorAll("[data-master-id]").forEach(function (rowEl) {
-      rowEl.onclick = function () {
-        masterDetailId = rowEl.getAttribute("data-master-id") || "";
-        masterProfileTab = "profile";
-        masterHist = { id: masterDetailId };
-        renderMasterlist(mode);
-      };
-    });
+    bindMasterRowClicks(app, mode);
     app.querySelectorAll(".master-msg-btn").forEach(function (link) {
       link.onclick = function (event) { event.stopPropagation(); };
     });
@@ -2002,9 +1999,7 @@
         if (name !== "masterlist" && name !== "disconnected") return;
         if (masterNestedLayerOpen()) return;
         event.preventDefault();
-        masterDetailId = "";
-        masterProfileTab = "profile";
-        renderMasterlist(name === "disconnected" ? "disconnected" : "customers");
+        closeMasterProfile(name === "disconnected" ? "disconnected" : "customers");
       });
     }
   }
@@ -2083,11 +2078,62 @@
     return n < 0 ? "₱-" + text : "₱" + text;
   }
 
+  function masterCustomerById(id) {
+    var found = null;
+    (state.customers || []).forEach(function (row) {
+      if (row.id === id) found = row;
+    });
+    return found;
+  }
+
+  function markMasterSelectedRow(id) {
+    document.querySelectorAll(".master-row.is-selected").forEach(function (rowEl) {
+      rowEl.classList.remove("is-selected");
+    });
+    if (!id) return;
+    var selectedRow = document.querySelector(".master-row[data-master-id=\"" + id + "\"]");
+    if (selectedRow) selectedRow.classList.add("is-selected");
+  }
+
+  function unmountMasterProfileLayers() {
+    ["master-note-modal", "master-promissory-modal", "master-detail"].forEach(function (id) {
+      var layer = document.getElementById(id);
+      if (layer) layer.remove();
+    });
+  }
+
+  function bindMasterRowClicks(root, mode) {
+    (root || document).querySelectorAll("[data-master-id]").forEach(function (rowEl) {
+      rowEl.onclick = function () {
+        openMasterProfile(rowEl.getAttribute("data-master-id") || "", mode);
+      };
+    });
+  }
+
+  function openMasterProfile(id, mode) {
+    var row = masterCustomerById(id);
+    if (!row) return;
+    masterDetailId = id;
+    masterProfileTab = "profile";
+    masterHist = { id: id };
+    masterEditCustomer = null;
+    unmountMasterProfileLayers();
+    markMasterSelectedRow(id);
+    var holder = document.createElement("div");
+    holder.innerHTML = masterDetailShell(row);
+    var modal = holder.firstElementChild;
+    if (!modal) return;
+    modal.setAttribute("data-admin-portal", "page");
+    document.body.appendChild(modal);
+    wireMasterDetail(row, mode);
+  }
+
   function closeMasterProfile(mode) {
     masterDetailId = "";
     masterProfileTab = "profile";
     masterEditCustomer = null;
-    renderMasterlist(mode);
+    unmountMasterProfileLayers();
+    markMasterSelectedRow("");
   }
 
   function showMasterProfileTab(tab, row) {
@@ -2221,6 +2267,34 @@
       "<p class=\"muted\">Loading editor…</p></div>";
   }
 
+  function bindMasterProfileTabs(row) {
+    document.querySelectorAll("[data-master-tab]").forEach(function (button) {
+      button.onclick = function () { showMasterProfileTab(button.getAttribute("data-master-tab"), row); };
+    });
+  }
+
+  function refreshMasterProfilePanel(row, extra, note) {
+    var root = document.getElementById("master-detail");
+    if (!root) return;
+    var panel = root.querySelector("[data-master-panel=\"profile\"]");
+    if (!panel) return;
+    var hidden = panel.hidden;
+    panel.innerHTML = masterInfoHtml(row, extra) + masterNotesHtml(note) +
+      "<div class=\"master-profile-shortcuts\">" +
+      "<button type=\"button\" class=\"btn secondary\" data-master-tab=\"billing\">View Billing History</button>" +
+      "<button type=\"button\" class=\"btn secondary\" data-master-tab=\"payments\">View Payment History</button>" +
+      "</div>" +
+      "<div id=\"master-profile-extras\"></div>";
+    panel.hidden = hidden;
+    bindMessengerCopy(panel);
+    wireMasterNotes(row, note);
+    portalMasterNestedModals();
+    wireManualSections(document);
+    wireMasterPromissory(row);
+    bindMasterProfileTabs(row);
+    loadMasterExtras(row, extra);
+  }
+
   function loadMasterHistories(row) {
     var box = document.getElementById("master-detail-body");
     if (!box || !db) return;
@@ -2231,24 +2305,20 @@
     ensureMasterPromissoryModal();
     box.innerHTML = masterProfilePanelsHtml(row, row, row.reminder || "");
     bindMessengerCopy(box);
+    wireMasterNotes(row, row.reminder || "");
+    portalMasterNestedModals();
+    wireManualSections(document);
+    wireMasterPromissory(row);
+    bindMasterProfileTabs(row);
+    showMasterProfileTab(masterProfileTab, row);
+    loadMasterBills(row);
+    loadMasterPays(row);
+    loadMasterExtras(row, row);
     db.from("customers").select("*").eq("id", row.id).single().then(function (result) {
       if (row.id !== masterDetailId || !document.getElementById("master-detail-body")) return;
       var extra = result.error ? row : (result.data || row);
       masterEditCustomer = extra;
-      var note = extra.reminder || row.reminder || "";
-      box.innerHTML = masterProfilePanelsHtml(row, extra, note);
-      bindMessengerCopy(box);
-      wireMasterNotes(row, note);
-      portalMasterNestedModals();
-      wireManualSections(document);
-      wireMasterPromissory(row);
-      document.querySelectorAll("[data-master-tab]").forEach(function (button) {
-        button.onclick = function () { showMasterProfileTab(button.getAttribute("data-master-tab"), row); };
-      });
-      showMasterProfileTab(masterProfileTab, row);
-      loadMasterBills(row);
-      loadMasterPays(row);
-      loadMasterExtras(row, extra);
+      refreshMasterProfilePanel(row, extra, extra.reminder || row.reminder || "");
     });
   }
 
@@ -2298,6 +2368,8 @@
     db.from("customers").update({ stage: "archived" }).eq("id", row.id).then(function (result) {
       if (result.error) return flash(errText(result.error));
       masterDetailId = "";
+      unmountMasterProfileLayers();
+      markMasterSelectedRow("");
       flash("Subscriber archived.", true);
       rosterPromise = null;
       loadRoster().then(function () { renderMasterlist(mode); });
@@ -2814,7 +2886,7 @@
       var action = bill.id
         ? "<button type=\"button\" class=\"btn secondary\" data-master-soa=\"" + esc(bill.id) + "\" data-customer=\"" + esc(customerId || "") + "\">Open SOA</button>"
         : "";
-      return "<tr><td>" + esc(bill.period || "") + "</td><td>" + esc(bill.bill_number || "") + "</td><td>" + esc(pesoBalanceText(bill.amount)) + "</td><td>" + esc(pesoBalanceText(bill.previous_balance || 0)) + "</td><td>" + esc(pesoBalanceText(billTotalDue(bill))) + "</td><td>" + esc(formatShortDate(bill.due_date) || bill.due_date || "") + "</td><td>" + billDot(bill.status) + "</td><td>" + action + "</td></tr>";
+      return "<tr><td>" + esc(formatPeriodLabel(bill.period) || "") + "</td><td>" + esc(bill.bill_number || "") + "</td><td>" + esc(pesoBalanceText(bill.amount)) + "</td><td>" + esc(pesoBalanceText(bill.previous_balance || 0)) + "</td><td>" + esc(pesoBalanceText(billTotalDue(bill))) + "</td><td>" + esc(formatShortDate(bill.due_date) || bill.due_date || "") + "</td><td>" + billDot(bill.status) + "</td><td>" + action + "</td></tr>";
     }).join("");
     return "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3>" +
       (body ? "<table class=\"mini\"><thead><tr><th>Period</th><th>Bill number</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due date</th><th>Status</th><th></th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No bills yet.</p>") +
@@ -2907,7 +2979,7 @@
         "<td>" + esc(promissory ? (formatShortDate(item.promised) || "—") : "—") + "</td>" +
         "<td>" + esc(promissory ? (item.level || "—") : "—") + "</td>" +
         "<td>" + statusCell + "</td>" +
-        "<td>" + esc(item.period || "—") + "</td>" +
+        "<td>" + esc(formatPeriodLabel(item.period) || "—") + "</td>" +
         "<td class=\"master-pay-notes\">" + esc(item.notes || "—") + "</td>" +
         "<td>" + esc(promissory ? "—" : receipt) + "</td>" +
         "<td>" + (actions || "") + "</td></tr>";
@@ -2973,7 +3045,7 @@
         var options = "<option value=\"\">Oldest open invoice</option>";
         (result.data || []).forEach(function (bill) {
           var due = Number(bill.amount || 0) + Number(bill.previous_balance || 0);
-          options += "<option value=\"" + esc(bill.id) + "\">" + esc(bill.bill_number || bill.period || "Invoice") + " · " + esc(money(due)) + "</option>";
+          options += "<option value=\"" + esc(bill.id) + "\">" + esc(bill.bill_number || formatPeriodLabel(bill.period) || "Invoice") + " · " + esc(money(due)) + "</option>";
         });
         invoiceSelect.innerHTML = options;
       });
@@ -4763,7 +4835,7 @@
     }
     var custom = document.getElementById("bill-custom");
     if (custom && document.activeElement !== custom) custom.value = period;
-    if (note) note.textContent = "Collection rate is confirmed payments divided by billed invoice amounts for " + period + ", excluding void. Outstanding is unpaid and pending invoice amounts for that period. Collected can include payments for other periods.";
+    if (note) note.textContent = "Collection rate is confirmed payments divided by billed invoice amounts for " + (formatPeriodLabel(period) || period) + ", excluding void. Outstanding is unpaid and pending invoice amounts for that period. Collected can include payments for other periods.";
     if (!ring) return;
     var length = 2 * Math.PI * 46;
     ring.style.strokeDasharray = String(length);
@@ -4863,10 +4935,10 @@
     dueSoon.forEach(function (bill) {
       var person = bill.customers || {};
       var dueAmount = window.FiberBroSoa ? FiberBroSoa.dueFor(bill, payments, newest) : Number(bill.amount) || 0;
-      var message = "Hi " + (person.name || "customer") + ", here is your SOA for " + (bill.period_label || bill.period || "") + ". Bill " + (bill.bill_number || "—") + ". Amount " + money(dueAmount) + ". Due " + (bill.due_date || "—") + ". Please pay by GCash. Thank you, FiberBro.";
+      var message = "Hi " + (person.name || "customer") + ", here is your SOA for " + (bill.period_label || formatPeriodLabel(bill.period) || "") + ". Bill " + (bill.bill_number || "—") + ". Amount " + money(dueAmount) + ". Due " + (bill.due_date || "—") + ". Please pay by GCash. Thank you, FiberBro.";
       var line = document.createElement("p");
       line.appendChild(dashEl("strong", "", person.name || "Customer"));
-      line.appendChild(document.createTextNode(" · " + (bill.period_label || bill.period || "") + " · " + money(bill.amount) + " "));
+      line.appendChild(document.createTextNode(" · " + (bill.period_label || formatPeriodLabel(bill.period) || "") + " · " + money(bill.amount) + " "));
       var button = document.createElement("button");
       button.type = "button";
       button.className = "btn secondary";
@@ -5012,7 +5084,7 @@
       events.push({
         at: inv.created_at || inv.due_date || "",
         kind: "Bill",
-        label: inv.period || "",
+        label: formatPeriodLabel(inv.period) || inv.period || "",
         method: "",
         status: inv.status || "",
         charge: Number(inv.amount) || 0,
@@ -5247,7 +5319,7 @@
         return "<tr class=\"tone-row tone-" + tone[0] + "\" data-search=\"" + esc(searchBlob(row)) + "\" data-status=\"" + esc(row.status) + "\" data-period=\"" + esc(row.period) + "\" data-month=\"" + esc(String(row.period || row.due_date || "").slice(5, 7)) + "\" data-year=\"" + esc(String(row.period || row.due_date || "").slice(0, 4)) + "\" data-bucket=\"" + esc(row._bucket) + "\">" +
           "<td data-label=\"Customer\">" + esc(person.name || "") + "<br><span class=\"muted\">" + esc(person.account_number || "") + "</span></td>" +
           "<td data-label=\"Facebook name\">" + facebookCell(person, row) + "</td>" +
-          "<td data-label=\"Period\">" + esc(row.period) + "</td><td data-label=\"Amount\">" + esc(money(row.amount)) + "</td>" +
+          "<td data-label=\"Period\">" + esc(formatPeriodLabel(row.period) || row.period || "") + "</td><td data-label=\"Amount\">" + esc(money(row.amount)) + "</td>" +
           "<td data-label=\"Old balance\">" + esc(money(row.previous_balance || 0)) + (newestOpen[row.customer_id] && newestOpen[row.customer_id].id !== row.id && Number(row.previous_balance) ? " <span class=\"muted\">on newer bill</span>" : "") + "</td>" +
           "<td data-label=\"Total due\">" + esc(money(rowDue(row))) + "</td>" +
           "<td data-label=\"Due\">" + esc(row.due_date || "—") + "</td><td data-label=\"Status\">" + toneChip(tone[0], tone[1]) + " " + statusPill(row._bucket === "grace" || row._bucket === "overdue" ? row._bucket : row.status) + "</td>" +
@@ -5581,7 +5653,7 @@
     var subject = "FiberBro SOA " + String((person && person.account_number) || "");
     var body = [
       "Account: " + String((person && person.account_number) || ""),
-      "Billing period: " + String((details && details.period) || ""),
+      "Billing period: " + String(formatPeriodLabel(details && details.period) || (details && details.period) || ""),
       "Amount due: " + String((details && details.amount) || ""),
       "Due date: " + String((details && details.due) || ""),
       "Message SOA on Messenger, or open this connect link:",
@@ -5671,7 +5743,7 @@
         var body = shown.map(function (row) {
           var person = row.customers || {};
           var label = row._bucket === "overdue" ? "Overdue" : "Grace";
-          return "<tr><td>" + esc(person.name || "") + "</td><td>" + esc(person.account_number || "") + "</td><td>" + esc(row.period || "") + "</td><td>" + esc(row.due_date || "—") + "</td><td>" + esc(money(row._due)) + "</td><td>" + esc(label) + messengerWindowCell(person, { period: row.period, amount: money(row._due), due: row.due_date }) + "</td></tr>";
+          return "<tr><td>" + esc(person.name || "") + "</td><td>" + esc(person.account_number || "") + "</td><td>" + esc(formatPeriodLabel(row.period) || row.period || "") + "</td><td>" + esc(row.due_date || "—") + "</td><td>" + esc(money(row._due)) + "</td><td>" + esc(label) + messengerWindowCell(person, { period: row.period, amount: money(row._due), due: row.due_date }) + "</td></tr>";
         }).join("");
         var table = document.getElementById("reminder-rows");
         var count = document.getElementById("reminder-count");
@@ -6574,7 +6646,7 @@
       var options = openBills.map(function (bill) {
         var due = Number(bill.amount || 0) + Number(bill.previous_balance || 0);
         var selectedBill = (row.invoice_id && row.invoice_id === bill.id) || (!row.invoice_id && openBills[0] && openBills[0].id === bill.id);
-        return "<option value=\"" + bill.id + "\"" + (selectedBill ? " selected" : "") + ">" + esc(bill.bill_number || bill.period_label || bill.period) + " · " + esc(money(due)) + "</option>";
+        return "<option value=\"" + bill.id + "\"" + (selectedBill ? " selected" : "") + ">" + esc(bill.bill_number || bill.period_label || formatPeriodLabel(bill.period) || bill.period) + " · " + esc(money(due)) + "</option>";
       }).join("") || "<option value=\"\">No open bill</option>";
       var amount = row.ocr_amount || row.submitted_amount || "";
       var reference = row.ocr_ref || row.submitted_ref || "";
@@ -6747,7 +6819,7 @@
         "<td>" + esc(formatShortDate(row.event_date) || formatShortDate(row.event_at) || "—") + "</td>" +
         "<td><strong>" + esc(person.name || "Customer") + "</strong></td>" +
         "<td class=\"pay-mono\">" + esc(person.account_number || "—") + "</td>" +
-        "<td>" + esc(row.bill_period || "—") + "</td>" +
+        "<td>" + esc(formatPeriodLabel(row.bill_period) || "—") + "</td>" +
         "<td>" + typeMethod + "</td>" +
         "<td class=\"pay-amount\">" + (promissory ? "—" : esc(money(row.amount))) + "</td>" +
         "<td class=\"pay-mono\">" + esc(row.reference_no || "—") + "</td>" +
@@ -6899,7 +6971,7 @@
         "<td>" + esc(formatShortDate(row.submitted_at) || "—") + "</td>" +
         "<td><strong>" + esc(person.name || "Customer") + "</strong></td>" +
         "<td class=\"pay-mono\">" + esc(person.account_number || "—") + "</td>" +
-        "<td>" + esc(bill.period || "—") + "</td>" +
+        "<td>" + esc(formatPeriodLabel(bill.period) || "—") + "</td>" +
         "<td class=\"pay-amount\">" + esc(money(row.amount)) + "</td>" +
         "<td>" + esc(row.method || "—") + "</td>" +
         "<td class=\"pay-mono\">" + esc(row.reference_no || "—") + "</td>" +
@@ -6990,7 +7062,7 @@
       db.from("invoices").select("id, period, amount, status").eq("customer_id", event.target.value).in("status", ["unpaid", "pending"]).then(function (bills) {
         var select = document.getElementById("cash-invoice");
         select.innerHTML = (bills.data || []).map(function (bill) {
-          return "<option value=\"" + bill.id + "\" data-amount=\"" + bill.amount + "\">" + esc(bill.period) + " · " + esc(money(bill.amount)) + "</option>";
+          return "<option value=\"" + bill.id + "\" data-amount=\"" + bill.amount + "\">" + esc(formatPeriodLabel(bill.period) || bill.period) + " · " + esc(money(bill.amount)) + "</option>";
         }).join("") || "<option value=\"\">No open bill</option>";
         var first = select.options[0];
         if (first && first.getAttribute("data-amount")) document.getElementById("cash-amount").value = first.getAttribute("data-amount");
@@ -7644,7 +7716,7 @@
 
   function billsCard(customer) {
     var rows = (state.invoices || []).map(function (bill) {
-      return "<li>" + esc(bill.period) + " · " + esc(money(bill.amount)) + " · " + statusPill(bill.status) + "</li>";
+      return "<li>" + esc(formatPeriodLabel(bill.period) || bill.period) + " · " + esc(money(bill.amount)) + " · " + statusPill(bill.status) + "</li>";
     }).join("");
     var pays = (state.pays || []).map(function (pay) {
       return "<li>" + esc(money(pay.amount)) + " · " + esc(pay.method) + " · " + statusPill(pay.status) + " · " + esc(pay.reference_no || "") + "</li>";
