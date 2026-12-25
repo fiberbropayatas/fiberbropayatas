@@ -2492,6 +2492,29 @@ body.admin-app .tabs button.pay-tab-alert,
   padding: 0.18rem 0.5rem;
 }
 .master-msg-icon { width: 14px; height: 14px; display: block; }
+.master-dup-badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: #fff4e5;
+  color: #9a5b00;
+  border: 1px solid #f0d2a2;
+  font-size: 0.68rem;
+  font-weight: 800;
+  vertical-align: middle;
+}
+.dup-banner {
+  margin: 0.35rem 0 0;
+  padding: 0.4rem 0.55rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+.dup-banner.is-error { background: #fdecea; color: #9d1020; border: 1px solid #f3c1c1; }
+.dup-banner.is-warn { background: #fff4e5; color: #7a4b00; border: 1px solid #f0d2a2; }
+.dup-banner.is-phone { background: #fff8eb; color: #9a5b00; border: 1px solid #f0d2a2; }
+.dup-confirm { display: flex; gap: 0.4rem; align-items: flex-start; margin-top: 0.4rem; font-weight: 600; }
 body.admin-app .master-msg-btn,
 body.admin-app .master-msg-btn:hover {
   background: #eff6ff;
