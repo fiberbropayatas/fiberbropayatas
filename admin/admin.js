@@ -134,7 +134,7 @@
   var sessionEmail = "";
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", discQ: "", discAgent: "", disconnectAccount: "", masterInstallSort: "", discInstallSort: "", masterFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", installFrom: "", installTo: "", dc: "", group: "" }, discFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", installFrom: "", installTo: "", dc: "", group: "" } };
+  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", discQ: "", discAgent: "", disconnectAccount: "", masterInstallSort: "", discInstallSort: "", masterFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" }, discFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" } };
   var gcashUi = { account: "", q: "", from: "", to: "", detail: "", add: false, totals: null, books: {}, timer: 0, esc: false };
   var logUi = { account: "", q: "", from: "", to: "", add: false, totals: null, timer: 0, focusQ: false };
   var masterDetailId = "";
@@ -1035,6 +1035,175 @@
   function isArchived(row) {
     return !!(row && row.stage === "archived");
   }
+
+  function normalizeNameForDuplicateCheck(name) {
+    return String(name || "")
+      .trim()
+      .replace(/\((?:disconnected|active|free|newly installed|reconnected)\)/gi, " ")
+      .replace(/[^\w\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function normalizeAccountNumber(acct) {
+    return String(acct || "").trim().toUpperCase();
+  }
+
+  function normalizePhone(phone) {
+    var digits = String(phone || "").replace(/\D/g, "");
+    if (digits.length > 10) digits = digits.slice(-10);
+    return digits;
+  }
+
+  function customerDupName(row) {
+    return (row && (row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim())) || "";
+  }
+
+  function liveCustomersExcept(exceptId) {
+    return (state.customers || []).filter(function (row) {
+      return row && !isArchived(row) && (!exceptId || row.id !== exceptId);
+    });
+  }
+
+  function findDuplicateAccounts(account, exceptId) {
+    var key = normalizeAccountNumber(account);
+    if (!key) return [];
+    return liveCustomersExcept(exceptId).filter(function (row) {
+      return normalizeAccountNumber(row.account_number) === key;
+    });
+  }
+
+  function findDuplicateNames(name, exceptId) {
+    var key = normalizeNameForDuplicateCheck(name);
+    if (!key) return [];
+    return liveCustomersExcept(exceptId).filter(function (row) {
+      return normalizeNameForDuplicateCheck(customerDupName(row)) === key;
+    });
+  }
+
+  function findDuplicatePhones(phone, exceptId) {
+    var key = normalizePhone(phone);
+    if (key.length < 10) return [];
+    return liveCustomersExcept(exceptId).filter(function (row) {
+      return normalizePhone(row.mobile) === key || normalizePhone(row.contact_number) === key;
+    });
+  }
+
+  function duplicateAccountText(rows) {
+    return rows.map(function (row) {
+      return (row.account_number || "No account") + " · " + (customerDupName(row) || "Unnamed");
+    }).join("; ");
+  }
+
+  function duplicateNameHtml(rows) {
+    return rows.map(function (row) {
+      var bits = [row.account_number || "No account", customerDupName(row) || "Unnamed", row.account_status || "No status"];
+      if (row.address) bits.push(row.address);
+      return esc(bits.join(" · "));
+    }).join("<br>");
+  }
+
+  function duplicatePhoneText(rows) {
+    return rows.map(function (row) {
+      return (row.account_number || "No account") + " · " + (customerDupName(row) || "Unnamed") + " · " + (row.account_status || "No status");
+    }).join("; ");
+  }
+
+  function confirmNameDuplicate(name, exceptId) {
+    var matches = findDuplicateNames(name, exceptId);
+    if (!matches.length) return true;
+    return window.confirm("This name matches an existing account:\n" + duplicatePhoneText(matches) + "\n\nSave this as a separate account with the same name?");
+  }
+
+  function duplicateNameBadge(row) {
+    var matches = findDuplicateNames(customerDupName(row), row.id);
+    if (!matches.length) return "";
+    var tip = matches.map(function (item) {
+      return (item.account_number || "No account") + " · " + (item.account_status || "No status");
+    }).join("; ");
+    return " <span class=\"master-dup-badge\" title=\"" + esc(tip) + "\">Duplicate</span>";
+  }
+
+  function duplicateFormName(payload) {
+    if (payload && payload.name) return payload.name;
+    return [payload && payload.first_name, payload && payload.middle_initial, payload && payload.last_name].filter(Boolean).join(" ");
+  }
+
+  function customerDuplicateBlock(payload, exceptId, confirmed) {
+    var accounts = findDuplicateAccounts(payload && payload.account_number, exceptId);
+    if (accounts.length) {
+      flash("Account number already belongs to " + duplicateAccountText(accounts) + ".");
+      return true;
+    }
+    var names = findDuplicateNames(duplicateFormName(payload), exceptId);
+    if (names.length && !confirmed) {
+      flash("This name matches an existing account. Confirm it is a separate account before saving.");
+      return true;
+    }
+    return false;
+  }
+
+  function paintDuplicateChecks(exceptId) {
+    var nameInput = document.getElementById("f-name");
+    var firstInput = document.getElementById("f-first_name");
+    var lastInput = document.getElementById("f-last_name");
+    var accountInput = document.getElementById("f-account_number");
+    var mobileInput = document.getElementById("f-mobile");
+    var contactInput = document.getElementById("f-contact_number");
+    var typedName = (nameInput && nameInput.value) || [firstInput && firstInput.value, lastInput && lastInput.value].filter(Boolean).join(" ");
+    var nameBox = document.getElementById("dup-name-warn");
+    var accountBox = document.getElementById("dup-account-error");
+    var phoneBox = document.getElementById("dup-phone-note");
+    var nameMatches = findDuplicateNames(typedName, exceptId);
+    var previousName = nameBox ? nameBox.getAttribute("data-dup-name") : "";
+    var keepConfirm = previousName === typedName && document.getElementById("dup-name-confirm") && document.getElementById("dup-name-confirm").checked;
+    if (nameBox) {
+      nameBox.hidden = !nameMatches.length;
+      nameBox.setAttribute("data-dup-name", typedName);
+      nameBox.innerHTML = nameMatches.length
+        ? "<strong>Possible duplicate name</strong><br>" + duplicateNameHtml(nameMatches) +
+          "<label class=\"dup-confirm\"><input type=\"checkbox\" id=\"dup-name-confirm\"" + (keepConfirm ? " checked" : "") + "> I confirm this is a separate account with the same name</label>"
+        : "";
+    }
+    var accountMatches = findDuplicateAccounts(accountInput && accountInput.value, exceptId);
+    if (accountBox) {
+      accountBox.hidden = !accountMatches.length;
+      accountBox.textContent = accountMatches.length ? "Account number already belongs to " + duplicateAccountText(accountMatches) + "." : "";
+    }
+    var phones = [];
+    [mobileInput, contactInput].forEach(function (input) {
+      findDuplicatePhones(input && input.value, exceptId).forEach(function (row) {
+        if (phones.indexOf(row) === -1) phones.push(row);
+      });
+    });
+    if (phoneBox) {
+      phoneBox.hidden = !phones.length;
+      phoneBox.textContent = phones.length ? "This phone number is also on " + duplicatePhoneText(phones) + "." : "";
+    }
+  }
+
+  function wireDuplicateChecks(customer) {
+    ["f-name", "f-first_name", "f-last_name", "f-account_number", "f-mobile", "f-contact_number"].forEach(function (id) {
+      var input = document.getElementById(id);
+      if (!input) return;
+      input.addEventListener("input", function () {
+        if (id === "f-name" || id === "f-first_name" || id === "f-last_name") {
+          var box = document.getElementById("dup-name-confirm");
+          if (box) box.checked = false;
+        }
+        paintDuplicateChecks(customer && customer.id);
+      });
+    });
+    paintDuplicateChecks(customer && customer.id);
+  }
+
+  function blockAccountDuplicate(account, exceptId) {
+    var matches = findDuplicateAccounts(account, exceptId);
+    if (!matches.length) return false;
+    window.alert("Account number already belongs to " + duplicateAccountText(matches) + ".");
+    return true;
+  }
   function flowKey(row) {
     if (isArchived(row)) return "archived";
     var ticket = state.installByCustomer && state.installByCustomer[row.id];
@@ -1277,7 +1446,7 @@
     var agentKey = disconnectedOnly ? "discAgent" : "masterAgent";
     var filterKey = disconnectedOnly ? "discFilters" : "masterFilters";
     var sortKey = disconnectedOnly ? "discInstallSort" : "masterInstallSort";
-    if (!ui[filterKey]) ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", installFrom: "", installTo: "", dc: "", group: "" };
+    if (!ui[filterKey]) ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" };
     var filters = ui[filterKey];
     var installSort = ui[sortKey] || "";
     function masterName(row) {
@@ -1440,7 +1609,7 @@
       return isNaN(n) ? "" : String(n);
     }
     function masterFiltersOn() {
-      return !!(filters.status || filters.payment || filters.balance || filters.due || filters.plan || filters.area || filters.installFrom || filters.installTo || filters.dc || filters.group || installSort);
+      return !!(filters.status || filters.payment || filters.balance || filters.due || filters.plan || filters.area || filters.name || filters.installFrom || filters.installTo || filters.dc || filters.group || installSort);
     }
     function masterFilterSelect(key, current, options) {
       var html = "<select class=\"master-col-filter\" data-master-filter=\"" + key + "\" aria-label=\"Filter " + key + "\"><option value=\"\">All</option>";
@@ -1502,6 +1671,7 @@
       if (filters.dc === "yes" && !row.for_disconnection) return false;
       if (filters.dc === "no" && row.for_disconnection) return false;
       if (filters.group && masterGroupLabel(row) !== filters.group) return false;
+      if (filters.name === "duplicates" && findDuplicateNames(customerDupName(row), row.id).length === 0) return false;
       return true;
     });
     masterExportRows = matched.slice();
@@ -1573,7 +1743,7 @@
           "<td data-label=\"Balance\" class=\"" + balanceClass + "\">" + esc(pesoBalance(row.total_balance)) + "</td>" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
           "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
-          "<td>" + (messengerButton(row) ? messengerButton(row) + " " : "") + "<span class=\"status-dot is-" + mark + "\"></span> <span class=\"" + nameClass + "\">" + esc(title || "Unnamed") + "</span></td>" +
+          "<td>" + (messengerButton(row) ? messengerButton(row) + " " : "") + "<span class=\"status-dot is-" + mark + "\"></span> <span class=\"" + nameClass + "\">" + esc(title || "Unnamed") + "</span>" + duplicateNameBadge(row) + "</td>" +
           "<td>" + esc(row.fb_account || "") + "</td>" +
           "<td>" + esc(row.area || "") + "</td>" +
           "<td>" + esc(masterDate(row.installation_date)) + "</td>" +
@@ -1609,7 +1779,7 @@
           clearBtn = null;
         }
         if (clearBtn) clearBtn.onclick = function () {
-          ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", installFrom: "", installTo: "", dc: "", group: "" };
+          ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" };
           ui[sortKey] = "";
           renderMasterlist(mode);
         };
@@ -1676,7 +1846,7 @@
       ]) + "</th>" +
       "<th>" + masterFilterSelect("due", filters.due, dueOptions.map(function (day) { return { value: String(day), label: String(day) }; })) + "</th>" +
       "<th>" + masterFilterSelect("plan", filters.plan, planOptions) + "</th>" +
-      "<th></th><th></th>" +
+      "<th>" + masterFilterSelect("name", filters.name, [{ value: "duplicates", label: "Duplicates only" }]) + "</th><th></th>" +
       "<th>" + masterFilterSelect("area", filters.area, areaOptions) + "</th>" +
       "<th><div class=\"master-date-range\"><input type=\"date\" class=\"master-date-filter\" data-master-date=\"installFrom\" aria-label=\"Installation date from\" title=\"From date\" value=\"" + esc(filters.installFrom || "") + "\"><input type=\"date\" class=\"master-date-filter\" data-master-date=\"installTo\" aria-label=\"Installation date to\" title=\"To date\" value=\"" + esc(filters.installTo || "") + "\"></div></th>" +
       "<th></th><th></th>" +
@@ -1758,7 +1928,7 @@
     };
     var clearFilters = document.getElementById("master-clear-filters");
     if (clearFilters) clearFilters.onclick = function () {
-      ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", installFrom: "", installTo: "", dc: "", group: "" };
+      ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" };
       ui[sortKey] = "";
       renderMasterlist(mode);
     };
@@ -2036,6 +2206,30 @@
     };
   }
 
+  function paintIntakeDuplicates() {
+    var nameInput = document.getElementById("in-name");
+    var mobileInput = document.getElementById("in-mobile");
+    var nameBox = document.getElementById("dup-name-warn");
+    var phoneBox = document.getElementById("dup-phone-note");
+    var typedName = nameInput ? nameInput.value : "";
+    var nameMatches = findDuplicateNames(typedName, "");
+    var previousName = nameBox ? nameBox.getAttribute("data-dup-name") : "";
+    var keepConfirm = previousName === typedName && document.getElementById("dup-name-confirm") && document.getElementById("dup-name-confirm").checked;
+    if (nameBox) {
+      nameBox.hidden = !nameMatches.length;
+      nameBox.setAttribute("data-dup-name", typedName);
+      nameBox.innerHTML = nameMatches.length
+        ? "<strong>Possible duplicate name</strong><br>" + duplicateNameHtml(nameMatches) +
+          "<label class=\"dup-confirm\"><input type=\"checkbox\" id=\"dup-name-confirm\"" + (keepConfirm ? " checked" : "") + "> I confirm this is a separate account with the same name</label>"
+        : "";
+    }
+    var phones = findDuplicatePhones(mobileInput && mobileInput.value, "");
+    if (phoneBox) {
+      phoneBox.hidden = !phones.length;
+      phoneBox.textContent = phones.length ? "This phone number is also on " + duplicatePhoneText(phones) + "." : "";
+    }
+  }
+
   function confirmMasterImport(previewRows, mode, modal) {
     var jobs = (previewRows || []).filter(function (item) { return item.action === "new" || item.action === "update"; });
     if (!jobs.length) return flash("No rows to import.");
@@ -2052,6 +2246,8 @@
         if (record.monthly_bill) payload.monthly_bill = Number(record.monthly_bill);
         if (record.due_day || record.due_date_number) payload.due_date_number = Number(record.due_day || record.due_date_number);
         if (record.plan) payload.plan = record.plan;
+        if (blockAccountDuplicate(item.account_number, item.action === "update" && item.existing ? item.existing.id : "")) throw new Error("Import stopped because of a duplicate account number.");
+        if (!confirmNameDuplicate(item.name, item.action === "update" && item.existing ? item.existing.id : "")) throw new Error("Import stopped because a duplicate name was not confirmed.");
         if (item.action === "update") {
           var existing = item.existing || {};
           if (String(existing.account_status || "").toLowerCase() === "disconnected") payload.account_status = "Disconnected";
@@ -2402,7 +2598,17 @@
     if (key === "email_address" && !value && customer.email) value = customer.email;
     var id = "f-" + key;
     if (key === "account_number" && !customer.id) {
-      return "<div class=\"field\"><label for=\"" + id + "\">Account Number</label><input id=\"" + id + "\" data-key=\"account_number\" data-type=\"text\" type=\"text\" placeholder=\"Auto (next number)\" value=\"\"></div>";
+      return "<div class=\"field\"><label for=\"" + id + "\">Account Number</label><input id=\"" + id + "\" data-key=\"account_number\" data-type=\"text\" type=\"text\" placeholder=\"Auto (next number)\" value=\"\"><p class=\"dup-banner is-error\" id=\"dup-account-error\" hidden></p></div>";
+    }
+    if (key === "account_number") {
+      return "<div class=\"field\"><label for=\"" + id + "\">Account Number</label><input id=\"" + id + "\" data-key=\"account_number\" data-type=\"text\" type=\"text\" value=\"" + esc(value || "") + "\"><p class=\"dup-banner is-error\" id=\"dup-account-error\" hidden></p></div>";
+    }
+    if (key === "name") {
+      return "<div class=\"field\"><label for=\"" + id + "\">Name</label><input id=\"" + id + "\" data-key=\"name\" data-type=\"text\" type=\"text\" value=\"" + esc(value || "") + "\"><div class=\"dup-banner is-warn\" id=\"dup-name-warn\" hidden></div></div>";
+    }
+    if (key === "mobile" || key === "contact_number") {
+      return "<div class=\"field\"><label for=\"" + id + "\">" + esc(label) + "</label><input id=\"" + id + "\" data-key=\"" + key + "\" data-type=\"text\" type=\"text\" value=\"" + esc(value || "") + "\">" +
+        (key === "mobile" ? "<p class=\"dup-banner is-phone\" id=\"dup-phone-note\" hidden></p>" : "") + "</div>";
     }
     if (type === "account_status") {
       var statuses = ["Inquiry", "In Progress", "Encoded", "Active", "Newly Installed", "Reconnected", "FREE"];
@@ -2969,6 +3175,7 @@
       });
     }
     document.getElementById("save-customer").onclick = function () { saveCustomer(customer, isNew); };
+    wireDuplicateChecks(customer);
     wireCustomerPhotos();
     if (!isNew) wireCustomerSteps(customer);
   }
@@ -2999,6 +3206,8 @@
       if (payload.last_name) parts.push(payload.last_name);
       if (!payload.name) payload.name = parts.join(" ");
     }
+    var confirmed = document.getElementById("dup-name-confirm");
+    if (customerDuplicateBlock(payload, isNew ? "" : customer.id, !!(confirmed && confirmed.checked))) return;
     var query;
     if (!payload.account_number) delete payload.account_number;
     if (isNew) {
@@ -3018,6 +3227,8 @@
 
   function moveStage(customer, next) {
     var payload = readForm();
+    var confirmed = document.getElementById("dup-name-confirm");
+    if (customerDuplicateBlock(payload, customer.id, !!(confirmed && confirmed.checked))) return;
     payload.stage = next;
     db.from("customers").update(payload).eq("id", customer.id).then(function (result) {
       if (result.error) return flash(errText(result.error));
@@ -3240,7 +3451,7 @@
     return next(0);
   }
 
-  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,area,stage,due_date_number,monthly_bill,fb_account,messenger,installation_date,current_due_date,total_balance,pppoe,for_disconnection,referral_account,account_status,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,balance_status,price";
+  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,address,area,stage,due_date_number,monthly_bill,fb_account,messenger,installation_date,current_due_date,total_balance,pppoe,for_disconnection,referral_account,account_status,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,balance_status,price";
   var corePromise = null;
   var rosterPromise = null;
   var coreToken = null;
@@ -8076,8 +8287,8 @@
         "<button class=\"btn\" type=\"submit\">Open ticket</button></form>") +
         entryPopup("intake-modal", "New customer", "Creates the customer and an installation ticket. Data privacy consent is required.",
         "<form id=\"intake-form\" class=\"grid two\">" +
-        "<div class=\"field\"><label>Name</label><input id=\"in-name\" required></div>" +
-        "<div class=\"field\"><label>Mobile</label><input id=\"in-mobile\"></div>" +
+        "<div class=\"field\"><label>Name</label><input id=\"in-name\" required><div class=\"dup-banner is-warn\" id=\"dup-name-warn\" hidden></div></div>" +
+        "<div class=\"field\"><label>Mobile</label><input id=\"in-mobile\"><p class=\"dup-banner is-phone\" id=\"dup-phone-note\" hidden></p></div>" +
         "<div class=\"field\"><label>Location</label><select id=\"in-location\"><option value=\"\">Select</option><option>Payatas</option><option>Maligaya</option><option>Pampanga</option></select></div>" +
         "<div class=\"field\"><label>Investor</label><select id=\"in-investor\"><option value=\"\">None yet</option>" + investors.map(function (row) { return "<option value=\"" + row.id + "\">" + esc((row.code ? row.code + " · " : "") + row.name) + "</option>"; }).join("") + "</select></div>" +
         "<div class=\"field\"><label>Referral source</label><input id=\"in-source\"></div>" +
@@ -8103,8 +8314,21 @@
           renderOps();
         });
       };
+      ["in-name", "in-mobile"].forEach(function (id) {
+        var input = document.getElementById(id);
+        if (!input) return;
+        input.addEventListener("input", function () { paintIntakeDuplicates(); });
+      });
+      paintIntakeDuplicates();
       document.getElementById("intake-form").onsubmit = function (event) {
         event.preventDefault();
+        var intakeName = document.getElementById("in-name").value.trim();
+        var nameMatches = findDuplicateNames(intakeName, "");
+        var confirmBox = document.getElementById("dup-name-confirm");
+        if (nameMatches.length && !(confirmBox && confirmBox.checked)) {
+          paintIntakeDuplicates();
+          return flash("This name matches an existing account. Confirm it is a separate account before saving.");
+        }
         db.rpc("intake_new_client", {
           p_name: document.getElementById("in-name").value.trim(),
           p_mobile: document.getElementById("in-mobile").value.trim(),
