@@ -220,8 +220,8 @@
       "<div class=\"who\" style=\"margin-top:14px\"><p><strong>Name:</strong> " + esc(model.name) + "</p>" +
       "<p><strong>Address:</strong> " + esc(model.address) + "</p></div>" +
       "<div class=\"meta\" style=\"margin-top:16px\"><div>" +
-      "<p><strong>Invoice Period:</strong> " + esc(model.periodStart) + " to " + esc(model.periodEnd) + "</p>" +
-      "<p><strong>Invoice Date:</strong> " + esc(model.invoiceDate) + "</p></div><div>" +
+      "<p><strong>Billing Period:</strong> " + esc(model.periodStart) + " to " + esc(model.periodEnd) + "</p>" +
+      "<p><strong>Bill Date:</strong> " + esc(model.invoiceDate) + "</p></div><div>" +
       "<p><strong>Account number:</strong> " + esc(model.accountNumber) + "</p>" +
       "<p><strong>Bill number:</strong> " + esc(model.invoiceNumber) + "</p>" +
       "<p><strong>Plan:</strong> " + esc(model.plan) + "</p></div></div>" +
