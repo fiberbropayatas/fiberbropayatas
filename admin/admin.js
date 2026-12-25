@@ -1363,8 +1363,11 @@
       if (ad != null && bd != null && ad !== bd) return ad - bd;
       return masterName(a).localeCompare(masterName(b), undefined, { sensitivity: "base" });
     }
-    function hasMonthBill(row) {
-      return !!(masterBillIds && masterBillIds[row.id]);
+    function masterGroupName(row) {
+      var status = String(row.account_status || "").trim().toLowerCase();
+      if (status === "free") return "Free";
+      if (status === "newly installed") return "New";
+      return "Existing";
     }
     var searched = [];
     var agentCounts = {};
@@ -1387,8 +1390,10 @@
     });
     function masterGroupLabel(row) {
       if (disconnectedOnly) return "DISCONNECTED";
-      if (String(row.account_status || "").trim().toLowerCase() === "free") return "FREE";
-      return hasMonthBill(row) ? "EXISTING" : "NEW";
+      var group = masterGroupName(row);
+      if (group === "Free") return "FREE";
+      if (group === "New") return "NEW";
+      return "EXISTING";
     }
     function masterPlanKey(row) {
       if (row.monthly_bill == null || row.monthly_bill === "") return "";
@@ -1462,9 +1467,7 @@
     var groups = { Free: [], New: [], Existing: [], Disconnected: [] };
     matched.forEach(function (row) {
       if (disconnectedOnly) groups.Disconnected.push(row);
-      else if (String(row.account_status || "").trim().toLowerCase() === "free") groups.Free.push(row);
-      else if (hasMonthBill(row)) groups.Existing.push(row);
-      else groups.New.push(row);
+      else groups[masterGroupName(row)].push(row);
     });
     groupOrder.forEach(function (status) {
       groups[status].sort(disconnectedOnly ? compareMaster : compareCustomer);
@@ -1507,7 +1510,7 @@
           "<td>" + esc(masterDate(row.current_due_date)) + "</td>" +
           "<td>" + esc(row.pppoe || "") + "</td>" +
           "<td>" + (row.for_disconnection ? "Yes" : "") + "</td>" +
-          "<td>" + (disconnectedOnly ? statusBadge(masterBucket(row)) : (String(row.account_status || "").trim().toLowerCase() === "free" ? "<span class=\"master-badge is-free\">FREE</span>" : (hasMonthBill(row) ? "<span class=\"master-badge is-active\">EXISTING</span>" : "<span class=\"master-badge is-new\">NEW</span>"))) + "</td></tr>";
+          "<td>" + (disconnectedOnly ? statusBadge(masterBucket(row)) : (masterGroupName(row) === "Free" ? "<span class=\"master-badge is-free\">FREE</span>" : (masterGroupName(row) === "Existing" ? "<span class=\"master-badge is-active\">EXISTING</span>" : "<span class=\"master-badge is-new\">NEW</span>"))) + "</td></tr>";
       });
     });
     var more = "<p class=\"muted\">" + matched.length + " customers.</p>";
