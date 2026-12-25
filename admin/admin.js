@@ -197,6 +197,33 @@
     });
   }
 
+  function formatShortDate(value) {
+    if (value == null || value === "") return "";
+    var text = String(value).trim();
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    function fromDay(dayText) {
+      var parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayText);
+      if (!parts) return "";
+      var monthIndex = Number(parts[2]) - 1;
+      var dayNum = Number(parts[3]);
+      if (monthIndex < 0 || monthIndex > 11 || dayNum < 1 || dayNum > 31) return "";
+      return months[monthIndex] + " " + dayNum + ", " + parts[1];
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return fromDay(text);
+    var date = new Date(text);
+    if (isNaN(date.getTime())) {
+      var sliced = text.slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(sliced) ? fromDay(sliced) : "";
+    }
+    var manilaDay = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Manila",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(date);
+    return fromDay(manilaDay);
+  }
+
   function historyValue(field, value) {
     if (field === "valid_id_path") {
       if (value == null || String(value).trim() === "") return "(blank)";
@@ -1504,10 +1531,7 @@
       return String(row.referral_account || "").trim();
     }
     function masterDate(value) {
-      if (!value) return "";
-      var date = new Date(String(value).slice(0, 10) + "T00:00:00");
-      if (isNaN(date.getTime())) return "";
-      return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
+      return formatShortDate(value);
     }
     function masterMoney(value) {
       if (value == null || value === "") return "";
@@ -2077,9 +2101,10 @@
   function loadMasterHistories(row) {
     var box = document.getElementById("master-detail-body");
     if (!box || !db) return;
+    clearPortaledModals("page");
     box.innerHTML = masterInfoHtml(row, row) +
       "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3><p class=\"muted\">Loading bills…</p></section>" +
-      "<section class=\"master-info\" id=\"master-pays\"><h3>Payment History</h3><p class=\"muted\">Loading payments…</p></section>";
+      "<section class=\"master-info\" id=\"master-pays\"><h3>Payment &amp; Promissory History</h3><p class=\"muted\">Loading payments…</p></section>";
     bindMessengerCopy(box);
     var detailColumns = "address,area,landmark,mobile,contact_number,email,email_address,messenger,facebook_name,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder,balance_status,total_balance,account_status,messenger_last_interaction_at,modem_brand,mac_address,modem_serial,pin_loc,latitude,longitude,preferred_notification_channel,landmark_picture,house_picture,modem_picture,nap_picture";
     db.from("customers").select(detailColumns).eq("id", row.id).single().then(function (result) {
@@ -2095,10 +2120,12 @@
       var paysBox = document.getElementById("master-pays");
       box.innerHTML = masterInfoHtml(row, extra) + masterNotesHtml(note) +
         (billsBox ? billsBox.outerHTML : "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3><p class=\"muted\">Loading bills…</p></section>") +
-        (paysBox ? paysBox.outerHTML : "<section class=\"master-info\" id=\"master-pays\"><h3>Payment History</h3><p class=\"muted\">Loading payments…</p></section>");
+        (paysBox ? paysBox.outerHTML : "<section class=\"master-info\" id=\"master-pays\"><h3>Payment &amp; Promissory History</h3><p class=\"muted\">Loading payments…</p></section>");
       bindMessengerCopy(box);
       wireMasterNotes(row, note);
       portalModals(box, "page");
+      wireManualSections(document);
+      wireMasterPromissory(row);
       loadMasterBills(row);
       loadMasterPays(row);
       loadMasterExtras(row, extra);
@@ -2108,13 +2135,18 @@
   function loadMasterBills(row) {
     var box = document.getElementById("master-bills");
     if (!box || !db) return;
-    db.from("invoices").select("id,period,bill_number,amount,previous_balance,due_date,status,created_at").eq("customer_id", row.id).order("created_at", { ascending: false }).then(function (result) {
+    db.from("invoices").select("id,period,bill_number,amount,previous_balance,due_date,status,created_at").eq("customer_id", row.id).order("period", { ascending: true }).order("created_at", { ascending: true }).then(function (result) {
       if (row.id !== masterDetailId || !document.getElementById("master-bills")) return;
       if (result.error) {
         document.getElementById("master-bills").innerHTML = "<h3>Billing History (Generated Bills)</h3><p class=\"muted\">Bills could not be loaded. " + esc(errText(result.error)) + "</p>";
         return;
       }
-      document.getElementById("master-bills").outerHTML = masterBillTable(result.data || [], row.id);
+      var bills = (result.data || []).slice().sort(function (a, b) {
+        var period = String(a.period || "").localeCompare(String(b.period || ""));
+        if (period) return period;
+        return String(a.created_at || "").localeCompare(String(b.created_at || ""));
+      });
+      document.getElementById("master-bills").outerHTML = masterBillTable(bills, row.id);
       wireMasterBillActions(row);
     });
   }
@@ -2123,12 +2155,14 @@
     var box = document.getElementById("master-pays");
     if (!box || !db) return;
     Promise.all([
-      db.from("payments").select("id,amount,method,reference_no,status,submitted_at,confirmed_at,invoice_id").eq("customer_id", row.id).order("submitted_at", { ascending: false }),
-      db.from("receipt_docs").select("id,receipt_no,amount,voided,created_at,payment_id,invoice_id,reference_no,kind").eq("customer_id", row.id).eq("kind", "receipt").order("created_at", { ascending: false })
+      allRows(function (from, to) {
+        return db.from("customer_payment_timeline").select("customer_id,entry_kind,entry_id,event_at,event_date,amount,method,reference_no,payment_status,reversed_at,promised_date,promissory_level,promissory_status,notes,invoice_id,bill_period,processed_by,source").eq("customer_id", row.id).order("event_at", { ascending: true }).order("entry_id", { ascending: true }).range(from, to);
+      }),
+      db.from("receipt_docs").select("id,receipt_no,amount,voided,created_at,payment_id,invoice_id,reference_no,kind").eq("customer_id", row.id).eq("kind", "receipt").order("created_at", { ascending: true })
     ]).then(function (parts) {
       if (row.id !== masterDetailId || !document.getElementById("master-pays")) return;
       if (parts[0].error && parts[1].error) {
-        document.getElementById("master-pays").innerHTML = "<h3>Payment History</h3><p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[0].error)) + "</p>";
+        document.getElementById("master-pays").innerHTML = "<h3>Payment &amp; Promissory History</h3><p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[0].error)) + "</p>";
         return;
       }
       var note = "";
@@ -2431,10 +2465,7 @@
 
   function masterInfoHtml(row, extra) {
     function shownDate(value) {
-      if (!value) return "";
-      var date = new Date(String(value).slice(0, 10) + "T00:00:00");
-      if (isNaN(date.getTime())) return String(value);
-      return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
+      return formatShortDate(value) || (value ? String(value) : "");
     }
     function pair(label, value) {
       var text = value == null || value === "" ? "—" : value;
@@ -2463,7 +2494,15 @@
       block("Account", pair("Status", person.account_status) + pair("Agent", person.referral_account) + pair("PPPoE", person.pppoe)) +
       block("Contact", pair("Mobile", person.mobile) + pair("Other number", person.contact_number) + pair("Email", person.email || person.email_address) + pair("Messenger", person.messenger)) +
       block("Location", pair("Address", person.address) + pair("Area", person.area) + pair("Landmark", person.landmark)) +
-      block("Plan & Billing", pair("Current due date", shownDate(person.current_due_date)) + pair("Installed", shownDate(person.installation_date))) +
+      block("Plan & Billing", pair("Current due date", shownDate(person.current_due_date)) + pair("Original Due Day", person.due_date_number) + pair("Installed", shownDate(person.installation_date)) +
+        "<div class=\"master-promissory-actions\">" +
+        entryPopup("master-promissory-modal", "Add Promissory Note", "Move the current due date to the promised date. The original due day stays the same.",
+          "<form id=\"master-promissory-form\">" +
+          "<div class=\"field\"><label for=\"master-promissory-date\">Promised date</label><input id=\"master-promissory-date\" type=\"date\" required></div>" +
+          "<div class=\"field\"><label for=\"master-promissory-invoice\">Open invoice</label><select id=\"master-promissory-invoice\"><option value=\"\">Oldest open invoice</option></select></div>" +
+          "<div class=\"field\"><label for=\"master-promissory-notes\">Notes</label><textarea id=\"master-promissory-notes\" placeholder=\"Optional notes\"></textarea></div>" +
+          "<button class=\"btn\" type=\"submit\">Save promissory note</button></form>") +
+        "</div>") +
       block("Network", pair("LP", person.lp) + pair("NAP", person.nap) + pair("Port", person.port));
   }
 
@@ -2508,14 +2547,20 @@
       var action = bill.id
         ? "<button type=\"button\" class=\"btn secondary\" data-master-soa=\"" + esc(bill.id) + "\" data-customer=\"" + esc(customerId || "") + "\">Open SOA</button>"
         : "";
-      return "<tr><td>" + esc(bill.period || "") + "</td><td>" + esc(bill.bill_number || "") + "</td><td>" + esc(pesoBalanceText(bill.amount)) + "</td><td>" + esc(pesoBalanceText(bill.previous_balance || 0)) + "</td><td>" + esc(pesoBalanceText(billTotalDue(bill))) + "</td><td>" + esc(bill.due_date || "") + "</td><td>" + billDot(bill.status) + "</td><td>" + action + "</td></tr>";
+      return "<tr><td>" + esc(bill.period || "") + "</td><td>" + esc(bill.bill_number || "") + "</td><td>" + esc(pesoBalanceText(bill.amount)) + "</td><td>" + esc(pesoBalanceText(bill.previous_balance || 0)) + "</td><td>" + esc(pesoBalanceText(billTotalDue(bill))) + "</td><td>" + esc(formatShortDate(bill.due_date) || bill.due_date || "") + "</td><td>" + billDot(bill.status) + "</td><td>" + action + "</td></tr>";
     }).join("");
     return "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3>" +
       (body ? "<table class=\"mini\"><thead><tr><th>Period</th><th>Bill number</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due date</th><th>Status</th><th></th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No bills yet.</p>") +
       "</section>";
   }
 
-  function masterPayTable(payments, receipts) {
+  function promissoryStatusBadge(status) {
+    var key = String(status || "").toLowerCase();
+    var label = key ? key.charAt(0).toUpperCase() + key.slice(1) : "—";
+    return "<span class=\"promissory-status is-" + esc(key || "unknown") + "\">" + esc(label) + "</span>";
+  }
+
+  function masterPayTable(entries, receipts) {
     var byPayment = {};
     var byInvoice = {};
     (receipts || []).forEach(function (doc) {
@@ -2523,15 +2568,24 @@
       if (doc.invoice_id && !byInvoice[doc.invoice_id]) byInvoice[doc.invoice_id] = doc;
     });
     var used = {};
-    var rows = (payments || []).map(function (pay) {
-      var doc = byPayment[pay.id] || (pay.invoice_id ? byInvoice[pay.invoice_id] : null);
+    var rows = (entries || []).map(function (entry) {
+      var promissory = entry.entry_kind === "promissory";
+      var doc = !promissory ? (byPayment[entry.entry_id] || (entry.invoice_id ? byInvoice[entry.invoice_id] : null)) : null;
       if (doc && doc.id) used[doc.id] = true;
       return {
-        at: pay.confirmed_at || pay.submitted_at || "",
-        amount: pay.amount,
-        method: pay.method || "",
-        ref: pay.reference_no || "",
-        status: pay.status || "",
+        kind: promissory ? "promissory" : "payment",
+        id: entry.entry_id || "",
+        at: entry.event_at || entry.event_date || "",
+        date: entry.event_date || entry.event_at || "",
+        amount: entry.amount,
+        method: entry.method || "",
+        ref: entry.reference_no || "",
+        status: promissory ? (entry.promissory_status || "") : (entry.payment_status || ""),
+        reversed: !!entry.reversed_at,
+        promised: entry.promised_date || "",
+        level: entry.promissory_level || "",
+        period: entry.bill_period || "",
+        notes: entry.notes || "",
         receiptNo: doc ? doc.receipt_no : "",
         receiptId: doc && !doc.voided ? doc.id : "",
         voided: !!(doc && doc.voided)
@@ -2540,27 +2594,59 @@
     (receipts || []).forEach(function (doc) {
       if (used[doc.id]) return;
       rows.push({
+        kind: "receipt",
+        id: "",
         at: doc.created_at || "",
+        date: doc.created_at || "",
         amount: doc.amount,
         method: "",
         ref: doc.reference_no || "",
         status: doc.voided ? "void" : "receipt",
+        reversed: false,
+        promised: "",
+        level: "",
+        period: "",
+        notes: "",
         receiptNo: doc.receipt_no || "",
         receiptId: doc.voided ? "" : doc.id,
         voided: !!doc.voided
       });
     });
-    rows.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    rows.sort(function (a, b) {
+      var when = String(a.at).localeCompare(String(b.at));
+      if (when) return when;
+      return String(a.id).localeCompare(String(b.id));
+    });
     var body = rows.map(function (item) {
-      var methodRef = [item.method, item.ref].filter(Boolean).join(" / ");
+      var promissory = item.kind === "promissory";
+      var methodRef = promissory ? "Promissory Note" : [item.method, item.ref].filter(Boolean).join(" / ");
       var receipt = item.receiptNo ? (item.receiptNo + (item.voided ? " · VOID" : "")) : "—";
-      var actions = item.receiptId
-        ? "<button type=\"button\" class=\"btn secondary\" data-master-receipt=\"" + esc(item.receiptId) + "\">Open</button> <button type=\"button\" class=\"btn secondary\" data-master-receipt-dl=\"" + esc(item.receiptId) + "\">Download</button>"
-        : "";
-      return "<tr><td>" + esc(String(item.at).slice(0, 10)) + "</td><td>" + esc(pesoBalanceText(item.amount)) + "</td><td>" + esc(methodRef || "—") + "</td><td>" + esc(item.status || "") + "</td><td>" + esc(receipt) + "</td><td>" + actions + "</td></tr>";
+      var actions = "";
+      if (item.receiptId) {
+        actions += "<button type=\"button\" class=\"btn secondary\" data-master-receipt=\"" + esc(item.receiptId) + "\">Open</button> <button type=\"button\" class=\"btn secondary\" data-master-receipt-dl=\"" + esc(item.receiptId) + "\">Download</button>";
+      }
+      if (!promissory && item.kind === "payment" && item.status === "confirmed" && !item.reversed && item.id) {
+        actions += (actions ? " " : "") + "<button type=\"button\" class=\"btn secondary\" data-master-reverse=\"" + esc(item.id) + "\">Reverse Payment</button>";
+      }
+      var typeCell = promissory ? "<span class=\"promissory-badge\">Promissory Note</span>" : esc(item.kind === "receipt" ? "Receipt" : "Payment");
+      var statusCell = promissory
+        ? promissoryStatusBadge(item.status)
+        : (esc(item.status || "") + (item.reversed ? " <span class=\"verify-badge is-bad\">REVERSED</span>" : ""));
+      return "<tr class=\"" + (promissory ? "is-promissory" : "") + "\">" +
+        "<td>" + esc(formatShortDate(item.date) || formatShortDate(item.at) || "") + "</td>" +
+        "<td>" + typeCell + "</td>" +
+        "<td>" + (promissory ? "—" : esc(pesoBalanceText(item.amount))) + "</td>" +
+        "<td>" + esc(methodRef || "—") + "</td>" +
+        "<td>" + esc(promissory ? (formatShortDate(item.promised) || "—") : "—") + "</td>" +
+        "<td>" + esc(promissory ? (item.level || "—") : "—") + "</td>" +
+        "<td>" + statusCell + "</td>" +
+        "<td>" + esc(item.period || "—") + "</td>" +
+        "<td class=\"master-pay-notes\">" + esc(item.notes || "—") + "</td>" +
+        "<td>" + esc(promissory ? "—" : receipt) + "</td>" +
+        "<td>" + (actions || "") + "</td></tr>";
     }).join("");
-    return "<section class=\"master-info\" id=\"master-pays\"><h3>Payment History</h3>" +
-      (body ? "<table class=\"mini\"><thead><tr><th>Date</th><th>Amount</th><th>Method / Reference</th><th>Status</th><th>Receipt #</th><th></th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No payments yet.</p>") +
+    return "<section class=\"master-info\" id=\"master-pays\"><h3>Payment &amp; Promissory History</h3>" +
+      (body ? "<table class=\"mini\"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Method / Reference</th><th>Promised Date</th><th>Level</th><th>Status</th><th>Bill Period</th><th>Notes</th><th>Receipt #</th><th></th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No payments or promissory notes yet.</p>") +
       "</section>";
   }
 
@@ -2588,6 +2674,74 @@
         openSavedReceipt(button.getAttribute("data-master-receipt-dl"), true);
       };
     });
+    root.querySelectorAll("[data-master-reverse]").forEach(function (button) {
+      button.onclick = function (event) {
+        event.stopPropagation();
+        var reason = window.prompt("Enter the reversal reason. The payment stays on record.");
+        if (reason == null) return;
+        reason = String(reason).trim();
+        if (reason.length < 3) return flash("Enter a reversal reason.");
+        db.rpc("admin_reverse_payment", { p_payment_id: button.getAttribute("data-master-reverse"), p_reason: reason }).then(function (result) {
+          if (result.error) return flash(errText(result.error));
+          flash("Payment reversed. The original row was kept.", true);
+          masterPayMap = null;
+          var current = null;
+          (state.customers || []).forEach(function (item) {
+            if (item.id === masterDetailId) current = item;
+          });
+          if (current) loadMasterHistories(current);
+        });
+      };
+    });
+  }
+
+  function wireMasterPromissory(row) {
+    var form = document.getElementById("master-promissory-form");
+    var invoiceSelect = document.getElementById("master-promissory-invoice");
+    if (!form || !row || !db) return;
+    if (invoiceSelect && invoiceSelect.getAttribute("data-loaded") !== "1") {
+      invoiceSelect.setAttribute("data-loaded", "1");
+      db.from("invoices").select("id, period, bill_number, amount, previous_balance, status, due_date").eq("customer_id", row.id).in("status", ["unpaid", "pending"]).order("due_date", { ascending: true }).order("period", { ascending: true }).then(function (result) {
+        if (!invoiceSelect) return;
+        var options = "<option value=\"\">Oldest open invoice</option>";
+        (result.data || []).forEach(function (bill) {
+          var due = Number(bill.amount || 0) + Number(bill.previous_balance || 0);
+          options += "<option value=\"" + esc(bill.id) + "\">" + esc(bill.bill_number || bill.period || "Invoice") + " · " + esc(money(due)) + "</option>";
+        });
+        invoiceSelect.innerHTML = options;
+      });
+    }
+    form.onsubmit = function (event) {
+      event.preventDefault();
+      var promised = document.getElementById("master-promissory-date");
+      var notes = document.getElementById("master-promissory-notes");
+      var invoice = document.getElementById("master-promissory-invoice");
+      var promisedDate = promised ? String(promised.value || "").trim() : "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(promisedDate)) return flash("Enter a promised date.");
+      db.rpc("admin_add_promissory_note", {
+        p_customer_id: row.id,
+        p_promised_date: promisedDate,
+        p_notes: notes && notes.value.trim() ? notes.value.trim() : null,
+        p_invoice_id: invoice && invoice.value ? invoice.value : null
+      }).then(function (result) {
+        if (result.error) return flash(errText(result.error));
+        flash("Promissory note saved. Current due date moved to the promised date.", true);
+        row.current_due_date = promisedDate;
+        rosterPromise = null;
+        loadRoster().then(function () {
+          (state.customers || []).forEach(function (item) {
+            if (item.id === row.id) {
+              row.current_due_date = item.current_due_date;
+              row.due_date_number = item.due_date_number;
+            }
+          });
+          var mode = route().name === "disconnected" ? "disconnected" : "customers";
+          renderMasterlist(mode);
+        }).catch(function () {
+          loadMasterHistories(row);
+        });
+      });
+    };
   }
 
   function inputHtml(field, customer) {
@@ -3510,7 +3664,7 @@
   }
 
   function routeNeedsRoster(name) {
-    return name === "customers" || name === "masterlist" || name === "disconnected" || name === "billing" || name === "payments" || name === "repairs" || name === "ops";
+    return name === "customers" || name === "masterlist" || name === "disconnected" || name === "billing" || name === "payments" || name === "verify" || name === "repairs" || name === "ops";
   }
 
   function routeNeedsCore(name) {
@@ -6013,6 +6167,10 @@
         return;
       }
       var rows = result.data || [];
+      if (verifyFilter === "process" || verifyFilter === "promissory") {
+        paintVerifyProcessLog(gen);
+        return;
+      }
       var query = verifySearch.trim().toLowerCase();
       var visible = rows.filter(function (row) {
         if (verifyFilter === "pending" && !verifyPending(row.status)) return false;
@@ -6032,13 +6190,13 @@
         var person = row.customers || {};
         return "<button type=\"button\" class=\"row-card verify-row" + (row.id === verifyOpen ? " is-open" : "") + "\" data-verify-open=\"" + row.id + "\">" +
           "<strong>" + esc(person.name || "Unlinked submission") + "</strong>" +
-          "<p class=\"meta\">" + esc(person.account_number || "No account") + " · " + esc(row.channel === "messenger" ? "Messenger" : "Portal") + " · " + esc(money(row.ocr_amount || row.submitted_amount)) + "</p>" +
+          "<p class=\"meta\">" + esc(formatShortDate(row.created_at) || "") + (row.created_at ? " · " : "") + esc(person.account_number || "No account") + " · " + esc(row.channel === "messenger" ? "Messenger" : "Portal") + " · " + esc(money(row.ocr_amount || row.submitted_amount)) + "</p>" +
           "<p>Ref " + esc(row.ocr_ref || row.submitted_ref || "—") + " · " + esc(verifyStatusLabel(row.status)) + "</p>" +
           "<p>" + verifyFlags(row) + "</p></button>";
       }).join("") || "<p>No submissions in this view.</p>";
       shell("<section class=\"panel\"><h1>Payment Verification</h1>" +
         "<p class=\"verify-warning\">OCR is assistance only — not proof of payment. Staff verification and approval are required.</p>" +
-        "<div class=\"chip-row\">" + chip("all", "All") + chip("pending", "Pending / Needs Review") + chip("duplicate", "Duplicate") + chip("approved", "Approved") + chip("rejected", "Rejected") + "</div>" +
+        "<div class=\"chip-row\">" + chip("all", "All") + chip("pending", "Pending / Needs Review") + chip("duplicate", "Duplicate") + chip("approved", "Approved") + chip("rejected", "Rejected") + chip("process", "Process Log") + chip("promissory", "Promissory") + "</div>" +
         "<div class=\"cust-filters\"><input id=\"verify-search\" type=\"search\" placeholder=\"Search name, account, or reference\" value=\"" + esc(verifySearch) + "\"></div>" +
         "<div class=\"verify-layout\"><div class=\"list\">" + list + "</div><div id=\"verify-detail\">" +
         (selected ? "<p class=\"muted\">Loading review…</p>" : "<p class=\"muted\">Select a submission to review it.</p>") +
@@ -6046,6 +6204,7 @@
       app.querySelectorAll("[data-verify-filter]").forEach(function (button) {
         button.onclick = function () {
           verifyFilter = button.getAttribute("data-verify-filter");
+          processUi.page = 0;
           renderPaymentVerification();
         };
       });
@@ -6060,6 +6219,70 @@
         };
       });
       if (selected) openVerifyDetail(selected, gen);
+    });
+  }
+
+  function paintVerifyProcessLog(gen) {
+    var kind = verifyFilter === "promissory" ? "promissory" : processUi.kind;
+    var query = verifySearch.trim();
+    function chip(id, label) {
+      return "<button type=\"button\" class=\"chip" + (verifyFilter === id ? " chip-on" : "") + "\" data-verify-filter=\"" + id + "\">" + label + "</button>";
+    }
+    shell("<section class=\"panel\"><h1>Payment Verification</h1><p class=\"muted\">Loading payment process log…</p></section>");
+    loadProcessLogPage(kind === "all" ? "all" : kind, processUi.page, query).then(function (result) {
+      if (gen !== viewGen) return;
+      if (result.error) {
+        shell("<section class=\"panel\"><h1>Payment Verification</h1><p>The payment process log could not be loaded. " + esc(errText(result.error)) + "</p></section>");
+        return;
+      }
+      var rows = result.data || [];
+      var count = result.count || 0;
+      var kindChips = verifyFilter === "promissory" ? "" :
+        "<div class=\"chip-row\">" +
+        "<button type=\"button\" class=\"chip" + (processUi.kind === "all" ? " chip-on" : "") + "\" data-process-kind=\"all\">All</button>" +
+        "<button type=\"button\" class=\"chip" + (processUi.kind === "payment" ? " chip-on" : "") + "\" data-process-kind=\"payment\">Payments</button>" +
+        "<button type=\"button\" class=\"chip" + (processUi.kind === "promissory" ? " chip-on" : "") + "\" data-process-kind=\"promissory\">Promissory</button>" +
+        "</div>";
+      shell("<section class=\"panel\"><h1>Payment Verification</h1>" +
+        "<p class=\"verify-warning\">OCR is assistance only — not proof of payment. Staff verification and approval are required.</p>" +
+        "<div class=\"chip-row\">" + chip("all", "All") + chip("pending", "Pending / Needs Review") + chip("duplicate", "Duplicate") + chip("approved", "Approved") + chip("rejected", "Rejected") + chip("process", "Process Log") + chip("promissory", "Promissory") + "</div>" +
+        kindChips +
+        "<div class=\"cust-filters\"><input id=\"verify-search\" type=\"search\" placeholder=\"Search name, account, or reference\" value=\"" + esc(verifySearch) + "\"></div>" +
+        "<p class=\"payments-summary\">Payment Process Log · newest first · payment total on this page " + esc(money(processPaymentTotal(rows))) + " · promissory rows are excluded from payment totals and pending approval counts.</p>" +
+        processPagerHtml(processUi.page, count) +
+        processLogTableHtml(rows) +
+        "</section>");
+      app.querySelectorAll("[data-verify-filter]").forEach(function (button) {
+        button.onclick = function () {
+          verifyFilter = button.getAttribute("data-verify-filter");
+          processUi.page = 0;
+          if (verifyFilter === "promissory") processUi.kind = "promissory";
+          else if (verifyFilter === "process" && processUi.kind === "promissory") processUi.kind = "all";
+          renderPaymentVerification();
+        };
+      });
+      app.querySelectorAll("[data-process-kind]").forEach(function (button) {
+        button.onclick = function () {
+          processUi.kind = button.getAttribute("data-process-kind") || "all";
+          processUi.page = 0;
+          renderPaymentVerification();
+        };
+      });
+      document.getElementById("verify-search").oninput = function (event) {
+        verifySearch = event.target.value;
+        processUi.page = 0;
+        renderPaymentVerification();
+      };
+      var prev = document.getElementById("process-prev");
+      var next = document.getElementById("process-next");
+      if (prev) prev.onclick = function () {
+        if (processUi.page > 0) processUi.page -= 1;
+        renderPaymentVerification();
+      };
+      if (next) next.onclick = function () {
+        processUi.page += 1;
+        renderPaymentVerification();
+      };
     });
   }
 
@@ -6086,7 +6309,7 @@
         "<p class=\"verify-warning\">OCR is assistance only — not proof of payment. Staff verification and approval are required.</p>" +
         "<div id=\"verify-shot\"></div>" +
         "<p>" + verifyFlags(row) + " <span class=\"status-pill\">" + esc(verifyStatusLabel(row.status)) + "</span></p>" +
-        "<p class=\"muted\">OCR ref " + esc(row.ocr_ref || "—") + " · OCR amount " + esc(money(row.ocr_amount)) + " · OCR date " + esc(row.ocr_date || "—") + " · Receiver " + esc(row.ocr_receiver || "—") + "</p>" +
+        "<p class=\"muted\">OCR ref " + esc(row.ocr_ref || "—") + " · OCR amount " + esc(money(row.ocr_amount)) + " · OCR date " + esc(formatShortDate(row.ocr_date) || row.ocr_date || "—") + " · Receiver " + esc(row.ocr_receiver || "—") + "</p>" +
         "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"verify-ocr\">Run GCash OCR</button></div>" +
         "<div class=\"field\"><label for=\"verify-bill\">Target Bill</label><select id=\"verify-bill\">" + options + "</select></div>" +
         "<div class=\"field\"><label for=\"verify-amount\">Amount</label><input id=\"verify-amount\" type=\"number\" min=\"0.01\" step=\"0.01\" value=\"" + esc(amount) + "\"></div>" +
@@ -6155,7 +6378,123 @@
     }).catch(function (error) { flash(errText(error)); });
   }
 
-  var paymentsUi = { tab: "confirmed", q: "", cutoff: "" };
+  var PROCESS_PAGE_SIZE = 100;
+  var processUi = { page: 0, kind: "all" };
+  var paymentsUi = { tab: "confirmed", q: "", cutoff: "", processKind: "all", processPage: 0 };
+
+  function processSafeQuery(query) {
+    return String(query || "").replace(/[%_,()]/g, "").trim();
+  }
+
+  function fillTimelineCustomers(rows) {
+    var map = {};
+    (state.customers || []).forEach(function (person) {
+      if (person && person.id) map[person.id] = person;
+    });
+    var missing = [];
+    var seen = {};
+    (rows || []).forEach(function (row) {
+      if (row.customer_id && !map[row.customer_id] && !seen[row.customer_id]) {
+        seen[row.customer_id] = true;
+        missing.push(row.customer_id);
+      }
+    });
+    function attach() {
+      return (rows || []).map(function (row) {
+        var person = map[row.customer_id] || {};
+        row.customers = {
+          name: person.name || ((person.first_name || "") + " " + (person.last_name || "")).trim(),
+          account_number: person.account_number || ""
+        };
+        return row;
+      });
+    }
+    if (!missing.length || !db) return Promise.resolve(attach());
+    var chunks = [];
+    var i;
+    for (i = 0; i < missing.length; i += 80) chunks.push(missing.slice(i, i + 80));
+    return chunks.reduce(function (chain, ids) {
+      return chain.then(function () {
+        return db.from("customers").select("id, name, first_name, last_name, account_number").in("id", ids).then(function (result) {
+          (result.data || []).forEach(function (person) { map[person.id] = person; });
+        });
+      });
+    }, Promise.resolve()).then(attach);
+  }
+
+  function loadProcessLogPage(kind, page, query) {
+    var from = Math.max(0, Number(page) || 0) * PROCESS_PAGE_SIZE;
+    var to = from + PROCESS_PAGE_SIZE - 1;
+    var safe = processSafeQuery(query).toLowerCase();
+    var lookup = Promise.resolve([]);
+    if (safe && db) {
+      lookup = db.from("customers").select("id").or("name.ilike.%" + safe + "%,account_number.ilike.%" + safe + "%").limit(80).then(function (result) {
+        return (result.data || []).map(function (row) { return row.id; }).filter(Boolean);
+      });
+    }
+    return lookup.then(function (ids) {
+      var req = db.from("customer_payment_timeline")
+        .select("customer_id,entry_kind,entry_id,event_at,event_date,amount,method,reference_no,payment_status,reversed_at,promised_date,promissory_level,promissory_status,notes,invoice_id,bill_period,processed_by,source", { count: "exact" })
+        .order("event_at", { ascending: false })
+        .order("entry_id", { ascending: false });
+      if (kind === "promissory" || kind === "payment") req = req.eq("entry_kind", kind);
+      if (safe) {
+        if (ids.length) req = req.or("customer_id.in.(" + ids.join(",") + "),reference_no.ilike.%" + safe + "%,bill_period.ilike.%" + safe + "%,processed_by.ilike.%" + safe + "%");
+        else req = req.or("reference_no.ilike.%" + safe + "%,bill_period.ilike.%" + safe + "%,processed_by.ilike.%" + safe + "%");
+      }
+      return req.range(from, to).then(function (result) {
+        if (result.error) return result;
+        return fillTimelineCustomers(result.data || []).then(function (rows) {
+          return { data: rows, error: null, count: result.count == null ? rows.length : result.count };
+        });
+      });
+    });
+  }
+
+  function processPaymentTotal(rows) {
+    var total = 0;
+    (rows || []).forEach(function (row) {
+      if (row.entry_kind !== "payment" || row.reversed_at) return;
+      total += Number(row.amount) || 0;
+    });
+    return total;
+  }
+
+  function processLogTableHtml(rows) {
+    var body = (rows || []).map(function (row) {
+      var person = row.customers || {};
+      var promissory = row.entry_kind === "promissory";
+      var typeMethod = promissory ? "<span class=\"promissory-badge\">Promissory Note</span>" : esc(row.method || "Payment");
+      var status = promissory
+        ? promissoryStatusBadge(row.promissory_status)
+        : (esc(row.payment_status || "—") + (row.reversed_at ? " <span class=\"verify-badge is-bad\">REVERSED</span>" : ""));
+      return "<tr class=\"" + (promissory ? "is-promissory" : "") + "\">" +
+        "<td>" + esc(formatShortDate(row.event_date) || formatShortDate(row.event_at) || "—") + "</td>" +
+        "<td><strong>" + esc(person.name || "Customer") + "</strong></td>" +
+        "<td class=\"pay-mono\">" + esc(person.account_number || "—") + "</td>" +
+        "<td>" + esc(row.bill_period || "—") + "</td>" +
+        "<td>" + typeMethod + "</td>" +
+        "<td class=\"pay-amount\">" + (promissory ? "—" : esc(money(row.amount))) + "</td>" +
+        "<td class=\"pay-mono\">" + esc(row.reference_no || "—") + "</td>" +
+        "<td>" + esc(promissory ? (formatShortDate(row.promised_date) || "—") : "—") + "</td>" +
+        "<td>" + esc(promissory ? (row.promissory_level || "—") : "—") + "</td>" +
+        "<td>" + status + "</td>" +
+        "<td>" + esc(row.processed_by || "—") + "</td></tr>";
+    }).join("");
+    return "<div class=\"table-card fb-table payments-table process-table\"><table><thead><tr>" +
+      "<th>Date</th><th>Customer</th><th>Account</th><th>Bill Period</th><th>Type / Method</th><th class=\"pay-amount\">Amount</th><th>Reference</th><th>Promised Date</th><th>Level</th><th>Status</th><th>Processed By</th>" +
+      "</tr></thead><tbody>" + (body || "<tr><td colspan=\"11\">No payment or promissory rows in this view.</td></tr>") + "</tbody></table></div>";
+  }
+
+  function processPagerHtml(page, count) {
+    var pages = Math.max(1, Math.ceil((Number(count) || 0) / PROCESS_PAGE_SIZE));
+    var current = Math.min(Math.max(0, Number(page) || 0), pages - 1);
+    return "<div class=\"process-pager\">" +
+      "<button type=\"button\" class=\"btn secondary\" id=\"process-prev\"" + (current <= 0 ? " disabled" : "") + ">Previous</button>" +
+      "<span>Page " + (current + 1) + " of " + pages + " · " + (Number(count) || 0) + " rows</span>" +
+      "<button type=\"button\" class=\"btn secondary\" id=\"process-next\"" + (current >= pages - 1 ? " disabled" : "") + ">Next</button>" +
+      "</div>";
+  }
 
   function paymentMatches(row, query, cutoff) {
     var person = row.customers || {};
@@ -6179,9 +6518,88 @@
     });
   }
 
+  function paintPaymentProcess(rows, pendingAll, confirmedAll) {
+    var gen = viewGen;
+    var kind = paymentsUi.processKind || "all";
+    shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">Loading payment process log…</p></section>");
+    loadProcessLogPage(kind, paymentsUi.processPage, paymentsUi.q).then(function (result) {
+      if (gen !== viewGen) return;
+      if (result.error) {
+        shell("<section class=\"panel\"><h1>Payments</h1><p>The payment process log could not be loaded. " + esc(errText(result.error)) + "</p></section>");
+        return;
+      }
+      var logRows = result.data || [];
+      var count = result.count || 0;
+      shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">Payment Process Log mixes posted payments and promissory notes. Promissory rows stay out of cash totals and pending approval counts.</p>" +
+        "<div class=\"tabs\"><button type=\"button\" id=\"tab-confirmed\">Confirmed <span class=\"pay-tab-badge is-ok\">" + confirmedAll.length + "</span></button>" +
+        "<button type=\"button\" id=\"tab-pending\" class=\"" + (pendingAll.length > 0 ? " pay-tab-alert" : "") + "\">Pending <span class=\"pay-tab-badge" + (pendingAll.length > 0 ? " is-alert" : "") + "\">" + pendingAll.length + "</span></button>" +
+        "<button type=\"button\" id=\"tab-process\" class=\"active\">Process Log</button></div>" +
+        "<div class=\"chip-row\">" +
+        "<button type=\"button\" class=\"chip" + (kind === "all" ? " chip-on" : "") + "\" data-pay-process-kind=\"all\">All</button>" +
+        "<button type=\"button\" class=\"chip" + (kind === "payment" ? " chip-on" : "") + "\" data-pay-process-kind=\"payment\">Payments</button>" +
+        "<button type=\"button\" class=\"chip" + (kind === "promissory" ? " chip-on" : "") + "\" data-pay-process-kind=\"promissory\">Promissory</button>" +
+        "</div>" +
+        "<div class=\"payments-toolbar\">" +
+        "<input id=\"payments-search\" type=\"search\" placeholder=\"Search name, account, reference, period, or staff\" value=\"" + esc(paymentsUi.q) + "\">" +
+        "</div>" +
+        "<p class=\"payments-summary\">Showing " + logRows.length + " of " + count + " process rows · payment total on this page " + esc(money(processPaymentTotal(logRows))) + "</p>" +
+        processPagerHtml(paymentsUi.processPage, count) +
+        processLogTableHtml(logRows) +
+        "</section>");
+      document.getElementById("tab-confirmed").onclick = function () {
+        paymentsUi.tab = "confirmed";
+        paintPayments(rows);
+      };
+      document.getElementById("tab-pending").onclick = function () {
+        paymentsUi.tab = "pending";
+        paintPayments(rows);
+      };
+      document.getElementById("tab-process").onclick = function () {
+        paymentsUi.tab = "process";
+        paintPayments(rows);
+      };
+      app.querySelectorAll("[data-pay-process-kind]").forEach(function (button) {
+        button.onclick = function () {
+          paymentsUi.processKind = button.getAttribute("data-pay-process-kind") || "all";
+          paymentsUi.processPage = 0;
+          paintPayments(rows);
+        };
+      });
+      document.getElementById("payments-search").oninput = function (event) {
+        paymentsUi.q = event.target.value;
+        paymentsUi.processPage = 0;
+        paintPayments(rows);
+        var search = document.getElementById("payments-search");
+        if (search) {
+          search.focus();
+          search.selectionStart = search.selectionEnd = search.value.length;
+        }
+      };
+      var prev = document.getElementById("process-prev");
+      var next = document.getElementById("process-next");
+      if (prev) prev.onclick = function () {
+        if (paymentsUi.processPage > 0) paymentsUi.processPage -= 1;
+        paintPayments(rows);
+      };
+      if (next) next.onclick = function () {
+        paymentsUi.processPage += 1;
+        paintPayments(rows);
+      };
+      var search = document.getElementById("payments-search");
+      if (search && paymentsUi.q) {
+        search.focus();
+        search.selectionStart = search.selectionEnd = search.value.length;
+      }
+    });
+  }
+
   function paintPayments(rows) {
     var pendingAll = rows.filter(function (row) { return row.status === "pending"; });
     var confirmedAll = rows.filter(function (row) { return row.status === "confirmed"; });
+    if (paymentsUi.tab === "process") {
+      paintPaymentProcess(rows, pendingAll, confirmedAll);
+      return;
+    }
     var query = paymentsUi.q.trim().toLowerCase();
     var source = paymentsUi.tab === "pending" ? pendingAll : confirmedAll;
     var visible = source.filter(function (row) { return paymentMatches(row, query, paymentsUi.cutoff); });
@@ -6203,7 +6621,7 @@
         actions = "<button type=\"button\" class=\"btn secondary\" data-reverse=\"" + row.id + "\">Reverse Payment</button>";
       }
       return "<tr data-payment=\"" + row.id + "\">" +
-        "<td>" + esc(manilaTime(row.submitted_at)) + "</td>" +
+        "<td>" + esc(formatShortDate(row.submitted_at) || "—") + "</td>" +
         "<td><strong>" + esc(person.name || "Customer") + "</strong></td>" +
         "<td class=\"pay-mono\">" + esc(person.account_number || "—") + "</td>" +
         "<td>" + esc(bill.period || "—") + "</td>" +
@@ -6217,7 +6635,8 @@
     }
     shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">This queue confirms older portal payments and records cash. Generated payment receipts are on Receipts.</p>" +
       "<div class=\"tabs\"><button type=\"button\" id=\"tab-confirmed\"" + (paymentsUi.tab === "confirmed" ? " class=\"active\"" : "") + ">Confirmed <span class=\"pay-tab-badge is-ok\">" + confirmedAll.length + "</span></button>" +
-      "<button type=\"button\" id=\"tab-pending\" class=\"" + (paymentsUi.tab === "pending" ? "active" : "") + (pendingAll.length > 0 ? " pay-tab-alert" : "") + "\">Pending <span class=\"pay-tab-badge" + (pendingAll.length > 0 ? " is-alert" : "") + "\">" + pendingAll.length + "</span></button></div>" +
+      "<button type=\"button\" id=\"tab-pending\" class=\"" + (paymentsUi.tab === "pending" ? "active" : "") + (pendingAll.length > 0 ? " pay-tab-alert" : "") + "\">Pending <span class=\"pay-tab-badge" + (pendingAll.length > 0 ? " is-alert" : "") + "\">" + pendingAll.length + "</span></button>" +
+      "<button type=\"button\" id=\"tab-process\"" + (paymentsUi.tab === "process" ? " class=\"active\"" : "") + ">Process Log</button></div>" +
       "<div class=\"payments-toolbar\">" +
       "<input id=\"payments-search\" type=\"search\" placeholder=\"Search name, account, reference, period, or cut-off\" value=\"" + esc(paymentsUi.q) + "\">" +
       "<select id=\"payments-cutoff\" aria-label=\"Cut-off\">" +
@@ -6245,8 +6664,14 @@
       paymentsUi.tab = "pending";
       paintPayments(rows);
     };
+    document.getElementById("tab-process").onclick = function () {
+      paymentsUi.tab = "process";
+      paymentsUi.processPage = 0;
+      paintPayments(rows);
+    };
     document.getElementById("payments-search").oninput = function (event) {
       paymentsUi.q = event.target.value;
+      paymentsUi.processPage = 0;
       paintPayments(rows);
       var search = document.getElementById("payments-search");
       if (search) {
