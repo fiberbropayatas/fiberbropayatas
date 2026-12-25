@@ -208,7 +208,7 @@ body:not(.is-admin) .wrap {
   position: fixed;
   top: 16px;
   right: 16px;
-  z-index: 70;
+  z-index: 120;
   max-width: min(360px, calc(100% - 32px));
   margin: 0;
   padding: 0.85rem 1rem;
