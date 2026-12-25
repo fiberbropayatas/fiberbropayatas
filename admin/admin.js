@@ -134,7 +134,7 @@
   var sessionEmail = "";
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", discQ: "", discAgent: "", disconnectAccount: "", masterFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", dc: "", group: "" }, discFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", dc: "", group: "" } };
+  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", discQ: "", discAgent: "", disconnectAccount: "", masterFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", installMonth: "", dc: "", group: "" }, discFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", installMonth: "", dc: "", group: "" } };
   var gcashUi = { account: "", q: "", from: "", to: "", detail: "", add: false, totals: null, books: {}, timer: 0, esc: false };
   var logUi = { account: "", q: "", from: "", to: "", add: false, totals: null, timer: 0, focusQ: false };
   var masterDetailId = "";
@@ -1276,7 +1276,7 @@
     var qKey = disconnectedOnly ? "discQ" : "masterQ";
     var agentKey = disconnectedOnly ? "discAgent" : "masterAgent";
     var filterKey = disconnectedOnly ? "discFilters" : "masterFilters";
-    if (!ui[filterKey]) ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", dc: "", group: "" };
+    if (!ui[filterKey]) ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", installMonth: "", dc: "", group: "" };
     var filters = ui[filterKey];
     function masterName(row) {
       return row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "";
@@ -1374,12 +1374,15 @@
       var match = raw.match(/^(\d{4})-(\d{2})-\d{2}$/);
       return match ? match[1] + "-" + match[2] : "";
     }
+    function masterMonthLabel(key) {
+      var date = new Date(String(key || "") + "-01T00:00:00");
+      if (!key || isNaN(date.getTime())) return "";
+      return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(date);
+    }
     function masterNewGroupTitle(row) {
       var key = masterInstallMonthKey(row);
-      if (!key) return "New";
-      var date = new Date(key + "-01T00:00:00");
-      if (isNaN(date.getTime())) return "New";
-      return "New — " + new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(date);
+      var label = masterMonthLabel(key);
+      return label ? "New — " + label : "New";
     }
     var searched = [];
     var agentCounts = {};
@@ -1413,7 +1416,7 @@
       return isNaN(n) ? "" : String(n);
     }
     function masterFiltersOn() {
-      return !!(filters.status || filters.payment || filters.balance || filters.due || filters.plan || filters.area || filters.dc || filters.group);
+      return !!(filters.status || filters.payment || filters.balance || filters.due || filters.plan || filters.area || filters.installMonth || filters.dc || filters.group);
     }
     function masterFilterSelect(key, current, options) {
       var html = "<select class=\"master-col-filter\" data-master-filter=\"" + key + "\" aria-label=\"Filter " + key + "\"><option value=\"\">All</option>";
@@ -1426,10 +1429,13 @@
     var dueOptions = [];
     var planOptions = [];
     var areaOptions = [];
+    var installMonthOptions = [];
     var seenStatus = {};
     var seenDue = {};
     var seenPlan = {};
     var seenArea = {};
+    var seenInstallMonth = {};
+    var missingInstallMonth = false;
     baseMatched.forEach(function (row) {
       var statusLabel = String(row.account_status || "").trim();
       if (statusLabel && !seenStatus[statusLabel]) {
@@ -1452,11 +1458,19 @@
         seenArea[areaKey] = true;
         areaOptions.push({ value: areaKey, label: area || "—" });
       }
+      var installMonth = masterInstallMonthKey(row);
+      if (!installMonth) missingInstallMonth = true;
+      else if (!seenInstallMonth[installMonth]) {
+        seenInstallMonth[installMonth] = true;
+        installMonthOptions.push({ value: installMonth, label: masterMonthLabel(installMonth) });
+      }
     });
     statusOptions.sort(function (a, b) { return a.label.localeCompare(b.label, undefined, { sensitivity: "base" }); });
     dueOptions.sort(function (a, b) { return a - b; });
     planOptions.sort(function (a, b) { return Number(a.value) - Number(b.value); });
     areaOptions.sort(function (a, b) { return a.label.localeCompare(b.label, undefined, { sensitivity: "base" }); });
+    installMonthOptions.sort(function (a, b) { return String(b.value).localeCompare(String(a.value)); });
+    if (missingInstallMonth) installMonthOptions.push({ value: "__none__", label: "No Date" });
     var matched = baseMatched.filter(function (row) {
       if (filters.status && String(row.account_status || "").trim() !== filters.status) return false;
       if (filters.payment && paymentStatusLabel(row) !== filters.payment) return false;
@@ -1469,6 +1483,8 @@
         var area = String(row.area || "").trim();
         if (filters.area === "__none__" ? area !== "" : area !== filters.area) return false;
       }
+      if (filters.installMonth === "__none__" && masterInstallMonthKey(row)) return false;
+      if (filters.installMonth && filters.installMonth !== "__none__" && masterInstallMonthKey(row) !== filters.installMonth) return false;
       if (filters.dc === "yes" && !row.for_disconnection) return false;
       if (filters.dc === "no" && row.for_disconnection) return false;
       if (filters.group && masterGroupLabel(row) !== filters.group) return false;
@@ -1591,7 +1607,8 @@
       "<th>" + masterFilterSelect("plan", filters.plan, planOptions) + "</th>" +
       "<th></th><th></th>" +
       "<th>" + masterFilterSelect("area", filters.area, areaOptions) + "</th>" +
-      "<th></th><th></th><th></th>" +
+      "<th>" + masterFilterSelect("installMonth", filters.installMonth, installMonthOptions) + "</th>" +
+      "<th></th><th></th>" +
       "<th>" + masterFilterSelect("dc", filters.dc, [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]) + "</th>" +
       "<th>" + masterFilterSelect("group", filters.group, disconnectedOnly
         ? [{ value: "DISCONNECTED", label: "DISCONNECTED" }]
@@ -1630,7 +1647,7 @@
     });
     var clearFilters = document.getElementById("master-clear-filters");
     if (clearFilters) clearFilters.onclick = function () {
-      ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", dc: "", group: "" };
+      ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", installMonth: "", dc: "", group: "" };
       renderMasterlist(mode);
     };
     var exportButton = document.getElementById("master-export");
