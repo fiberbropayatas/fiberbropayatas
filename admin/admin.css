@@ -1563,6 +1563,14 @@ div.photo-box { cursor: default; }
 .photo-lightbox[hidden] { display: none; }
 .photo-lightbox img { max-width: min(100%, 1100px); max-height: calc(100vh - 6rem); object-fit: contain; border-radius: 8px; }
 .photo-lightbox a { color: #fff; }
+.photo-lightbox-title { margin: 0; color: #fff; font-weight: 700; }
+.master-photo-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.master-photo-card { background: #fff; border: 1px solid #e4e6ea; border-radius: 12px; padding: 0.55rem; }
+.master-photo-card .photo-box { border-radius: 10px; background: #f3f4f6; }
+.master-photo-open { display: block; width: 100%; height: 160px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.master-photo-card .photo-box img { width: 100%; height: 160px; object-fit: cover; border-radius: 10px; display: block; }
+.master-photo-upload { position: relative; overflow: hidden; align-self: flex-start; padding: 0.28rem 0.65rem; font-size: 0.78rem; }
+.master-photo-upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .dtr-detail img { object-fit: cover; margin: 0.25rem; border-radius: 8px; }
 .tone-absent, .tone-chip.tone-absent { background: rgba(255, 60, 60, 0.32); color: #ffd6d6; }
 @media (min-width: 980px) {

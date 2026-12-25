@@ -2475,15 +2475,17 @@
   function loadMasterExtras(row, extra) {
     var box = document.getElementById("master-profile-extras");
     if (!box) return;
-    box.innerHTML = masterModemHtml(extra || row) +
+    var person = extra || row;
+    box.innerHTML = masterPhotoHtml(person) +
+      masterModemHtml(person) +
       "<section class=\"master-info\" id=\"master-comms\"><h3>Communication History</h3><p class=\"muted\">Loading messages…</p></section>" +
-      "<section class=\"master-info\" id=\"master-service\"><h3>Technical Service History</h3><p class=\"muted\">Loading tickets…</p></section>" +
-      masterPhotoHtml(row);
+      "<section class=\"master-info\" id=\"master-service\"><h3>Technical Service History</h3><p class=\"muted\">Loading tickets…</p></section>";
     wireMasterModem(row);
     wireMasterPhotos(row);
+    wireCustomerPhotos(document.getElementById("master-detail"));
     loadMasterComms(row);
     loadMasterService(row);
-    showMasterPhotos(extra || row);
+    showMasterPhotos(person);
   }
 
   function masterModemHtml(person) {
@@ -2525,12 +2527,32 @@
     };
   }
 
+  function masterPhotoSlots() {
+    return [
+      { id: "valid-id", label: "Valid ID" },
+      { id: "landmark", label: "Landmark", upload: "landmark", storage: "landmark_picture", urlKey: "landmark_picture_url" },
+      { id: "house", label: "House", upload: "house", storage: "house_picture", urlKey: "house_picture_url" },
+      { id: "modem", label: "Modem Front", upload: "modem", storage: "modem_picture", urlKey: "modem_picture_front_url" },
+      { id: "modem-back", label: "Modem Back / GUI", urlKey: "modem_picture_back_url" },
+      { id: "nap", label: "LAP / NAP", upload: "nap", storage: "nap_picture", urlKey: "lap_nap_picture_url" },
+      { id: "port", label: "Port", urlKey: "port_picture_url" },
+      { id: "ack", label: "Acknowledgement Slip", urlKey: "acknowledgement_slip_url" }
+    ];
+  }
+
   function masterPhotoHtml(row) {
-    return "<section class=\"master-info\"><h3>Subscriber Photos</h3>" +
-      ["landmark", "house", "modem", "nap"].map(function (kind) {
-        var label = kind === "nap" ? "NAP LP Port" : kind.charAt(0).toUpperCase() + kind.slice(1);
-        return "<div class=\"master-photo\"><label>" + esc(label) + "</label><input type=\"file\" accept=\"image/jpeg,image/png,image/webp\" data-photo-kind=\"" + kind + "\" data-photo-customer=\"" + esc(row.id) + "\"><img alt=\"\" data-photo-preview=\"" + kind + "\" hidden></div>";
-      }).join("") + "</section>";
+    return "<section class=\"master-info master-photo-gallery\"><h3>Subscriber Photos</h3>" +
+      "<div class=\"photo-grid master-photo-grid\">" +
+      masterPhotoSlots().map(function (slot) {
+        var upload = slot.upload
+          ? "<label class=\"btn secondary master-photo-upload\">Upload photo<input type=\"file\" accept=\"image/jpeg,image/png,image/webp\" data-photo-kind=\"" + slot.upload + "\" data-photo-customer=\"" + esc(row.id) + "\"></label>"
+          : "";
+        return "<article class=\"photo-card master-photo-card\" data-photo-slot=\"" + slot.id + "\">" +
+          "<p class=\"field-label\">" + esc(slot.label) + "</p>" +
+          "<div class=\"photo-box\" data-photo-box=\"" + slot.id + "\"><span class=\"muted photo-missing\">No photo</span></div>" +
+          upload + "</article>";
+      }).join("") +
+      "</div></section>";
   }
 
   function wireMasterPhotos(row) {
@@ -2553,24 +2575,69 @@
           if (saved.error) return flash(errText(saved.error));
           flash("Photo saved.", true);
           row[kind === "nap" ? "nap_picture" : kind + "_picture"] = path;
-          showMasterPhotos(row);
+          if (masterEditCustomer && masterEditCustomer.id === row.id) masterEditCustomer[kind === "nap" ? "nap_picture" : kind + "_picture"] = path;
+          showMasterPhotos(masterEditCustomer && masterEditCustomer.id === row.id ? masterEditCustomer : row);
         });
       };
     });
   }
 
+  function photoPlaceholderText(value) {
+    if (isBrokenPhotoValue(value)) return "No photo";
+    return /^https?:\/\//i.test(String(value || "").trim()) ? "Photo not available" : "Photo needs Drive sync";
+  }
+
+  function paintMasterPhotoSlot(slotId, src, label, fallbackValue) {
+    var box = document.querySelector("#master-detail [data-photo-box=\"" + slotId + "\"], [data-photo-box=\"" + slotId + "\"]");
+    if (!box) return;
+    if (!src) {
+      box.innerHTML = "<span class=\"muted photo-missing\">" + esc(photoPlaceholderText(fallbackValue)) + "</span>";
+      return;
+    }
+    box.innerHTML = "<button type=\"button\" class=\"master-photo-open\" data-photo-open=\"" + esc(src) + "\" data-photo-label=\"" + esc(label) + "\">" +
+      "<img loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" alt=\"" + esc(label) + "\" src=\"" + esc(src) + "\">" +
+      "<span class=\"muted photo-missing\" hidden>" + esc(photoPlaceholderText(fallbackValue)) + "</span></button>";
+    var img = box.querySelector("img");
+    if (img) img.onerror = function () {
+      img.hidden = true;
+      var missing = img.nextElementSibling;
+      if (missing) missing.hidden = false;
+      var button = img.parentNode;
+      if (button) button.removeAttribute("data-photo-open");
+    };
+    wireCustomerPhotos(document.getElementById("master-detail") || box.parentNode);
+  }
+
   function showMasterPhotos(person) {
-    ["landmark", "house", "modem", "nap"].forEach(function (kind) {
-      var path = person[kind === "nap" ? "nap_picture" : kind + "_picture"];
-      var imgs = document.querySelectorAll("[data-photo-preview=\"" + kind + "\"]");
-      if (!path || !imgs.length) return;
-      db.storage.from("subscriber-photos").createSignedUrl(path, 3600).then(function (signed) {
-        if (signed.error || !signed.data || !signed.data.signedUrl) return;
-        imgs.forEach(function (img) {
-          img.src = signed.data.signedUrl;
-          img.hidden = false;
+    if (!person) return;
+    masterPhotoSlots().forEach(function (slot) {
+      if (slot.id === "valid-id") {
+        if (person.valid_id_path && db) {
+          db.storage.from("valid-ids").createSignedUrl(person.valid_id_path, 3600).then(function (signed) {
+            if (person.id && person.id !== masterDetailId) return;
+            var src = signed && signed.data && signed.data.signedUrl ? signed.data.signedUrl : photoUrl(person.valid_id_drive_url);
+            paintMasterPhotoSlot(slot.id, src, slot.label, person.valid_id_drive_url || person.valid_id_path);
+          }).catch(function () {
+            paintMasterPhotoSlot(slot.id, photoUrl(person.valid_id_drive_url), slot.label, person.valid_id_drive_url);
+          });
+          return;
+        }
+        paintMasterPhotoSlot(slot.id, photoUrl(person.valid_id_drive_url), slot.label, person.valid_id_drive_url);
+        return;
+      }
+      var stored = slot.storage ? person[slot.storage] : "";
+      var urlValue = slot.urlKey ? person[slot.urlKey] : "";
+      if (stored && !isBrokenPhotoValue(stored) && db) {
+        db.storage.from("subscriber-photos").createSignedUrl(stored, 3600).then(function (signed) {
+          if (person.id && person.id !== masterDetailId) return;
+          var src = signed && signed.data && signed.data.signedUrl ? signed.data.signedUrl : photoUrl(urlValue);
+          paintMasterPhotoSlot(slot.id, src, slot.label, urlValue || stored);
+        }).catch(function () {
+          paintMasterPhotoSlot(slot.id, photoUrl(urlValue), slot.label, urlValue);
         });
-      });
+        return;
+      }
+      paintMasterPhotoSlot(slot.id, photoUrl(urlValue), slot.label, urlValue);
     });
   }
 
@@ -2697,8 +2764,7 @@
         pair("Installation Date", shownDate(person.installation_date)) +
         pair("Modem Brand", person.modem_brand) +
         pair("MAC Address", person.mac_address) +
-        pair("Modem Serial", person.modem_serial) +
-        "<p class=\"muted\">Landmark, House, Modem, and NAP photos are below when attached.</p>") +
+        pair("Modem Serial", person.modem_serial)) +
       block("Network Information",
         pair("LP", person.lp) +
         pair("NAP", person.nap) +
@@ -2753,7 +2819,6 @@
       masterEditGroupHtml("Network Information", ["lp", "nap", "port", "pppoe"], customer, networkExtra) +
       masterEditGroupHtml("Plan & Billing", ["plan", "plan_type", "plan_speed", "price", "plan_status", "due_date_number", "original_due_date", "monthly_bill", "current_bill", "total_payment", "total_balance", "balance_status", "current_month_year_bill", "prev_month_year_bill", "previous_month_balance", "previous_month_payment", "bill_generation", "current_due_date", "bill_trigger", "assigned_name", "assigned_email", "payment_collection_status", "collection_timestamp", "collection_date", "promissory_status", "promissory_clearance", "master_collection_timestamp", "gcash", "for_disconnection", "reminder", "payment_mode"], customer) +
       masterEditGroupHtml("Photos", ["landmark_picture_url", "modem_picture_front_url", "modem_picture_back_url", "lap_nap_picture_url", "port_picture_url", "house_picture_url", "acknowledgement_slip_url"], customer) +
-      masterPhotoHtml(customer) +
       "<section class=\"master-edit-group master-profile-block\"><h3>Change history</h3>" +
       (changeError ? "<p class=\"muted\">" + esc(changeError) + "</p>" : changeHistoryHtml(changes || [])) +
       "</section>" +
@@ -3152,10 +3217,29 @@
     return "<div class=\"field\"><label for=\"" + id + "\">" + esc(label) + "</label>" + control + hint + "</div>";
   }
 
+  function isBrokenPhotoValue(value) {
+    if (value == null) return true;
+    var text = String(value).trim();
+    if (!text) return true;
+    if (text === "[object Object]") return true;
+    if (text.indexOf("Unable to load image data") !== -1) return true;
+    return false;
+  }
+
+  function drivePhotoId(value) {
+    var text = String(value || "");
+    var match = text.match(/\/d\/([A-Za-z0-9_-]{10,})/) || text.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
+    return match ? match[1] : "";
+  }
+
   function photoUrl(value) {
-    var text = String(value || "").trim();
-    if (!text) return "";
-    if (text.toLowerCase().indexOf("http") === 0) return text;
+    if (isBrokenPhotoValue(value)) return "";
+    var text = String(value).trim();
+    var driveId = drivePhotoId(text);
+    if (driveId && /drive\.google\.com/i.test(text)) {
+      return "https://drive.google.com/thumbnail?id=" + encodeURIComponent(driveId) + "&sz=w1000";
+    }
+    if (/^https?:\/\//i.test(text)) return text;
     return "https://www.appsheet.com/image/getimageurl?appName=TASTechV2-860272370&tableName=Resolved%20Ticket&fileName=" + encodeURIComponent(text);
   }
 
@@ -3165,14 +3249,15 @@
     var raw = customer[key] == null ? "" : String(customer[key]);
     var src = photoUrl(raw);
     var id = "f-" + key;
+    var missing = photoPlaceholderText(raw);
     var box = src
-      ? "<button type=\"button\" class=\"photo-box\" data-photo-open=\"" + esc(src) + "\">" +
-        "<img loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" alt=\"" + esc(label) + "\" src=\"" + esc(src) + "\" onerror=\"this.hidden=true;var n=this.nextElementSibling;if(n)n.hidden=false\">" +
-        "<span class=\"muted photo-missing\" hidden>Photo not available</span></button>"
-      : "<div class=\"photo-box\"><span class=\"muted\">No photo</span></div>";
+      ? "<button type=\"button\" class=\"photo-box\" data-photo-open=\"" + esc(src) + "\" data-photo-label=\"" + esc(label) + "\">" +
+        "<img loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" alt=\"" + esc(label) + "\" src=\"" + esc(src) + "\" onerror=\"this.hidden=true;var n=this.nextElementSibling;if(n)n.hidden=false;this.parentNode.removeAttribute('data-photo-open')\">" +
+        "<span class=\"muted photo-missing\" hidden>" + esc(missing) + "</span></button>"
+      : "<div class=\"photo-box\"><span class=\"muted\">" + esc(isBrokenPhotoValue(raw) ? "No photo" : missing) + "</span></div>";
     return "<article class=\"photo-card\"><p class=\"field-label\">" + esc(label) + "</p>" + box +
       "<button type=\"button\" class=\"btn secondary photo-edit\">Edit link</button>" +
-      "<div class=\"photo-link\" hidden><input id=\"" + id + "\" data-key=\"" + key + "\" data-type=\"text\" type=\"url\" value=\"" + esc(raw) + "\"></div></article>";
+      "<div class=\"photo-link\" hidden><input id=\"" + id + "\" data-key=\"" + key + "\" data-type=\"text\" type=\"text\" value=\"" + esc(isBrokenPhotoValue(raw) ? "" : raw) + "\"></div></article>";
   }
 
   function formRoot() {
@@ -3192,12 +3277,12 @@
       button.onclick = function () {
         var missing = button.querySelector(".photo-missing");
         if (missing && !missing.hidden) return;
-        openPhoto(button.getAttribute("data-photo-open"));
+        openPhoto(button.getAttribute("data-photo-open"), button.getAttribute("data-photo-label") || "");
       };
     });
   }
 
-  function openPhoto(src) {
+  function openPhoto(src, title) {
     if (!src) return;
     var light = document.getElementById("photo-lightbox");
     if (!light) {
@@ -3205,7 +3290,7 @@
       light.id = "photo-lightbox";
       light.className = "photo-lightbox";
       light.hidden = true;
-      light.innerHTML = "<img alt=\"\" referrerpolicy=\"no-referrer\"><a target=\"_blank\" rel=\"noopener\">Open original</a>";
+      light.innerHTML = "<p class=\"photo-lightbox-title\"></p><img alt=\"\" referrerpolicy=\"no-referrer\"><a target=\"_blank\" rel=\"noopener\">Open original</a>";
       document.body.appendChild(light);
       light.addEventListener("click", function (event) {
         if (event.target.closest("a")) return;
@@ -3217,8 +3302,11 @@
     }
     var img = light.querySelector("img");
     var link = light.querySelector("a");
+    var caption = light.querySelector(".photo-lightbox-title");
     img.src = src;
+    img.alt = title || "";
     link.href = src;
+    if (caption) caption.textContent = title || "";
     light.hidden = false;
   }
 
