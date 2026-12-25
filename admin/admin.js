@@ -1366,10 +1366,11 @@
       return masterAgent(row).toLowerCase() === String(ui[agentKey]).toLowerCase();
     });
     masterExportRows = matched.slice();
-    var groupOrder = disconnectedOnly ? ["Disconnected"] : ["New", "Existing"];
-    var groups = { New: [], Existing: [], Disconnected: [] };
+    var groupOrder = disconnectedOnly ? ["Disconnected"] : ["Free", "New", "Existing"];
+    var groups = { Free: [], New: [], Existing: [], Disconnected: [] };
     matched.forEach(function (row) {
       if (disconnectedOnly) groups.Disconnected.push(row);
+      else if (String(row.account_status || "").trim().toLowerCase() === "free") groups.Free.push(row);
       else if (hasMonthBill(row)) groups.Existing.push(row);
       else groups.New.push(row);
     });
@@ -1384,20 +1385,23 @@
         ? " " + list.length
         : " <span class=\"master-count\">" + list.length + "</span>";
       if (!list.length) {
-        if (!disconnectedOnly) body += "<tr class=\"master-group\"><td colspan=\"13\">" + status + countMark + "</td></tr>";
+        if (!disconnectedOnly) body += "<tr class=\"master-group\"><td colspan=\"14\">" + status + countMark + "</td></tr>";
         return;
       }
       if (seen >= ui[shownKey]) return;
-      body += "<tr class=\"master-group\"><td colspan=\"13\">" + status + countMark + "</td></tr>";
+      body += "<tr class=\"master-group\"><td colspan=\"14\">" + status + countMark + "</td></tr>";
+      var groupIndex = 0;
       list.forEach(function (row) {
         if (seen >= ui[shownKey]) return;
         seen += 1;
+        groupIndex += 1;
         var due = masterDue(row);
         var title = masterName(row);
         var mark = nameMark(row);
         var picked = row.id === masterDetailId ? " is-selected" : "";
         var stripe = seen % 2 === 0 ? " is-alt" : "";
         body += "<tr class=\"master-row" + stripe + picked + "\" data-master-id=\"" + esc(row.id) + "\">" +
+          "<td data-label=\"#\" class=\"master-row-num\">" + groupIndex + "</td>" +
           "<td data-label=\"Status\">" + accountStatusPill(row) + "</td>" +
           "<td data-label=\"Payment\">" + paymentStatusPill(row) + "</td>" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
@@ -1410,7 +1414,7 @@
           "<td>" + esc(pesoBalance(row.total_balance)) + "</td>" +
           "<td>" + esc(row.pppoe || "") + "</td>" +
           "<td>" + (row.for_disconnection ? "Yes" : "") + "</td>" +
-          "<td>" + (disconnectedOnly ? statusBadge(masterBucket(row)) : (hasMonthBill(row) ? "<span class=\"master-badge is-active\">EXISTING</span>" : "<span class=\"master-badge is-new\">NEW</span>")) + "</td></tr>";
+          "<td>" + (disconnectedOnly ? statusBadge(masterBucket(row)) : (String(row.account_status || "").trim().toLowerCase() === "free" ? "<span class=\"master-badge is-free\">FREE</span>" : (hasMonthBill(row) ? "<span class=\"master-badge is-active\">EXISTING</span>" : "<span class=\"master-badge is-new\">NEW</span>"))) + "</td></tr>";
       });
     });
     var more = matched.length > seen
@@ -1432,9 +1436,9 @@
       "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
       "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
       "<div class=\"table-card fb-table master-sheet\"><table><thead><tr>" +
-      "<th>Status</th><th>Payment</th><th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
+      "<th>#</th><th>Status</th><th>Payment</th><th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th>Installation date</th><th>Current Due Date</th><th>Total Balance</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr></thead><tbody>" +
-      (body || "<tr><td colspan=\"13\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
+      (body || "<tr><td colspan=\"14\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
       (selected ? masterDetailShell(selected) : "") +
       "</div>" + more
     );
