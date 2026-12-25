@@ -138,6 +138,8 @@
   var gcashUi = { account: "", q: "", from: "", to: "", detail: "", add: false, totals: null, books: {}, timer: 0, esc: false };
   var logUi = { account: "", q: "", from: "", to: "", add: false, totals: null, timer: 0, focusQ: false };
   var masterDetailId = "";
+  var masterProfileTab = "profile";
+  var masterEditCustomer = null;
   var masterHist = { id: "" };
   var masterExportRows = [];
   var masterEscBound = false;
@@ -1791,7 +1793,7 @@
       var detailOpen = !!app.querySelector(".master-detail");
       if (liveBody && !(detailOpen && !masterDetailId)) {
         liveBody.innerHTML = body || "<tr><td colspan=\"14\">No customers in this view.</td></tr>";
-        var countLine = app.querySelector(".master-split + .muted");
+        var countLine = app.querySelector(".master-sheet + .muted") || app.querySelector(".master-split + .muted");
         if (countLine) countLine.textContent = matched.length + " customers.";
         var actions = app.querySelector(".cust-head + p + .filters + .actions") || app.querySelector(".actions");
         var clearBtn = document.getElementById("master-clear-filters");
@@ -1810,6 +1812,7 @@
         app.querySelectorAll("[data-master-id]").forEach(function (rowEl) {
           rowEl.onclick = function () {
             masterDetailId = rowEl.getAttribute("data-master-id") || "";
+            masterProfileTab = "profile";
             masterHist = { id: masterDetailId };
             renderMasterlist(mode);
           };
@@ -1851,7 +1854,7 @@
       (masterFiltersOn() ? " <button type=\"button\" class=\"btn secondary\" id=\"master-clear-filters\">Clear filters</button>" : "") +
       "</div>" +
       "<div class=\"account-cards\" id=\"account-cards\" role=\"group\" aria-label=\"Account\"></div>" +
-      "<div class=\"master-split" + (selected ? " is-open" : "") + "\">" +
+      "<div class=\"master-split\">" +
       "<div class=\"table-card fb-table master-sheet\"><table><thead><tr>" +
       "<th>#</th><th>Status</th><th>Payment</th><th>Balance</th><th>DUE</th><th>Plan Bill</th><th>Name</th><th>FB Account</th><th>Area</th><th><button type=\"button\" class=\"master-sort\" id=\"master-install-sort\" aria-sort=\"" + (installSort === "asc" ? "ascending" : (installSort === "desc" ? "descending" : "none")) + "\">Installation date" + (installSort === "desc" ? " ↓" : (installSort === "asc" ? " ↑" : " ↕")) + "</button></th><th>Current Due Date</th><th>PPPoE</th><th>For DC</th><th>Status</th>" +
       "</tr><tr class=\"master-filter-row\">" +
@@ -1880,8 +1883,8 @@
         : [{ value: "FREE", label: "FREE" }, { value: "NEW", label: "NEW" }, { value: "EXISTING", label: "EXISTING" }]) + "</th>" +
       "</tr></thead><tbody>" +
       (body || "<tr><td colspan=\"14\">No customers in this view.</td></tr>") + "</tbody></table></div>" +
-      (selected ? masterDetailShell(selected) : "") +
-      "</div>" + more
+      "</div>" + more +
+      (selected ? masterDetailShell(selected) : "")
     );
     if (prevSheet) {
       var nextSheet = app.querySelector(".master-sheet");
@@ -1963,6 +1966,7 @@
     app.querySelectorAll("[data-master-id]").forEach(function (rowEl) {
       rowEl.onclick = function () {
         masterDetailId = rowEl.getAttribute("data-master-id") || "";
+        masterProfileTab = "profile";
         masterHist = { id: masterDetailId };
         renderMasterlist(mode);
       };
@@ -1987,34 +1991,81 @@
         if (event.key !== "Escape" || !masterDetailId) return;
         var name = route().name;
         if (name !== "masterlist" && name !== "disconnected") return;
+        if (masterNestedLayerOpen()) return;
         event.preventDefault();
         masterDetailId = "";
+        masterProfileTab = "profile";
         renderMasterlist(name === "disconnected" ? "disconnected" : "customers");
       });
     }
   }
 
+  function masterNestedLayerOpen() {
+    var light = document.getElementById("photo-lightbox");
+    if (light && !light.hidden) return true;
+    var open = document.querySelector("body > .modal:not([hidden]), .form-modal:not([hidden])");
+    return !!(open && open.id !== "master-detail");
+  }
+
+  function masterAccountStatusBadge(row) {
+    var label = String((row && row.account_status) || "").trim();
+    if (!label) {
+      var raw = String((row && row.account_status) || "").trim().toLowerCase();
+      label = raw === "newly installed" ? "Newly Installed" : (raw === "disconnected" ? "Disconnected" : "Active");
+    }
+    var key = label.toLowerCase();
+    var kind = "active";
+    if (key === "newly installed") kind = "new";
+    else if (key.indexOf("disconnect") !== -1) kind = "off";
+    else if (key === "reconnected") kind = "reconnect";
+    else if (key === "free") kind = "free";
+    return "<span class=\"status-pill master-status is-" + kind + "\">" + esc(label) + "</span>";
+  }
+
+  function masterProfileTabButton(id, label) {
+    return "<button type=\"button\" data-master-tab=\"" + id + "\"" + (masterProfileTab === id ? " class=\"is-on\"" : "") + ">" + label + "</button>";
+  }
+
   function masterDetailShell(row) {
-    var bucket = (function () {
-      var raw = String(row.account_status || "").trim().toLowerCase();
-      if (raw === "newly installed") return "New";
-      if (raw === "disconnected") return "Disconnected";
-      return "Active";
-    })();
-    var kind = bucket === "New" ? "new" : (bucket === "Disconnected" ? "off" : "active");
-    var label = bucket === "New" ? "NEW" : (bucket === "Disconnected" ? "DISCONNECTED" : "ACTIVE");
     var title = row.name || ((row.first_name || "") + " " + (row.last_name || "")).trim() || "Unnamed";
-    return "<aside class=\"master-detail\" id=\"master-detail\">" +
+    var owing = Number(row.total_balance || 0) > 0;
+    var link = messengerConnectLink(row.account_number);
+    return "<div class=\"modal master-profile-modal\" id=\"master-detail\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"master-profile-title\">" +
+      "<div class=\"master-detail master-profile-card\">" +
       "<div class=\"master-detail-head\">" +
-      "<button type=\"button\" class=\"btn secondary\" id=\"master-close\">Close</button>" +
-      "<h2>" + esc(title) + "</h2>" +
-      "<p class=\"muted\">" + esc(row.account_number || "No account number") + "</p>" +
-      "<p><span class=\"master-badge is-" + kind + "\">" + label + "</span> " + paymentStatusPill(row) + " <strong>" + esc(pesoBalanceText(row.total_balance)) + "</strong></p>" +
-      (messengerInboxUrl(row.messenger) ? "<p>" + messengerButton(row, true) + "</p>" : "") +
+      "<p class=\"muted\">Subscriber Profile</p>" +
+      "<div class=\"master-profile-top\"><div><h2 id=\"master-profile-title\">" + esc(title) + "</h2>" +
+      "<p class=\"muted\">" + esc(row.account_number || "No account number") + "</p></div>" +
+      "<button type=\"button\" class=\"btn secondary master-profile-close\" id=\"master-close\" aria-label=\"Close\">×</button></div>" +
+      "<div class=\"master-profile-meta\">" + masterAccountStatusBadge(row) + " " + paymentStatusPill(row) +
+      " <strong class=\"master-profile-balance " + (owing ? "is-owing" : "is-clear") + "\">" + esc(pesoBalanceText(row.total_balance)) + "</strong></div>" +
+      "<div class=\"master-profile-actions\">" +
+      (messengerInboxUrl(row.messenger) ? messengerButton(row, true) : "") +
+      (link ? " <button type=\"button\" class=\"btn secondary\" data-copy-link=\"" + esc(link) + "\">Copy connect link</button>" : "") +
+      "<button type=\"button\" class=\"btn secondary\" id=\"master-edit-toggle\">Edit Profile</button>" +
+      "<button type=\"button\" class=\"btn secondary\" data-open-modal=\"master-promissory-modal\">Add Promissory Note</button>" +
       "</div>" +
       "<div class=\"master-actions\" id=\"master-actions\"></div>" +
       "<p class=\"master-archive\"><button type=\"button\" class=\"btn secondary\" id=\"master-archive\">Archive Subscriber</button></p>" +
-      "<div id=\"master-detail-body\"><p class=\"muted\">Loading…</p></div></aside>";
+      "</div>" +
+      "<div class=\"master-profile-tabs\" role=\"tablist\">" +
+      masterProfileTabButton("profile", "Profile") +
+      masterProfileTabButton("billing", "Billing History") +
+      masterProfileTabButton("payments", "Payment &amp; Promissory History") +
+      masterProfileTabButton("edit", "Edit Profile") +
+      "</div>" +
+      "<div class=\"master-profile-body\" id=\"master-detail-body\"><p class=\"muted\">Loading…</p></div>" +
+      "<div class=\"modal form-modal\" id=\"master-promissory-modal\" hidden>" +
+      "<div class=\"modal-card form-modal-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"master-promissory-modal-title\">" +
+      "<div class=\"form-modal-head\"><div><h2 id=\"master-promissory-modal-title\">Add Promissory Note</h2>" +
+      "<p class=\"muted\">Move the current due date to the promised date. The original due day stays the same.</p></div>" +
+      "<button type=\"button\" class=\"btn secondary form-modal-close\" data-close-modal=\"master-promissory-modal\" aria-label=\"Close\">×</button></div>" +
+      "<form id=\"master-promissory-form\">" +
+      "<div class=\"field\"><label for=\"master-promissory-date\">Promised date</label><input id=\"master-promissory-date\" type=\"date\" required></div>" +
+      "<div class=\"field\"><label for=\"master-promissory-invoice\">Open invoice</label><select id=\"master-promissory-invoice\"><option value=\"\">Oldest open invoice</option></select></div>" +
+      "<div class=\"field\"><label for=\"master-promissory-notes\">Notes</label><textarea id=\"master-promissory-notes\" placeholder=\"Optional notes\"></textarea></div>" +
+      "<button class=\"btn\" type=\"submit\">Save promissory note</button></form></div></div>" +
+      "</div></div>";
   }
 
   function pesoBalanceText(value) {
@@ -2026,12 +2077,39 @@
     return n < 0 ? "₱-" + text : "₱" + text;
   }
 
+  function closeMasterProfile(mode) {
+    masterDetailId = "";
+    masterProfileTab = "profile";
+    masterEditCustomer = null;
+    renderMasterlist(mode);
+  }
+
+  function showMasterProfileTab(tab, row) {
+    masterProfileTab = tab || "profile";
+    var root = document.getElementById("master-detail");
+    if (!root) return;
+    root.querySelectorAll("[data-master-tab]").forEach(function (button) {
+      button.classList.toggle("is-on", button.getAttribute("data-master-tab") === masterProfileTab);
+    });
+    root.querySelectorAll("[data-master-panel]").forEach(function (panel) {
+      panel.hidden = panel.getAttribute("data-master-panel") !== masterProfileTab;
+    });
+    if (masterProfileTab === "edit" && row) loadMasterEdit(row);
+  }
+
   function wireMasterDetail(row, mode) {
+    var modal = document.getElementById("master-detail");
     var close = document.getElementById("master-close");
-    if (close) close.onclick = function () {
-      masterDetailId = "";
-      renderMasterlist(mode);
-    };
+    if (close) close.onclick = function () { closeMasterProfile(mode); };
+    if (modal) {
+      modal.onclick = function (event) {
+        if (event.target !== modal) return;
+        if (masterNestedLayerOpen()) return;
+        closeMasterProfile(mode);
+      };
+    }
+    var editToggle = document.getElementById("master-edit-toggle");
+    if (editToggle) editToggle.onclick = function () { showMasterProfileTab("edit", row); };
     var actions = document.getElementById("master-actions");
     if (actions) {
       var icons = {
@@ -2042,7 +2120,7 @@
         pppoe: "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z\"/></svg>"
       };
       var items = [
-        ["Edit customer", "edit"],
+        ["Edit Profile", "edit"],
         ["View SOA", "soa"],
         ["Add bill", "bill"],
         [row.for_disconnection ? "Clear disconnection" : "Mark for disconnection", "dc"],
@@ -2057,11 +2135,21 @@
     }
     var archive = document.getElementById("master-archive");
     if (archive) archive.onclick = function () { archiveMasterSubscriber(row, mode); };
+    var detail = document.getElementById("master-detail");
+    if (detail) {
+      portalModals(detail, "page");
+      wireManualSections(document);
+      wireMasterPromissory(row);
+      bindMessengerCopy(detail);
+    }
+    document.querySelectorAll("[data-master-tab]").forEach(function (button) {
+      button.onclick = function () { showMasterProfileTab(button.getAttribute("data-master-tab"), row); };
+    });
     loadMasterHistories(row);
   }
 
   function runMasterAction(act, row, mode) {
-    if (act === "edit") return go("customer/" + row.id);
+    if (act === "edit") return showMasterProfileTab("edit", row);
     if (act === "soa") return downloadSoa(row.id);
     if (act === "pppoe") {
       var text = row.pppoe || "";
@@ -2098,34 +2186,61 @@
     }
   }
 
+  function ensureMasterPromissoryModal() {
+    if (document.getElementById("master-promissory-modal")) return;
+    var host = document.querySelector("#master-detail .master-profile-card");
+    if (!host) return;
+    host.insertAdjacentHTML("beforeend",
+      "<div class=\"modal form-modal\" id=\"master-promissory-modal\" hidden>" +
+      "<div class=\"modal-card form-modal-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"master-promissory-modal-title\">" +
+      "<div class=\"form-modal-head\"><div><h2 id=\"master-promissory-modal-title\">Add Promissory Note</h2>" +
+      "<p class=\"muted\">Move the current due date to the promised date. The original due day stays the same.</p></div>" +
+      "<button type=\"button\" class=\"btn secondary form-modal-close\" data-close-modal=\"master-promissory-modal\" aria-label=\"Close\">×</button></div>" +
+      "<form id=\"master-promissory-form\">" +
+      "<div class=\"field\"><label for=\"master-promissory-date\">Promised date</label><input id=\"master-promissory-date\" type=\"date\" required></div>" +
+      "<div class=\"field\"><label for=\"master-promissory-invoice\">Open invoice</label><select id=\"master-promissory-invoice\"><option value=\"\">Oldest open invoice</option></select></div>" +
+      "<div class=\"field\"><label for=\"master-promissory-notes\">Notes</label><textarea id=\"master-promissory-notes\" placeholder=\"Optional notes\"></textarea></div>" +
+      "<button class=\"btn\" type=\"submit\">Save promissory note</button></form></div></div>");
+  }
+
+  function masterProfilePanelsHtml(row, extra, note) {
+    return "<div data-master-panel=\"profile\"" + (masterProfileTab === "profile" ? "" : " hidden") + ">" +
+      masterInfoHtml(row, extra) + masterNotesHtml(note) +
+      "<div class=\"master-profile-shortcuts\">" +
+      "<button type=\"button\" class=\"btn secondary\" data-master-tab=\"billing\">View Billing History</button>" +
+      "<button type=\"button\" class=\"btn secondary\" data-master-tab=\"payments\">View Payment History</button>" +
+      "</div>" +
+      "<div id=\"master-profile-extras\"></div></div>" +
+      "<div data-master-panel=\"billing\"" + (masterProfileTab === "billing" ? "" : " hidden") + ">" +
+      "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3><p class=\"muted\">Loading bills…</p></section></div>" +
+      "<div data-master-panel=\"payments\"" + (masterProfileTab === "payments" ? "" : " hidden") + ">" +
+      "<section class=\"master-info\" id=\"master-pays\"><h3>Payment &amp; Promissory History</h3><p class=\"muted\">Loading payments…</p></section></div>" +
+      "<div data-master-panel=\"edit\"" + (masterProfileTab === "edit" ? "" : " hidden") + ">" +
+      "<p class=\"muted\">Loading editor…</p></div>";
+  }
+
   function loadMasterHistories(row) {
     var box = document.getElementById("master-detail-body");
     if (!box || !db) return;
     clearPortaledModals("page");
-    box.innerHTML = masterInfoHtml(row, row) +
-      "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3><p class=\"muted\">Loading bills…</p></section>" +
-      "<section class=\"master-info\" id=\"master-pays\"><h3>Payment &amp; Promissory History</h3><p class=\"muted\">Loading payments…</p></section>";
+    ensureMasterPromissoryModal();
+    box.innerHTML = masterProfilePanelsHtml(row, row, row.reminder || "");
     bindMessengerCopy(box);
-    var detailColumns = "address,area,landmark,mobile,contact_number,email,email_address,messenger,facebook_name,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder,balance_status,total_balance,account_status,messenger_last_interaction_at,modem_brand,mac_address,modem_serial,pin_loc,latitude,longitude,preferred_notification_channel,landmark_picture,house_picture,modem_picture,nap_picture";
-    db.from("customers").select(detailColumns).eq("id", row.id).single().then(function (result) {
-      if (result.error) {
-        return db.from("customers").select("address,area,landmark,mobile,contact_number,email,email_address,messenger,facebook_name,fb_account,plan,plan_speed,monthly_bill,price,due_date_number,current_due_date,installation_date,pppoe,lp,nap,port,referral_account,reminder,balance_status,total_balance,account_status,messenger_last_interaction_at,modem_brand,mac_address,modem_serial,pin_loc,latitude,longitude").eq("id", row.id).single();
-      }
-      return result;
-    }).then(function (result) {
+    db.from("customers").select("*").eq("id", row.id).single().then(function (result) {
       if (row.id !== masterDetailId || !document.getElementById("master-detail-body")) return;
       var extra = result.error ? row : (result.data || row);
+      masterEditCustomer = extra;
       var note = extra.reminder || row.reminder || "";
-      var billsBox = document.getElementById("master-bills");
-      var paysBox = document.getElementById("master-pays");
-      box.innerHTML = masterInfoHtml(row, extra) + masterNotesHtml(note) +
-        (billsBox ? billsBox.outerHTML : "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3><p class=\"muted\">Loading bills…</p></section>") +
-        (paysBox ? paysBox.outerHTML : "<section class=\"master-info\" id=\"master-pays\"><h3>Payment &amp; Promissory History</h3><p class=\"muted\">Loading payments…</p></section>");
+      box.innerHTML = masterProfilePanelsHtml(row, extra, note);
       bindMessengerCopy(box);
       wireMasterNotes(row, note);
-      portalModals(box, "page");
+      portalModals(document.getElementById("master-detail") || box, "page");
       wireManualSections(document);
       wireMasterPromissory(row);
+      document.querySelectorAll("[data-master-tab]").forEach(function (button) {
+        button.onclick = function () { showMasterProfileTab(button.getAttribute("data-master-tab"), row); };
+      });
+      showMasterProfileTab(masterProfileTab, row);
       loadMasterBills(row);
       loadMasterPays(row);
       loadMasterExtras(row, extra);
@@ -2303,12 +2418,12 @@
   }
 
   function loadMasterExtras(row, extra) {
-    var box = document.getElementById("master-detail-body");
+    var box = document.getElementById("master-profile-extras");
     if (!box) return;
-    box.insertAdjacentHTML("beforeend", masterModemHtml(extra || row) +
+    box.innerHTML = masterModemHtml(extra || row) +
       "<section class=\"master-info\" id=\"master-comms\"><h3>Communication History</h3><p class=\"muted\">Loading messages…</p></section>" +
       "<section class=\"master-info\" id=\"master-service\"><h3>Technical Service History</h3><p class=\"muted\">Loading tickets…</p></section>" +
-      masterPhotoHtml(row));
+      masterPhotoHtml(row);
     wireMasterModem(row);
     wireMasterPhotos(row);
     loadMasterComms(row);
@@ -2392,12 +2507,14 @@
   function showMasterPhotos(person) {
     ["landmark", "house", "modem", "nap"].forEach(function (kind) {
       var path = person[kind === "nap" ? "nap_picture" : kind + "_picture"];
-      var img = document.querySelector("[data-photo-preview=\"" + kind + "\"]");
-      if (!path || !img) return;
+      var imgs = document.querySelectorAll("[data-photo-preview=\"" + kind + "\"]");
+      if (!path || !imgs.length) return;
       db.storage.from("subscriber-photos").createSignedUrl(path, 3600).then(function (signed) {
         if (signed.error || !signed.data || !signed.data.signedUrl) return;
-        img.src = signed.data.signedUrl;
-        img.hidden = false;
+        imgs.forEach(function (img) {
+          img.src = signed.data.signedUrl;
+          img.hidden = false;
+        });
       });
     });
   }
@@ -2471,39 +2588,184 @@
       var text = value == null || value === "" ? "—" : value;
       return "<div><span>" + esc(label) + "</span><strong>" + esc(text) + "</strong></div>";
     }
+    function pairHtml(label, html) {
+      return "<div><span>" + esc(label) + "</span><strong>" + (html || "—") + "</strong></div>";
+    }
+    function pinHtml(value) {
+      var text = String(value || "").trim();
+      if (!text) return "—";
+      if (/^https?:\/\//i.test(text)) return "<a href=\"" + esc(text) + "\" target=\"_blank\" rel=\"noopener\">" + esc(text) + "</a>";
+      return esc(text);
+    }
     function block(title, inner) {
-      return "<section class=\"master-info\"><h3>" + esc(title) + "</h3>" + inner + "</section>";
+      return "<section class=\"master-profile-block master-info\"><h3>" + esc(title) + "</h3>" + inner + "</section>";
     }
     var person = Object.assign({}, row, extra || {});
     var facebook = person.facebook_name || person.fb_account || "";
     var monthly = person.monthly_bill != null && person.monthly_bill !== "" ? pesoBalanceText(person.monthly_bill) : "";
+    var planBill = [person.plan_speed || person.plan, monthly].filter(Boolean).join(" · ");
     var balance = pesoBalanceText(person.total_balance) + (person.balance_status ? " · " + person.balance_status : "");
     var windowOpen = messengerWindowOpen(person.messenger_last_interaction_at);
     var link = messengerConnectLink(person.account_number);
-    var messenger = (windowOpen ? "Inside 24h" : "Outside 24h") +
+    var messenger = (person.messenger || "—") + " · " + (windowOpen ? "Inside 24h" : "Outside 24h") +
       (link ? " <button type=\"button\" class=\"btn secondary\" data-copy-link=\"" + esc(link) + "\">Copy connect link</button>" : "");
-    return block("Client overview",
-      pair("Name", person.name || ((person.first_name || "") + " " + (person.last_name || "")).trim()) +
-      pair("Account number", person.account_number) +
-      pair("Plan", person.plan_speed || person.plan) +
-      pair("Monthly bill", monthly) +
-      pair("Due day", person.due_date_number) +
-      pair("Balance/Status", balance) +
-      pair("Facebook name", facebook) +
-      "<div><span>Messenger 24h status</span><strong>" + messenger + "</strong></div>") +
-      block("Account", pair("Status", person.account_status) + pair("Agent", person.referral_account) + pair("PPPoE", person.pppoe)) +
-      block("Contact", pair("Mobile", person.mobile) + pair("Other number", person.contact_number) + pair("Email", person.email || person.email_address) + pair("Messenger", person.messenger)) +
-      block("Location", pair("Address", person.address) + pair("Area", person.area) + pair("Landmark", person.landmark)) +
-      block("Plan & Billing", pair("Current due date", shownDate(person.current_due_date)) + pair("Original Due Day", person.due_date_number) + pair("Installed", shownDate(person.installation_date)) +
-        "<div class=\"master-promissory-actions\">" +
-        entryPopup("master-promissory-modal", "Add Promissory Note", "Move the current due date to the promised date. The original due day stays the same.",
-          "<form id=\"master-promissory-form\">" +
-          "<div class=\"field\"><label for=\"master-promissory-date\">Promised date</label><input id=\"master-promissory-date\" type=\"date\" required></div>" +
-          "<div class=\"field\"><label for=\"master-promissory-invoice\">Open invoice</label><select id=\"master-promissory-invoice\"><option value=\"\">Oldest open invoice</option></select></div>" +
-          "<div class=\"field\"><label for=\"master-promissory-notes\">Notes</label><textarea id=\"master-promissory-notes\" placeholder=\"Optional notes\"></textarea></div>" +
-          "<button class=\"btn\" type=\"submit\">Save promissory note</button></form>") +
-        "</div>") +
-      block("Network", pair("LP", person.lp) + pair("NAP", person.nap) + pair("Port", person.port));
+    var wallet = person.wallet_credit == null || person.wallet_credit === "" ? "" : pesoBalanceText(person.wallet_credit);
+    return "<div class=\"master-profile-grid\">" +
+      block("Account & Status",
+        pair("Account Status", person.account_status) +
+        pair("Account Number", person.account_number) +
+        pair("Plan & Monthly Bill", planBill) +
+        pair("Agent / Referral", person.referral_account) +
+        pair("PPPoE", person.pppoe)) +
+      block("Balance & Payment Status",
+        pairHtml("Payment Status", paymentStatusPill(person)) +
+        pair("Total Balance", balance) +
+        (wallet ? pair("Wallet Credit", wallet) : "") +
+        pair("Current Due Date", shownDate(person.current_due_date)) +
+        pair("Original Due Day", person.due_date_number) +
+        pair("Reminder / Notes", person.reminder) +
+        "<div class=\"master-promissory-actions\"><button type=\"button\" class=\"btn secondary\" data-open-modal=\"master-promissory-modal\">Add Promissory Note</button></div>") +
+      block("Personal Information",
+        pair("Full Name", person.name || ((person.first_name || "") + " " + (person.last_name || "")).trim()) +
+        pair("Mobile", person.mobile) +
+        pair("Other Number", person.contact_number) +
+        pair("Email", person.email || person.email_address) +
+        pairHtml("Messenger / Facebook", esc(facebook || "—") + "<br>" + messenger) +
+        pair("Preferred Notification Channel", person.preferred_notification_channel)) +
+      block("Location Information",
+        pair("Address", person.address) +
+        pair("Area", person.area) +
+        pair("Landmark", person.landmark) +
+        pairHtml("PIN LOC", pinHtml(person.pin_loc)) +
+        pair("Latitude / Longitude", [person.latitude, person.longitude].filter(function (item) { return item != null && item !== ""; }).join(", "))) +
+      block("Installation & Equipment Information",
+        pair("Installation Date", shownDate(person.installation_date)) +
+        pair("Modem Brand", person.modem_brand) +
+        pair("MAC Address", person.mac_address) +
+        pair("Modem Serial", person.modem_serial) +
+        "<p class=\"muted\">Landmark, House, Modem, and NAP photos are below when attached.</p>") +
+      block("Network Information",
+        pair("LP", person.lp) +
+        pair("NAP", person.nap) +
+        pair("Port", person.port) +
+        pair("PPPoE", person.pppoe)) +
+      "</div>";
+  }
+
+  function masterEditFieldMap() {
+    var map = {};
+    SECTIONS.forEach(function (section) {
+      section.fields.forEach(function (field) { map[field[0]] = field; });
+    });
+    return map;
+  }
+
+  function masterEditGroupHtml(title, keys, customer, extra) {
+    var map = masterEditFieldMap();
+    var fields = keys.map(function (key) { return map[key]; }).filter(Boolean);
+    var body = title === "Plan & Billing" && keys.indexOf("plan") !== -1
+      ? planSectionHtml(customer) + "<div class=\"grid two\">" + fields.filter(function (field) {
+        return ["plan", "plan_type", "plan_speed", "price"].indexOf(field[0]) === -1;
+      }).map(function (field) { return inputHtml(field, customer); }).join("") + "</div>"
+      : "<div class=\"" + (title === "Photos" ? "photo-grid" : "grid two") + "\">" + fields.map(function (field) { return inputHtml(field, customer); }).join("") + "</div>";
+    return "<section class=\"master-edit-group master-profile-block\"><h3>" + esc(title) + "</h3>" + body + (extra || "") + "</section>";
+  }
+
+  function masterEditHtml(customer, changes, changeError) {
+    var idBits = "<div class=\"field\"><label for=\"f-valid_id_type\">Valid ID type</label>" +
+      "<input id=\"f-valid_id_type\" data-key=\"valid_id_type\" data-type=\"text\" type=\"text\" value=\"" +
+      esc(customer.valid_id_type || "") + "\"></div>";
+    if (customer.valid_id_drive_url) {
+      var driveId = (String(customer.valid_id_drive_url).match(/(?:\/d\/|[?&]id=)([A-Za-z0-9_-]{10,})/) || [])[1];
+      idBits += driveId
+        ? "<p><a href=\"" + esc(customer.valid_id_drive_url) + "\" target=\"_blank\" rel=\"noopener\"><img class=\"id-thumb\" src=\"https://drive.google.com/thumbnail?id=" + encodeURIComponent(driveId) + "&sz=w1000\" alt=\"Valid ID photo\" referrerpolicy=\"no-referrer\" style=\"max-width:100%;max-height:420px;border-radius:8px\"></a></p>"
+        : "<p><a href=\"" + esc(customer.valid_id_drive_url) + "\" target=\"_blank\" rel=\"noopener\">Open in Google Drive</a></p>";
+    }
+    if (customer.valid_id_path) idBits += "<div id=\"valid-id-photo\"><p class=\"muted\">Loading photo…</p></div>";
+    if (!customer.valid_id_path && !customer.valid_id_drive_url) idBits += "<p>No ID uploaded</p>";
+    var locationExtra = "<p><button type=\"button\" class=\"btn secondary\" id=\"pick-map\">Pick on map</button></p><div id=\"customer-mini-map\" class=\"mini-map\"></div>";
+    var networkExtra = "<div class=\"grid two\"><div class=\"field\"><label for=\"f-lp_id\">LP record</label><select id=\"f-lp_id\" data-key=\"lp_id\" data-type=\"text\"><option value=\"\">Not linked</option></select><span class=\"muted\">Text LP above is kept.</span></div>" +
+      "<div class=\"field\"><label for=\"f-nap_id\">NAP record</label><select id=\"f-nap_id\" data-key=\"nap_id\" data-type=\"text\"><option value=\"\">Not linked</option></select><span class=\"muted\">Text NAP and port above are kept.</span></div></div>";
+    return masterEditGroupHtml("Account & Status", ["account_number", "account_status"], customer) +
+      masterEditGroupHtml("Personal Information", ["name", "first_name", "last_name", "middle_initial", "birth_date", "contact_number", "mobile", "facebook_name", "messenger", "email_address", "email"], customer, "<h3>Valid ID</h3>" + idBits) +
+      masterEditGroupHtml("Location Information", ["address", "area", "landmark", "pin_loc", "sub_area", "latitude", "longitude", "service_location"], customer, locationExtra) +
+      masterEditGroupHtml("Installation & Equipment", ["investor_id", "referred_by", "installed_by", "installation_status", "installation_date", "preferred_install_date", "installation_remarks", "referral_source", "referral_type", "referral_name", "privacy_consent", "modem_serial", "modem_brand", "modem_type", "mac_address", "description"], customer,
+        "<div class=\"field\"><label for=\"f-preferred_notification_channel\">Preferred notification channel</label><select id=\"f-preferred_notification_channel\" data-key=\"preferred_notification_channel\" data-type=\"text\">" +
+        ["messenger", "email", "portal", "none"].map(function (item) {
+          return "<option value=\"" + item + "\"" + ((customer.preferred_notification_channel || "messenger") === item ? " selected" : "") + ">" + item + "</option>";
+        }).join("") + "</select></div>" +
+        "<div class=\"field\"><label for=\"f-referral_account\">Agent / Referral account</label><input id=\"f-referral_account\" data-key=\"referral_account\" data-type=\"text\" type=\"text\" value=\"" + esc(customer.referral_account || "") + "\"></div>") +
+      masterEditGroupHtml("Network Information", ["lp", "nap", "port", "pppoe"], customer, networkExtra) +
+      masterEditGroupHtml("Plan & Billing", ["plan", "plan_type", "plan_speed", "price", "plan_status", "due_date_number", "original_due_date", "monthly_bill", "current_bill", "total_payment", "total_balance", "balance_status", "current_month_year_bill", "prev_month_year_bill", "previous_month_balance", "previous_month_payment", "bill_generation", "current_due_date", "bill_trigger", "assigned_name", "assigned_email", "payment_collection_status", "collection_timestamp", "collection_date", "promissory_status", "promissory_clearance", "master_collection_timestamp", "gcash", "for_disconnection", "reminder", "payment_mode"], customer) +
+      masterEditGroupHtml("Photos", ["landmark_picture_url", "modem_picture_front_url", "modem_picture_back_url", "lap_nap_picture_url", "port_picture_url", "house_picture_url", "acknowledgement_slip_url"], customer) +
+      masterPhotoHtml(customer) +
+      "<section class=\"master-edit-group master-profile-block\"><h3>Change history</h3>" +
+      (changeError ? "<p class=\"muted\">" + esc(changeError) + "</p>" : changeHistoryHtml(changes || [])) +
+      "</section>" +
+      "<div class=\"actions\"><button type=\"button\" class=\"btn\" id=\"save-customer\">Save</button></div>";
+  }
+
+  function loadMasterEdit(row) {
+    var panel = document.querySelector("[data-master-panel=\"edit\"]");
+    if (!panel || !db) return;
+    if (panel.getAttribute("data-loaded") === "1" && masterEditCustomer && masterEditCustomer.id === row.id) return;
+    panel.innerHTML = "<p class=\"muted\">Loading editor…</p>";
+    Promise.all([
+      loadCore(),
+      db.from("customers").select("*").eq("id", row.id).single(),
+      db.from("customer_change_log").select("*").eq("customer_id", row.id).order("changed_at", { ascending: true })
+    ]).then(function (parts) {
+      if (row.id !== masterDetailId || !document.querySelector("[data-master-panel=\"edit\"]")) return;
+      if (parts[1].error) {
+        panel.innerHTML = "<p class=\"muted\">The editor could not be loaded. " + esc(errText(parts[1].error)) + "</p>";
+        return;
+      }
+      masterEditCustomer = parts[1].data || row;
+      state.customer = masterEditCustomer;
+      state.changes = parts[2].error ? [] : (parts[2].data || []);
+      state.changeError = parts[2].error ? errText(parts[2].error) : "";
+      panel.innerHTML = masterEditHtml(masterEditCustomer, state.changes, state.changeError);
+      panel.setAttribute("data-loaded", "1");
+      var area = document.getElementById("f-area");
+      if (area) area.addEventListener("input", function () {
+        masterEditCustomer.area = area.value;
+        var select = document.getElementById("f-investor_id");
+        if (!select) return;
+        var current = select.value;
+        var holder = document.createElement("div");
+        holder.innerHTML = inputHtml(["investor_id", "Investor", "investor"], masterEditCustomer);
+        select.innerHTML = holder.querySelector("select").innerHTML;
+        select.value = current;
+        wirePppoe();
+      });
+      lastAutoPppoe = "";
+      wirePppoe();
+      wirePlan();
+      var generatedPppoe = buildPppoe();
+      var pppoeInput = document.getElementById("f-pppoe");
+      if (pppoeInput && generatedPppoe && pppoeInput.value.trim().toUpperCase() === generatedPppoe) lastAutoPppoe = generatedPppoe;
+      if (masterEditCustomer.valid_id_path) loadValidIdPhoto(masterEditCustomer.valid_id_path);
+      initCustomerMiniMap();
+      wireLpNap(masterEditCustomer);
+      var messengerInput = document.getElementById("f-messenger");
+      var messengerOpen = document.getElementById("messenger-open");
+      if (messengerInput && messengerOpen) {
+        messengerInput.addEventListener("input", function () {
+          var link = messengerInput.value.trim();
+          if (link.indexOf("http") === 0) {
+            messengerOpen.href = link;
+            messengerOpen.hidden = false;
+          } else messengerOpen.hidden = true;
+        });
+      }
+      document.getElementById("save-customer").onclick = function () { saveCustomer(masterEditCustomer, false); };
+      wireDuplicateChecks(masterEditCustomer);
+      wireCustomerPhotos();
+      wireMasterPhotos(row);
+      showMasterPhotos(masterEditCustomer);
+    }).catch(function (error) {
+      panel.innerHTML = "<p class=\"muted\">The editor could not be loaded. " + esc(errText(error)) + "</p>";
+    });
   }
 
   function masterNotesHtml(note) {
@@ -3375,7 +3637,15 @@
       if (result.error) return flash(errText(result.error));
       flash("Saved.", true);
       if (isNew && result.data) go("customer/" + result.data.id);
-      else loadCustomer(customer.id);
+      else if (masterDetailId && (route().name === "masterlist" || route().name === "disconnected")) {
+        rosterPromise = null;
+        masterProfileTab = "profile";
+        loadRoster().then(function () {
+          renderMasterlist(route().name === "disconnected" ? "disconnected" : "customers");
+        }).catch(function () {
+          loadMasterHistories(customer);
+        });
+      } else loadCustomer(customer.id);
     });
   }
 
@@ -3605,7 +3875,7 @@
     return next(0);
   }
 
-  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,address,area,stage,due_date_number,monthly_bill,fb_account,messenger,installation_date,current_due_date,total_balance,pppoe,for_disconnection,referral_account,account_status,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,balance_status,price";
+  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,address,area,stage,due_date_number,monthly_bill,fb_account,messenger,installation_date,current_due_date,total_balance,wallet_credit,pppoe,for_disconnection,referral_account,account_status,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,balance_status,price";
   var corePromise = null;
   var rosterPromise = null;
   var coreToken = null;
