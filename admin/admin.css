@@ -2399,3 +2399,23 @@ body.admin-app .master-archive .btn.secondary { color: #1f2937; }
   .payments-table tr { display: table-row; border: 0; margin: 0; padding: 0; background: transparent; }
   .payments-table td { display: table-cell; }
 }
+.pay-tab-badge {
+  display: inline-block;
+  min-width: 1.4rem;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: #e5e7eb;
+  color: #4b5563;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+.pay-tab-badge.is-ok { background: #e7f6ee; color: #0b7a32; }
+.pay-tab-badge.is-alert { background: #d10000; color: #fff; }
+body.admin-app .tabs button.pay-tab-alert,
+.tabs button.pay-tab-alert {
+  border-color: #d10000;
+  color: #9d1020;
+}
