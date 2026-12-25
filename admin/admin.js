@@ -1177,17 +1177,20 @@
   }
 
   function paymentStatusPill(row) {
+    var open = masterPayMap && row && masterPayMap[row.id];
+    var status = open ? String(open.status || "") : "";
+    var review = status === "for_review" || status === "needs_review" || status === "pending_clarification" || status === "duplicate" || status === "duplicate_flagged";
+    var detected = status === "pending" || status === "submitted" || status === "ocr_processing" || status === "ocr_processed";
+    if (open && (review || detected)) {
+      var label = review ? "Pending Review" : "Payment Detected";
+      var tone = review ? "is-review" : "is-detected";
+      return "<button type=\"button\" class=\"master-pay-pill " + tone + "\" data-pay-detected=\"" + esc(open.id) + "\" data-pay-status=\"" + esc(status) + "\" data-pay-search=\"" + esc(row.account_number || row.name || "") + "\">" + label + "</button>";
+    }
     var raw = row && row.total_balance;
     var balance = raw == null || raw === "" ? 0 : Number(raw);
     if (isNaN(balance)) balance = 0;
-    if (balance <= 0) return "<span class=\"master-pay-pill is-paid\">Paid</span>";
-    return "<span class=\"master-pay-pill is-unpaid\">Unpaid</span>";
-  }
-
-  function paymentDetectedButton(row) {
-    var open = masterPayMap && row && masterPayMap[row.id];
-    if (!open) return "";
-    return "<button type=\"button\" class=\"master-pay-btn\" data-pay-detected=\"" + esc(open.id) + "\" data-pay-status=\"" + esc(open.status || "") + "\" data-pay-search=\"" + esc(row.account_number || row.name || "") + "\">Payment detected</button> ";
+    if (balance <= 0) return "<span class=\"master-pay-pill is-posted\">Posted</span>";
+    return "<span class=\"master-pay-pill is-none\">No Payment Yet</span>";
   }
 
   var masterPayMap = null;
@@ -1398,7 +1401,7 @@
           "<td data-label=\"Payment\">" + paymentStatusPill(row) + "</td>" +
           "<td>" + (due == null ? "" : esc(due)) + "</td>" +
           "<td>" + esc(masterMoney(row.monthly_bill)) + "</td>" +
-          "<td>" + (messengerButton(row) ? messengerButton(row) + " " : "") + paymentDetectedButton(row) + "<span class=\"status-dot is-" + mark + "\"></span> " + esc(title || "Unnamed") + "</td>" +
+          "<td>" + (messengerButton(row) ? messengerButton(row) + " " : "") + "<span class=\"status-dot is-" + mark + "\"></span> " + esc(title || "Unnamed") + "</td>" +
           "<td>" + esc(row.fb_account || "") + "</td>" +
           "<td>" + esc(row.area || "") + "</td>" +
           "<td>" + esc(masterDate(row.installation_date)) + "</td>" +
