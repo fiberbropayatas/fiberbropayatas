@@ -7644,7 +7644,7 @@
     if (window.FiberBroNetworkMap) bootMap();
     else {
       var script = document.createElement("script");
-      script.src = "/admin/network-map.js?v=20261228b";
+      script.src = "/admin/network-map.js?v=20261228c";
       script.onload = bootMap;
       script.onerror = function () { showLoadError("Network Map", "The 3D map module did not load.", renderMap); };
       document.head.appendChild(script);

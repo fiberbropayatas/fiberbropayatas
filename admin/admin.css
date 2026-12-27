@@ -584,12 +584,13 @@ tr:last-child td { border-bottom: 0; }
 .netmap-overview { top: 12px; left: 12px; width: min(360px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; }
 .netmap-inspector { top: 12px; right: 12px; width: min(300px, calc(100% - 24px)); }
 .netmap-pills, .netmap-counts, .netmap-filters, .netmap-layers, .netmap-actions, .netmap-measure { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.45rem 0; }
-.netmap-pills button, .netmap-actions .btn, .netmap-measure .btn { border: 0; border-radius: 999px; padding: 0.35rem 0.7rem; background: #f1f5f9; cursor: pointer; }
-.netmap-pills button.is-on, .netmap-actions .btn.is-on { background: #0f766e; color: #fff; }
+.netmap-pills button, .netmap-actions .btn, .netmap-measure .btn, #netmap-fullscreen { border: 1px solid #d5dee8; border-radius: 999px; padding: 0.35rem 0.7rem; background: #f8fafc; color: #0f172a; cursor: pointer; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
+.netmap-pills button.is-on, .netmap-actions .btn.is-on, #netmap-fullscreen.is-on { background: #0f766e; color: #fff; border-color: #0f766e; }
 .netmap-counts span { background: #f8fafc; border-radius: 999px; padding: 0.2rem 0.55rem; font-size: 0.78rem; }
 .netmap-overview input, .netmap-overview select, .netmap-drawer input, .netmap-drawer select, .netmap-banner input { width: 100%; margin: 0.15rem 0; background: #fff; color: #0f172a; border: 1px solid #dbe3ee; border-radius: 10px; padding: 0.32rem 0.5rem; }
 .netmap-overview, .netmap-inspector, .netmap-drawer, .netmap-banner { color: #0f172a; }
-.netmap-layers label { font-size: 0.8rem; }
+.netmap-layers label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; cursor: pointer; }
+.netmap-layers input[type="checkbox"], .netmap-overview input[type="checkbox"] { width: auto; margin: 0; }
 .netmap-banner { position: absolute; z-index: 3; left: 50%; bottom: 16px; transform: translateX(-50%); background: #fff; border-radius: 14px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16); padding: 0.75rem 0.9rem; display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; max-width: min(720px, calc(100% - 24px)); }
 .netmap-drawer { position: absolute; z-index: 4; top: 0; right: 0; width: min(380px, 100%); height: 100%; background: #fff; box-shadow: -12px 0 30px rgba(15, 23, 42, 0.12); padding: 1rem; overflow: auto; }
 .netmap-drawer-head, .netmap-miss-row { display: flex; justify-content: space-between; gap: 0.6rem; align-items: center; }

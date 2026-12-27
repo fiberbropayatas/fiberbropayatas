@@ -120,29 +120,6 @@
     return rasterStyle(["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], "© OpenStreetMap");
   }
 
-  function satelliteStyle() {
-    return {
-      version: 8,
-      sources: {
-        imagery: {
-          type: "raster",
-          tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
-          tileSize: 256,
-          attribution: "Esri"
-        },
-        labels: {
-          type: "raster",
-          tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
-          tileSize: 256
-        }
-      },
-      layers: [
-        { id: "imagery", type: "raster", source: "imagery" },
-        { id: "labels", type: "raster", source: "labels" }
-      ]
-    };
-  }
-
   function quiet(builder) {
     return builder.then(function (result) { return result.error ? [] : (result.data || []); }).catch(function () { return []; });
   }
@@ -491,6 +468,13 @@
       ensureSources();
       if (state.data.customers.length) paintLayers();
     });
+    map.on("style.load", function () {
+      if (!state || state.map !== map) return;
+      addBuildingLayer();
+      ensureSources();
+      if (state.data.customers.length) paintLayers();
+      applyModeView();
+    });
     map.on("click", onMapClick);
     return Promise.resolve();
   }
@@ -515,8 +499,46 @@
     } catch (err) {}
   }
 
+  function firstOverlayLayer() {
+    var map = state.map;
+    var ids = ["netmap-lines", "netmap-clusters", "netmap-servers", "netmap-lps", "netmap-naps"];
+    for (var i = 0; i < ids.length; i++) {
+      if (map.getLayer(ids[i])) return ids[i];
+    }
+    return undefined;
+  }
+
+  function addSatelliteLayers() {
+    var map = state.map;
+    if (!map) return;
+    if (!map.getSource("netmap-sat")) {
+      map.addSource("netmap-sat", {
+        type: "raster",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256,
+        attribution: "Esri"
+      });
+    }
+    if (!map.getSource("netmap-sat-labels")) {
+      map.addSource("netmap-sat-labels", {
+        type: "raster",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256
+      });
+    }
+    var before = firstOverlayLayer();
+    var visible = state.mode === "sat" ? "visible" : "none";
+    if (!map.getLayer("netmap-sat")) {
+      map.addLayer({ id: "netmap-sat", type: "raster", source: "netmap-sat", layout: { visibility: visible } }, before);
+    }
+    if (!map.getLayer("netmap-sat-labels")) {
+      map.addLayer({ id: "netmap-sat-labels", type: "raster", source: "netmap-sat-labels", layout: { visibility: visible } }, before);
+    }
+  }
+
   function ensureSources() {
     var map = state.map;
+    addSatelliteLayers();
     if (!map.getSource("netmap-clients")) {
       map.addSource("netmap-clients", { type: "geojson", data: featureCollection([]), cluster: true, clusterRadius: 42, clusterMaxZoom: 16 });
       map.addLayer({
@@ -732,6 +754,8 @@
     setLayerVisible("netmap-naps", layerOn("naps"));
     setLayerVisible("netmap-nap-label", layerOn("naps"));
     setLayerVisible("netmap-lines", layerOn("lines"));
+    setLayerVisible("netmap-sat", state.mode === "sat");
+    setLayerVisible("netmap-sat-labels", state.mode === "sat");
     setLayerVisible("netmap-buildings", layerOn("buildings") && state.mode === "3d");
     paintMeasure();
   }
@@ -965,28 +989,24 @@
     if (totalEl) totalEl.textContent = "Total Cable Length: " + formatDistance(total);
   }
 
+  function applyModeView() {
+    var map = state && state.map;
+    if (!map) return;
+    var sat = state.mode === "sat";
+    setLayerVisible("netmap-sat", sat);
+    setLayerVisible("netmap-sat-labels", sat);
+    setLayerVisible("netmap-buildings", !sat && state.mode === "3d" && layerOn("buildings"));
+    if (state.mode === "2d") map.easeTo({ pitch: 0, bearing: 0, duration: 400 });
+    else if (state.mode === "sat") map.easeTo({ pitch: 45, bearing: -25, duration: 400 });
+    else map.easeTo({ pitch: 55, bearing: -25, duration: 400 });
+  }
+
   function setMode(mode) {
     state.mode = mode;
-    document.querySelectorAll("#netmap-modes button").forEach(function (button) {
+    document.querySelectorAll("#netmap-modes button[data-mode]").forEach(function (button) {
       button.classList.toggle("is-on", button.getAttribute("data-mode") === mode);
     });
-    var map = state.map;
-    if (!map) return;
-    if (mode === "sat") {
-      map.setStyle(satelliteStyle());
-      map.once("style.load", function () { ensureSources(); paintLayers(); });
-      map.easeTo({ pitch: 45, bearing: -25 });
-      return;
-    }
-    state.fellBack = false;
-    map.setStyle(STYLE_3D);
-    map.once("style.load", function () {
-      addBuildingLayer();
-      ensureSources();
-      paintLayers();
-    });
-    if (mode === "2d") map.easeTo({ pitch: 0, bearing: 0 });
-    else map.easeTo({ pitch: 55, bearing: -25 });
+    applyModeView();
   }
 
   function beginAssetPlace(kind, row) {
