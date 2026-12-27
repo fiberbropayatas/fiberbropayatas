@@ -120,29 +120,6 @@
     return rasterStyle(["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], "© OpenStreetMap");
   }
 
-  function satelliteStyle() {
-    return {
-      version: 8,
-      sources: {
-        imagery: {
-          type: "raster",
-          tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
-          tileSize: 256,
-          attribution: "Esri"
-        },
-        labels: {
-          type: "raster",
-          tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
-          tileSize: 256
-        }
-      },
-      layers: [
-        { id: "imagery", type: "raster", source: "imagery" },
-        { id: "labels", type: "raster", source: "labels" }
-      ]
-    };
-  }
-
   function quiet(builder) {
     return builder.then(function (result) { return result.error ? [] : (result.data || []); }).catch(function () { return []; });
   }
@@ -204,6 +181,7 @@
       "<button type=\"button\" class=\"is-on\" data-mode=\"3d\">3D Isometric</button>" +
       "<button type=\"button\" data-mode=\"sat\">Satellite</button>" +
       "<button type=\"button\" data-mode=\"2d\">2D Top-Down</button>" +
+      "<button type=\"button\" id=\"netmap-fullscreen\" aria-pressed=\"false\">Fullscreen</button>" +
       "</div>" +
       "<div class=\"netmap-counts\" id=\"netmap-counts\"></div>" +
       "<input id=\"netmap-search\" type=\"search\" placeholder=\"Search name, account, LP, or NAP\">" +
@@ -252,6 +230,19 @@
       "<div id=\"netmap-miss-list\"></div>" +
       "<button type=\"button\" class=\"btn secondary\" id=\"netmap-miss-more\" hidden>Show more</button>" +
       "</aside>" +
+      "<aside class=\"netmap-hud netmap-legend\" id=\"netmap-legend\">" +
+      "<button type=\"button\" id=\"netmap-legend-toggle\" aria-expanded=\"true\" aria-controls=\"netmap-legend-body\">Color Legend</button>" +
+      "<div id=\"netmap-legend-body\">" +
+      "<p><i style=\"background:#1d4ed8\"></i>Server / OLT</p>" +
+      "<p><i style=\"background:#7c3aed\"></i>LP</p>" +
+      "<p><i style=\"background:#06b6d4\"></i>NAP Box</p>" +
+      "<p><i style=\"background:#10b981\"></i>Active Client</p>" +
+      "<p><i style=\"background:#f59e0b\"></i><i style=\"background:#ef4444\"></i>Overdue / For Disconnection</p>" +
+      "<p><i style=\"background:#38bdf8\"></i>Newly Installed</p>" +
+      "<p><i style=\"background:#94a3b8\"></i>Disconnected</p>" +
+      "<p><b class=\"netmap-legend-line\"></b>Fiber Lines</p>" +
+      "</div>" +
+      "</aside>" +
       "</div>" +
       "<div class=\"modal form-modal\" id=\"netmap-form-modal\" hidden><div class=\"modal-card form-modal-card\" role=\"dialog\" aria-modal=\"true\">" +
       "<div class=\"form-modal-head\"><div><h2 id=\"netmap-form-title\">Save</h2><p class=\"muted\" id=\"netmap-form-note\">Click the map or paste coordinates.</p></div>" +
@@ -263,8 +254,150 @@
       "</section>";
   }
 
+  function workspaceEl() {
+    return document.querySelector(".netmap-shell");
+  }
+
+  function nativeFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function isMapFullscreen() {
+    var shell = workspaceEl();
+    if (!shell) return false;
+    return nativeFullscreenElement() === shell || shell.classList.contains("is-map-fullscreen");
+  }
+
+  function resizeMapSoon() {
+    function resize() {
+      if (!state || !state.map) return;
+      try { state.map.resize(); } catch (err) {}
+    }
+    resize();
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(resize);
+    setTimeout(resize, 80);
+  }
+
+  function syncFullscreenButton() {
+    var button = document.getElementById("netmap-fullscreen");
+    if (!button) return;
+    var on = isMapFullscreen();
+    button.textContent = on ? "Exit Fullscreen" : "Fullscreen";
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+
+  function enterCssFullscreen(shell) {
+    if (!shell) return;
+    shell.classList.add("is-map-fullscreen");
+    document.body.classList.add("netmap-fullscreen-lock");
+    syncFullscreenButton();
+    resizeMapSoon();
+  }
+
+  function exitCssFullscreen() {
+    var shell = workspaceEl();
+    if (shell) shell.classList.remove("is-map-fullscreen");
+    document.body.classList.remove("netmap-fullscreen-lock");
+    syncFullscreenButton();
+    resizeMapSoon();
+  }
+
+  function requestNativeFullscreen(shell) {
+    var request = shell.requestFullscreen || shell.webkitRequestFullscreen;
+    if (!request) return Promise.reject(new Error("Native fullscreen is unavailable."));
+    try {
+      var result = request.call(shell);
+      if (result && typeof result.then === "function") return result;
+      return Promise.resolve();
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
+
+  function exitNativeFullscreen() {
+    var exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (!exit || !nativeFullscreenElement()) return Promise.resolve();
+    try {
+      var result = exit.call(document);
+      if (result && typeof result.then === "function") return result;
+      return Promise.resolve();
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
+
+  function toggleFullscreen() {
+    var shell = workspaceEl();
+    if (!shell) return;
+    if (isMapFullscreen()) {
+      if (shell.classList.contains("is-map-fullscreen") && nativeFullscreenElement() !== shell) {
+        exitCssFullscreen();
+        return;
+      }
+      exitNativeFullscreen().then(function () {
+        exitCssFullscreen();
+      }).catch(function () {
+        exitCssFullscreen();
+      });
+      return;
+    }
+    requestNativeFullscreen(shell).then(function () {
+      if (nativeFullscreenElement() === shell) {
+        syncFullscreenButton();
+        resizeMapSoon();
+        return;
+      }
+      enterCssFullscreen(shell);
+    }).catch(function () {
+      enterCssFullscreen(shell);
+    });
+    setTimeout(function () {
+      if (!state || isMapFullscreen()) return;
+      enterCssFullscreen(shell);
+    }, 250);
+  }
+
+  function onFullscreenChange() {
+    if (!state) return;
+    var shell = workspaceEl();
+    if (shell && nativeFullscreenElement() === shell) shell.classList.remove("is-map-fullscreen");
+    if (!nativeFullscreenElement()) document.body.classList.remove("netmap-fullscreen-lock");
+    syncFullscreenButton();
+    resizeMapSoon();
+  }
+
+  function onFullscreenKey(event) {
+    if (!event || event.key !== "Escape") return;
+    var shell = workspaceEl();
+    if (shell && shell.classList.contains("is-map-fullscreen") && nativeFullscreenElement() !== shell) {
+      exitCssFullscreen();
+    }
+  }
+
+  function bindFullscreenEvents() {
+    if (!state || state.fullscreenBound) return;
+    state.fullscreenBound = true;
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+    document.addEventListener("keydown", onFullscreenKey);
+  }
+
+  function unbindFullscreenEvents() {
+    document.removeEventListener("fullscreenchange", onFullscreenChange);
+    document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
+    document.removeEventListener("keydown", onFullscreenKey);
+    var shell = workspaceEl();
+    if (shell && nativeFullscreenElement() === shell) {
+      exitNativeFullscreen().catch(function () {});
+    }
+    if (shell) shell.classList.remove("is-map-fullscreen");
+    document.body.classList.remove("netmap-fullscreen-lock");
+  }
+
   function destroy() {
     if (!state) return;
+    unbindFullscreenEvents();
     if (state.map) {
       try { state.map.remove(); } catch (err) {}
     }
@@ -276,7 +409,6 @@
     var rootEl = host.root;
     if (!rootEl) return;
     rootEl.innerHTML = shellHtml();
-    bindUi();
     state = {
       host: host,
       map: null,
@@ -290,6 +422,8 @@
       missingShown: PAGE,
       fellBack: false
     };
+    bindUi();
+    bindFullscreenEvents();
     rootEl.querySelector("#netmap-note").textContent = "Loading Payatas 3D Network Map…";
     var dataReady = loadData();
     loadMapLibre().then(function () {
@@ -334,6 +468,13 @@
       ensureSources();
       if (state.data.customers.length) paintLayers();
     });
+    map.on("style.load", function () {
+      if (!state || state.map !== map) return;
+      addBuildingLayer();
+      ensureSources();
+      if (state.data.customers.length) paintLayers();
+      applyModeView();
+    });
     map.on("click", onMapClick);
     return Promise.resolve();
   }
@@ -358,8 +499,46 @@
     } catch (err) {}
   }
 
+  function firstOverlayLayer() {
+    var map = state.map;
+    var ids = ["netmap-lines", "netmap-clusters", "netmap-servers", "netmap-lps", "netmap-naps"];
+    for (var i = 0; i < ids.length; i++) {
+      if (map.getLayer(ids[i])) return ids[i];
+    }
+    return undefined;
+  }
+
+  function addSatelliteLayers() {
+    var map = state.map;
+    if (!map) return;
+    if (!map.getSource("netmap-sat")) {
+      map.addSource("netmap-sat", {
+        type: "raster",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256,
+        attribution: "Esri"
+      });
+    }
+    if (!map.getSource("netmap-sat-labels")) {
+      map.addSource("netmap-sat-labels", {
+        type: "raster",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256
+      });
+    }
+    var before = firstOverlayLayer();
+    var visible = state.mode === "sat" ? "visible" : "none";
+    if (!map.getLayer("netmap-sat")) {
+      map.addLayer({ id: "netmap-sat", type: "raster", source: "netmap-sat", layout: { visibility: visible } }, before);
+    }
+    if (!map.getLayer("netmap-sat-labels")) {
+      map.addLayer({ id: "netmap-sat-labels", type: "raster", source: "netmap-sat-labels", layout: { visibility: visible } }, before);
+    }
+  }
+
   function ensureSources() {
     var map = state.map;
+    addSatelliteLayers();
     if (!map.getSource("netmap-clients")) {
       map.addSource("netmap-clients", { type: "geojson", data: featureCollection([]), cluster: true, clusterRadius: 42, clusterMaxZoom: 16 });
       map.addLayer({
@@ -575,6 +754,8 @@
     setLayerVisible("netmap-naps", layerOn("naps"));
     setLayerVisible("netmap-nap-label", layerOn("naps"));
     setLayerVisible("netmap-lines", layerOn("lines"));
+    setLayerVisible("netmap-sat", state.mode === "sat");
+    setLayerVisible("netmap-sat-labels", state.mode === "sat");
     setLayerVisible("netmap-buildings", layerOn("buildings") && state.mode === "3d");
     paintMeasure();
   }
@@ -808,28 +989,24 @@
     if (totalEl) totalEl.textContent = "Total Cable Length: " + formatDistance(total);
   }
 
+  function applyModeView() {
+    var map = state && state.map;
+    if (!map) return;
+    var sat = state.mode === "sat";
+    setLayerVisible("netmap-sat", sat);
+    setLayerVisible("netmap-sat-labels", sat);
+    setLayerVisible("netmap-buildings", !sat && state.mode === "3d" && layerOn("buildings"));
+    if (state.mode === "2d") map.easeTo({ pitch: 0, bearing: 0, duration: 400 });
+    else if (state.mode === "sat") map.easeTo({ pitch: 45, bearing: -25, duration: 400 });
+    else map.easeTo({ pitch: 55, bearing: -25, duration: 400 });
+  }
+
   function setMode(mode) {
     state.mode = mode;
-    document.querySelectorAll("#netmap-modes button").forEach(function (button) {
+    document.querySelectorAll("#netmap-modes button[data-mode]").forEach(function (button) {
       button.classList.toggle("is-on", button.getAttribute("data-mode") === mode);
     });
-    var map = state.map;
-    if (!map) return;
-    if (mode === "sat") {
-      map.setStyle(satelliteStyle());
-      map.once("style.load", function () { ensureSources(); paintLayers(); });
-      map.easeTo({ pitch: 45, bearing: -25 });
-      return;
-    }
-    state.fellBack = false;
-    map.setStyle(STYLE_3D);
-    map.once("style.load", function () {
-      addBuildingLayer();
-      ensureSources();
-      paintLayers();
-    });
-    if (mode === "2d") map.easeTo({ pitch: 0, bearing: 0 });
-    else map.easeTo({ pitch: 55, bearing: -25 });
+    applyModeView();
   }
 
   function beginAssetPlace(kind, row) {
@@ -984,9 +1161,20 @@
   function bindUi() {
     if (!state || state.uiBound) return;
     state.uiBound = true;
-    document.querySelectorAll("#netmap-modes button").forEach(function (button) {
+    document.querySelectorAll("#netmap-modes button[data-mode]").forEach(function (button) {
       button.onclick = function () { setMode(button.getAttribute("data-mode")); };
     });
+    var fullscreenButton = document.getElementById("netmap-fullscreen");
+    if (fullscreenButton) fullscreenButton.onclick = toggleFullscreen;
+    var legendToggle = document.getElementById("netmap-legend-toggle");
+    if (legendToggle) {
+      legendToggle.onclick = function () {
+        var legend = document.getElementById("netmap-legend");
+        var open = legend.classList.toggle("is-collapsed") === false;
+        legendToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        legendToggle.textContent = open ? "Color Legend" : "Show Legend";
+      };
+    }
     ["netmap-search", "netmap-area", "netmap-lp", "netmap-nap", "netmap-status"].forEach(function (id) {
       document.getElementById(id).addEventListener("input", paintLayers);
       document.getElementById(id).addEventListener("change", paintLayers);
