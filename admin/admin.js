@@ -1454,14 +1454,14 @@
       var jobs = [];
       jobs.push(needPay ? allRows(function (from, to) {
         return db.from("payment_submissions").select("id, customer_id, status").in("status", MASTER_OPEN_PAY_STATUSES).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      }) : Promise.resolve(null));
+      }, waitGen) : Promise.resolve(null));
       jobs.push(needBill ? Promise.all([
         allRows(function (from, to) {
           return db.from("invoices").select("customer_id").eq("period", period).order("id").range(from, to);
-        }),
+        }, waitGen),
         allRows(function (from, to) {
           return db.from("billing_history").select("customer_id").eq("period", period).order("customer_id").range(from, to);
-        })
+        }, waitGen)
       ]) : Promise.resolve(null));
       Promise.all(jobs).then(function (parts) {
         if (waitGen !== viewGen) return;
@@ -2385,7 +2385,7 @@
     Promise.all([
       allRows(function (from, to) {
         return db.from("customer_payment_timeline").select("customer_id,entry_kind,entry_id,event_at,event_date,amount,method,reference_no,payment_status,reversed_at,promised_date,promissory_level,promissory_status,notes,invoice_id,bill_period,processed_by,source").eq("customer_id", row.id).order("event_at", { ascending: true }).order("entry_id", { ascending: true }).range(from, to);
-      }),
+      }, viewGen),
       db.from("receipt_docs").select("id,receipt_no,amount,voided,created_at,payment_id,invoice_id,reference_no,kind").eq("customer_id", row.id).eq("kind", "receipt").order("created_at", { ascending: true })
     ]).then(function (parts) {
       if (row.id !== masterDetailId || !document.getElementById("master-pays")) return;
@@ -4054,7 +4054,7 @@
     Promise.all([
       allRows(function (from, to) {
         return db.from("ops_tickets").select("id, ticket_no, status, assigned_to, created_at, customer_id, customers(name, account_number)").eq("ticket_type", "INSTALLATION").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      }),
+      }, gen),
       db.from("staff").select("id, name, active").eq("role", "tech").order("name")
     ]).then(function (parts) {
       if (gen !== viewGen) return;
@@ -4161,11 +4161,21 @@
     });
   }
 
-  function allRows(make) {
+  function allRows(make, gen) {
     var size = 1000;
     var all = [];
+    var watch = gen !== false;
+    var token = watch ? (gen == null ? viewGen : gen) : null;
+    function stale() {
+      return watch && token !== viewGen;
+    }
+    function aborted() {
+      return { data: [], error: null, aborted: true };
+    }
     function next(from) {
+      if (stale()) return Promise.resolve(aborted());
       return make(from, from + size - 1).then(function (result) {
+        if (stale()) return aborted();
         if (result.error) return result;
         var chunk = result.data || [];
         all = all.concat(chunk);
@@ -4229,7 +4239,7 @@
     }).catch(function () {});
   }
 
-  function loadPaymentsForInvoices(ids) {
+  function loadPaymentsForInvoices(ids, gen) {
     var unique = [];
     var seen = {};
     (ids || []).forEach(function (id) {
@@ -4243,7 +4253,7 @@
     return Promise.all(chunks.map(function (chunk) {
       return allRows(function (from, to) {
         return db.from("payments").select("invoice_id, amount, status").in("invoice_id", chunk).order("id").range(from, to);
-      });
+      }, gen);
     })).then(function (parts) {
       var data = [];
       for (var p = 0; p < parts.length; p += 1) {
@@ -4290,7 +4300,7 @@
     rosterToken = token;
     rosterPromise = allRows(function (from, to) {
       return db.from("customers").select(CUSTOMER_LIST_COLUMNS).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-    }).then(function (result) {
+    }, false).then(function (result) {
       if (rosterToken !== token) return;
       if (result.error) throw result.error;
       state.customers = (result.data || []).filter(function (row) { return !isArchived(row); });
@@ -5277,12 +5287,12 @@
       ? Promise.resolve({ data: dashCache.invoices, error: null })
       : allRows(function (from, to) {
         return db.from("invoices").select("id, customer_id, status, amount, previous_balance, period, due_date, period_label, bill_number, customers(name, account_number, stage)").or("status.eq.unpaid,status.eq.pending,period.eq." + monthNow + ",period.eq." + monthPrev + ",period.eq." + selectedMonth).order("id").range(from, to);
-      });
+      }, gen);
     var paymentJob = (dashCache.payments && Date.now() - dashCache.at < 60000)
       ? Promise.resolve({ data: dashCache.payments, error: null })
       : allRows(function (from, to) {
         return db.from("payments").select("status, amount, invoice_id, submitted_at, confirmed_at, customers(stage)").or("status.eq.pending,confirmed_at.gte." + payFrom + ",submitted_at.gte." + payFrom).order("id").range(from, to);
-      });
+      }, gen);
     Promise.all([
       loadRoster().then(function () { return { data: cachedCustomers(), error: null }; }),
       invoiceJob,
@@ -5544,13 +5554,13 @@
         var q = db.from("invoices").select(select).order("due_date", { ascending: true }).order("id", { ascending: true });
         if (!loadAll) q = q.or("period.eq." + loadPeriod + ",status.eq.unpaid,status.eq.pending");
         return q.range(from, to);
-      });
+      }, gen);
     }
     Promise.all([
       invoiceQuery("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, messenger_psid, messenger_last_interaction_at, email, email_address, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)"),
       loadAll ? allRows(function (from, to) {
         return db.from("payments").select("*, customers(name, account_number, stage), invoices(period, id)").order("submitted_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      }) : Promise.resolve({ data: [], error: null, scoped: true }),
+      }, gen) : Promise.resolve({ data: [], error: null, scoped: true }),
       db.from("app_settings").select("key, value").in("key", ["grace_days"])
     ]).then(function (parts) {
       if (parts[0].error && String(parts[0].error.message || "").indexOf("messenger_last_interaction_at") !== -1) {
@@ -5565,7 +5575,7 @@
       if (parts[0].error) return showLoadError("Billing / SOA", parts[0].error, renderBilling);
       var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
       if (!loadAll) {
-        return loadPaymentsForInvoices(invoices.map(function (row) { return row.id; })).then(function (pay) {
+        return loadPaymentsForInvoices(invoices.map(function (row) { return row.id; }), gen).then(function (pay) {
           parts[1] = pay;
           return parts;
         });
@@ -5960,7 +5970,7 @@
     if (!box || !db) return;
     allRows(function (from, to) {
       return db.from("soa_sends").select("bill_number, status, mode, graph_message, sent_at").order("sent_at", { ascending: false }).order("bill_number", { ascending: false }).range(from, to);
-    }).then(function (result) {
+    }, gen).then(function (result) {
       if (gen !== viewGen || !document.getElementById("soa-log")) return;
       if (result.error) {
         box.innerHTML = "<h2>SOA Messenger log</h2><p class=\"muted\">SOA send log is not ready. Apply the SOA messenger migration.</p>";
@@ -6077,7 +6087,7 @@
     function reminderInvoices(select) {
       return allRows(function (from, to) {
         return db.from("invoices").select(select).in("status", ["unpaid", "pending"]).order("due_date", { ascending: true }).order("id", { ascending: true }).range(from, to);
-      });
+      }, gen);
     }
     Promise.all([
       reminderInvoices("id, customer_id, period, amount, previous_balance, due_date, status, customers(id, name, account_number, stage, email, email_address, messenger_last_interaction_at)"),
@@ -6095,7 +6105,7 @@
       if (gen !== viewGen || !parts || !parts[0]) return;
       if (parts[0].error) return showLoadError("Reminders", parts[0].error, renderReminders);
       var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
-      return loadPaymentsForInvoices(invoices.map(function (row) { return row.id; })).then(function (pay) {
+      return loadPaymentsForInvoices(invoices.map(function (row) { return row.id; }), gen).then(function (pay) {
         parts[1] = pay;
         parts[0] = { data: invoices, error: null };
         return parts;
@@ -6186,7 +6196,7 @@
     shell("<section class=\"panel\"><h1>Receipts</h1><p class=\"muted\">Loading receipts…</p></section>");
     allRows(function (from, to) {
       return db.from("receipt_docs").select("id, receipt_no, kind, amount, voided, void_reason, created_at, logbook_id, customers(name, account_number, email, email_address, messenger_last_interaction_at)").eq("kind", "receipt").order("created_at", { ascending: false }).range(from, to);
-    }).then(function (res) {
+    }, gen).then(function (res) {
       if (gen !== viewGen) return;
       if (res.error) return shell("<section class=\"panel\"><h1>Receipts</h1><p>Receipts are not ready. Apply supabase/migrations/20261217b_auto_receipt_docs.sql.</p></section>");
       var rows = res.data || [];
@@ -6367,7 +6377,7 @@
         if (actor) q = q.ilike("actor", "%" + actor.replace(/[%_]/g, "") + "%");
         if (table) q = q.eq("table_name", table);
         return q.range(fromRow, toRow);
-      }).then(function (res) {
+      }, gen).then(function (res) {
         if (gen !== viewGen) return;
         var body = document.getElementById("audit-body");
         if (!body) return;
@@ -6400,7 +6410,7 @@
       db.from("inventory_items").select("*").order("name"),
       allRows(function (from, to) {
         return db.from("inventory_movements").select("kind, qty, note, created_at, inventory_items(sku)").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      }),
+      }, gen),
       db.from("modem_registry").select("serial, status, customers(name, account_number)").order("serial"),
       db.from("staff").select("id, name").eq("role", "tech").eq("active", true)
     ]).then(function (parts) {
@@ -6929,7 +6939,7 @@
     shell("<section class=\"panel\"><h1>Payment Verification</h1><p class=\"muted\">Loading…</p></section>");
     allRows(function (from, to) {
       return db.from("payment_submissions").select("*, customers(name, account_number, total_balance)").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-    }).then(function (result) {
+    }, gen).then(function (result) {
       if (gen !== viewGen) return;
       if (result.error) {
         shell("<section class=\"panel\"><h1>Payment Verification</h1><p>Payment submissions could not be loaded. Apply supabase/migrations/20261224c_milestone4_payment_verification.sql first. " + esc(errText(result.error)) + "</p></section>");
@@ -7724,11 +7734,11 @@
       db.from("network_nodes").select("*"),
       allRows(function (from, to) {
         return db.from("customers").select("id, name, account_number, stage, latitude, longitude, area, investor_id, plan, plan_speed, for_disconnection, lp_id, nap_id").order("id").range(from, to);
-      }).then(function (result) {
+      }, viewGen).then(function (result) {
         if (!result.error) return result;
         return allRows(function (from, to) {
           return db.from("customers").select("id, name, account_number, stage, latitude, longitude, area, investor_id, plan, plan_speed, for_disconnection").order("id").range(from, to);
-        });
+        }, viewGen);
       }),
       db.from("invoices").select("customer_id, status, amount, due_date").in("status", ["unpaid", "pending"]),
       quiet(db.from("distribution_points").select("*")),
@@ -8489,7 +8499,7 @@
     shell("<section class=\"panel\"><h1>GCash Ref</h1><p class=\"muted\">Loading…</p></section>");
     var windowQuery = allRows(function (from, to) {
       return gcashRefQuery(from, to).gte("txn_date", gcashUi.from).lte("txn_date", gcashUi.to);
-    });
+    }, gen);
     var jobs = [
       db.from("gcash_accounts").select("*").order("name"),
       windowQuery
@@ -8498,7 +8508,7 @@
       var needle = gcashUi.q.replace(/[%_,]/g, "");
       jobs.push(allRows(function (from, to) {
         return gcashRefQuery(from, to).ilike("ref_number", "%" + needle + "%");
-      }));
+      }, gen));
     }
     Promise.all(jobs).then(function (parts) {
       if (gen !== viewGen) return;
@@ -8511,16 +8521,14 @@
         seen[row.id] = true;
         rows.push(row);
       });
-      if (!gcashUi.totals) {
-        var windowTotals = { __all: 0 };
-        rows.forEach(function (row) {
-          var amount = Number(row.amount) || 0;
-          var key = row.gcash_account_id || "";
-          windowTotals[key] = (windowTotals[key] || 0) + amount;
-          windowTotals.__all += amount;
-        });
-        gcashUi.windowTotals = windowTotals;
-      }
+      var windowTotals = { __all: 0 };
+      rows.forEach(function (row) {
+        var amount = Number(row.amount) || 0;
+        var key = row.gcash_account_id || "";
+        windowTotals[key] = (windowTotals[key] || 0) + amount;
+        windowTotals.__all += amount;
+      });
+      gcashUi.windowTotals = windowTotals;
       rows.sort(function (a, b) {
         var byDate = String(b.txn_date || "").localeCompare(String(a.txn_date || ""));
         if (byDate) return byDate;
@@ -8552,22 +8560,6 @@
           bookError: books.error ? errText(books.error) : "",
           totalRows: shown.length
         });
-        if (!gcashUi.totals) {
-          allRows(function (from, to) {
-            return db.from("gcash_refs").select("gcash_account_id, amount").order("id").range(from, to);
-          }).then(function (all) {
-            if (gen !== viewGen || all.error) return;
-            var totals = { __all: 0 };
-            (all.data || []).forEach(function (row) {
-              var amount = Number(row.amount) || 0;
-              var key = row.gcash_account_id || "";
-              totals[key] = (totals[key] || 0) + amount;
-              totals.__all += amount;
-            });
-            gcashUi.totals = totals;
-            if (route().name === "gcash") renderGcash();
-          }).catch(function () {});
-        }
       });
     }).catch(function (error) {
       if (gen !== viewGen) return;
@@ -8660,6 +8652,7 @@
       "<p class=\"muted\">" + esc(notes.join(" ")) + "</p>" +
       "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"gcash-earlier\">Earlier</button>" +
       (gcashUi.to < manilaDate() ? "<button type=\"button\" class=\"btn secondary\" id=\"gcash-later\">Later</button>" : "") +
+      (gcashUi.totals ? "" : " <button type=\"button\" class=\"btn secondary\" id=\"gcash-all-totals\">Load all-time totals</button>") +
       "</div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"GCash account\">" + side + "</nav>" +
       "<div class=\"gcash-split" + (detail ? " is-open" : "") + "\">" +
@@ -8678,6 +8671,43 @@
     if (gcashAll) gcashAll.onclick = function () {
       gcashUi.shown = flags.totalRows || rows.length;
       renderGcash();
+    };
+    var gcashAllTotals = document.getElementById("gcash-all-totals");
+    if (gcashAllTotals) gcashAllTotals.onclick = function () {
+      var button = gcashAllTotals;
+      var gen = viewGen;
+      button.disabled = true;
+      button.textContent = "Loading all-time totals…";
+      allRows(function (from, to) {
+        return db.from("gcash_refs").select("gcash_account_id, amount").order("id").range(from, to);
+      }, gen).then(function (all) {
+        if (gen !== viewGen) return;
+        if (all.error || all.aborted) {
+          button.disabled = false;
+          button.textContent = "Load all-time totals";
+          flash(all.error ? errText(all.error) : "Could not load all-time totals.");
+          return;
+        }
+        var totals = { __all: 0 };
+        (all.data || []).forEach(function (row) {
+          var amount = Number(row.amount) || 0;
+          var key = row.gcash_account_id || "";
+          totals[key] = (totals[key] || 0) + amount;
+          totals.__all += amount;
+        });
+        gcashUi.totals = totals;
+        document.querySelectorAll("[data-gcash-account]").forEach(function (item) {
+          var key = item.getAttribute("data-gcash-account") || "";
+          var count = item.querySelector(".nav-inbox-count");
+          if (count) count.textContent = money(key ? (totals[key] || 0) : (totals.__all || 0));
+        });
+        button.remove();
+      }).catch(function (error) {
+        if (gen !== viewGen) return;
+        button.disabled = false;
+        button.textContent = "Load all-time totals";
+        flash(errText(error));
+      });
     };
     document.getElementById("gcash-q").addEventListener("input", function (event) {
       gcashUi.q = event.target.value.trim().toLowerCase();
@@ -8970,7 +9000,7 @@
     shell("<section class=\"panel\"><h1>Virtual logbook</h1><p class=\"muted\">Loading…</p></section>");
     var windowQuery = allRows(function (from, to) {
       return logQuery(from, to).gte("collection_date", logUi.from).lte("collection_date", logUi.to);
-    });
+    }, gen);
     var jobs = [
       windowQuery,
       loadRoster().then(function () { return { data: cachedCustomers(), error: null }; })
@@ -8979,7 +9009,7 @@
       var needle = logUi.q.replace(/[%_,]/g, "");
       jobs.push(allRows(function (from, to) {
         return logQuery(from, to).or("client_name.ilike.%" + needle + "%,gcash_ref.ilike.%" + needle + "%,fb_account.ilike.%" + needle + "%");
-      }));
+      }, gen));
     }
     Promise.all(jobs).then(function (parts) {
       if (gen !== viewGen) return;
@@ -9004,37 +9034,19 @@
         if (byDate) return byDate;
         return String(b.created_at || "").localeCompare(String(a.created_at || ""));
       });
-      if (!logUi.totals) {
-        var windowTotals = { __all: 0 };
-        rows.forEach(function (row) {
-          var key = logAccountKey(row);
-          var amount = Number(row.amount) || 0;
-          windowTotals[key] = (windowTotals[key] || 0) + amount;
-          windowTotals.__all += amount;
-        });
-        logUi.windowTotals = windowTotals;
-      }
+      var windowTotals = { __all: 0 };
+      rows.forEach(function (row) {
+        var key = logAccountKey(row);
+        var amount = Number(row.amount) || 0;
+        windowTotals[key] = (windowTotals[key] || 0) + amount;
+        windowTotals.__all += amount;
+      });
+      logUi.windowTotals = windowTotals;
       if (!logUi.shown) logUi.shown = MASTER_PAGE;
       paintLogbook(rows.slice(0, logUi.shown), people, {
         totalsError: "",
         totalRows: rows.length
       });
-      if (!logUi.totals) {
-        allRows(function (from, to) {
-          return db.from("virtual_logbook").select("investor_account, amount").order("id").range(from, to);
-        }).then(function (all) {
-          if (gen !== viewGen || all.error) return;
-          var totals = { __all: 0 };
-          (all.data || []).forEach(function (row) {
-            var key = logAccountKey(row);
-            var amount = Number(row.amount) || 0;
-            totals[key] = (totals[key] || 0) + amount;
-            totals.__all += amount;
-          });
-          logUi.totals = totals;
-          if (route().name === "logbook") renderLogbook();
-        }).catch(function () {});
-      }
     }).catch(function (error) {
       if (gen !== viewGen) return;
       showLoadError("Virtual logbook", error, renderLogbook);
@@ -9123,6 +9135,7 @@
       "<p class=\"muted\">" + esc(note) + "</p>" +
       "<div class=\"actions\"><button type=\"button\" class=\"btn secondary\" id=\"log-earlier\">Earlier</button>" +
       (logUi.to < manilaDate() ? "<button type=\"button\" class=\"btn secondary\" id=\"log-later\">Later</button>" : "") +
+      (logUi.totals ? "" : " <button type=\"button\" class=\"btn secondary\" id=\"log-all-totals\">Load all-time totals</button>") +
       "</div>" +
       "<div class=\"master-layout\"><nav class=\"master-agents\" aria-label=\"Account\">" + side + "</nav>" +
       "<div class=\"table-card fb-table log-sheet\"><table><thead><tr>" +
@@ -9142,6 +9155,58 @@
     if (logAll) logAll.onclick = function () {
       logUi.shown = flags.totalRows || rows.length;
       renderLogbook();
+    };
+    var logAllTotals = document.getElementById("log-all-totals");
+    if (logAllTotals) logAllTotals.onclick = function () {
+      var button = logAllTotals;
+      var gen = viewGen;
+      button.disabled = true;
+      button.textContent = "Loading all-time totals…";
+      allRows(function (from, to) {
+        return db.from("virtual_logbook").select("investor_account, amount").order("id").range(from, to);
+      }, gen).then(function (all) {
+        if (gen !== viewGen) return;
+        if (all.error || all.aborted) {
+          button.disabled = false;
+          button.textContent = "Load all-time totals";
+          flash(all.error ? errText(all.error) : "Could not load all-time totals.");
+          return;
+        }
+        var totals = { __all: 0 };
+        (all.data || []).forEach(function (row) {
+          var key = logAccountKey(row);
+          var amount = Number(row.amount) || 0;
+          totals[key] = (totals[key] || 0) + amount;
+          totals.__all += amount;
+        });
+        logUi.totals = totals;
+        var nav = document.querySelector("nav.master-agents[aria-label='Account']");
+        if (nav) {
+          var names = Object.keys(totals).filter(function (key) { return key !== "__all"; }).sort(function (a, b) {
+            if (a === "(empty)") return 1;
+            if (b === "(empty)") return -1;
+            return a.localeCompare(b, undefined, { sensitivity: "base" });
+          });
+          nav.innerHTML = "<button type=\"button\" class=\"master-agent" + (logUi.account ? "" : " is-on") + "\" data-log-account=\"\">All <span class=\"nav-inbox-count\">" + esc(logMoney(totals.__all || 0)) + "</span></button>" +
+            "<details class=\"log-accounts\" open><summary>Accounts</summary>" +
+            names.map(function (name) {
+              var on = logUi.account === name ? " is-on" : "";
+              return "<button type=\"button\" class=\"master-agent" + on + "\" data-log-account=\"" + esc(name) + "\">" + esc(name) + " <span class=\"nav-inbox-count\">" + esc(logMoney(totals[name] || 0)) + "</span></button>";
+            }).join("") + "</details>";
+          nav.querySelectorAll("[data-log-account]").forEach(function (item) {
+            item.onclick = function () {
+              logUi.account = item.getAttribute("data-log-account") || "";
+              renderLogbook();
+            };
+          });
+        }
+        button.remove();
+      }).catch(function (error) {
+        if (gen !== viewGen) return;
+        button.disabled = false;
+        button.textContent = "Load all-time totals";
+        flash(errText(error));
+      });
     };
     document.getElementById("log-q").addEventListener("input", function (event) {
       logUi.q = event.target.value.trim().toLowerCase();
@@ -9481,7 +9546,7 @@
       db.from("modems").select("*, customers(name, account_number)").order("serial"),
       allRows(function (from, to) {
         return db.from("modem_log").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      }),
+      }, gen),
       loadRoster().then(function () { return { data: cachedCustomers(), error: null }; })
     ]).then(function (parts) {
       if (gen !== viewGen) return;
@@ -9558,7 +9623,7 @@
     Promise.all([
       allRows(function (from, to) {
         return db.from("ops_tickets").select("*, customers(name, account_number)").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      }),
+      }, gen),
       db.from("staff").select("id, name, role, active").eq("active", true).order("name"),
       db.from("app_settings").select("value").eq("key", "ticket_issues").maybeSingle(),
       db.from("investors").select("id, name, code, active").eq("active", true).order("name")
@@ -11438,14 +11503,59 @@ var names = { left: "left", right: "right", nod: "nod" };
         return result && result.data && result.data.session && result.data.session.access_token || "";
       });
     }
+    function queueFetch(path, token) {
+      var controller = typeof AbortController === "function" ? new AbortController() : null;
+      var timer = setTimeout(function () {
+        if (controller) controller.abort();
+      }, 10000);
+      return fetch(path, {
+        headers: { Authorization: "Bearer " + token },
+        signal: controller ? controller.signal : undefined
+      }).then(function (response) {
+        clearTimeout(timer);
+        return response;
+      }).catch(function (error) {
+        clearTimeout(timer);
+        throw error;
+      });
+    }
+    function queueFallback(id, title, href, linkText) {
+      paintQueue(id, title, [{ text: "Could not load right now." }], href, linkText);
+    }
+    function withQueueTimeout(work, id, title, href, linkText) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done || gen !== viewGen) return;
+        done = true;
+        queueFallback(id, title, href, linkText);
+      }, 10000);
+      return Promise.resolve(work).then(function (value) {
+        if (!done) {
+          done = true;
+          clearTimeout(timer);
+        }
+        return value;
+      }).catch(function () {
+        if (!done) {
+          done = true;
+          clearTimeout(timer);
+        }
+        if (gen !== viewGen) return;
+        queueFallback(id, title, href, linkText);
+      });
+    }
     function loadPay() {
-      return sessionToken().then(function (token) {
-        if (!token || gen !== viewGen) return;
+      return withQueueTimeout(sessionToken().then(function (token) {
+        if (gen !== viewGen) return;
+        if (!token) {
+          queueFallback("dash-unprocessed", "Unprocessed Payments", "#unprocessed", "Open Unprocessed Payments");
+          return;
+        }
         var threads = [];
         var partial = false;
         function pull(cursor) {
           var path = "/api/messenger/unprocessed-payments" + (cursor ? "?page_cursor=" + encodeURIComponent(cursor) : "");
-          return fetch(path, { headers: { Authorization: "Bearer " + token } }).then(function (response) {
+          return queueFetch(path, token).then(function (response) {
             return response.json().catch(function () { return {}; }).then(function (payload) {
               return { ok: response.ok, payload: payload || {} };
             });
@@ -11485,19 +11595,20 @@ var names = { left: "left", right: "right", nod: "nod" };
             paintQueue("dash-unprocessed", "Unprocessed Payments", lines, "#unprocessed", "Open Unprocessed Payments");
           });
         });
-      }).catch(function () {
-        if (gen !== viewGen) return;
-        paintQueue("dash-unprocessed", "Unprocessed Payments", [{ text: "Some conversations could not be loaded." }], "#unprocessed", "Open Unprocessed Payments");
-      });
+      }), "dash-unprocessed", "Unprocessed Payments", "#unprocessed", "Open Unprocessed Payments");
     }
     function loadInbox() {
-      return sessionToken().then(function (token) {
-        if (!token || gen !== viewGen) return;
+      return withQueueTimeout(sessionToken().then(function (token) {
+        if (gen !== viewGen) return;
+        if (!token) {
+          queueFallback("dash-inbox", "Unreplied Messenger", "#inbox", "Open Unreplied Messenger");
+          return;
+        }
         var threads = [];
         var partial = false;
         function pull(cursor, left) {
           var path = "/api/messenger/unreplied" + (cursor ? "?page_cursor=" + encodeURIComponent(cursor) : "");
-          return fetch(path, { headers: { Authorization: "Bearer " + token } }).then(function (response) {
+          return queueFetch(path, token).then(function (response) {
             return response.json().catch(function () { return {}; }).then(function (payload) {
               return { ok: response.ok, payload: payload || {} };
             });
@@ -11534,10 +11645,7 @@ var names = { left: "left", right: "right", nod: "nod" };
             paintQueue("dash-inbox", "Unreplied Messenger", lines, "#inbox", "Open Unreplied Messenger");
           });
         });
-      }).catch(function () {
-        if (gen !== viewGen) return;
-        paintQueue("dash-inbox", "Unreplied Messenger", [{ text: "Some conversations could not be loaded." }], "#inbox", "Open Unreplied Messenger");
-      });
+      }), "dash-inbox", "Unreplied Messenger", "#inbox", "Open Unreplied Messenger");
     }
     function refreshAll() {
       if (gen !== viewGen || route().name !== "dashboard") return;
