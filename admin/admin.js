@@ -134,9 +134,9 @@
   var sessionEmail = "";
   var allowlisted = false;
   var state = { customers: [], investors: [], technicians: [], tickets: [], admins: [], events: [], changes: [], ticket: null, customer: null };
-  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", discQ: "", discAgent: "", disconnectAccount: "", masterInstallSort: "", discInstallSort: "", masterFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" }, discFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" } };
-  var gcashUi = { account: "", q: "", from: "", to: "", detail: "", add: false, totals: null, books: {}, timer: 0, esc: false };
-  var logUi = { account: "", q: "", from: "", to: "", add: false, totals: null, timer: 0, focusQ: false };
+  var ui = { q: "", stage: "pipeline", area: "", dbStage: "", masterQ: "", masterAgent: "", discQ: "", discAgent: "", disconnectAccount: "", masterInstallSort: "", discInstallSort: "", masterShown: 150, discShown: 150, masterFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" }, discFilters: { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" } };
+  var gcashUi = { account: "", q: "", from: "", to: "", detail: "", add: false, totals: null, books: {}, timer: 0, esc: false, shown: 150 };
+  var logUi = { account: "", q: "", from: "", to: "", add: false, totals: null, timer: 0, focusQ: false, shown: 150 };
   var masterDetailId = "";
   var masterProfileTab = "profile";
   var masterEditCustomer = null;
@@ -1292,6 +1292,12 @@
         });
         state.installByCustomer = map;
         paintCustomerList();
+      }).catch(function (error) {
+        if (gen !== viewGen) return;
+        showLoadError("Installation pipeline", error, function () {
+          state.installStamp = null;
+          renderCustomers();
+        });
       });
       return;
     }
@@ -1437,59 +1443,75 @@
 
   function renderMasterlist(mode, keepHead) {
     var disconnectedOnly = mode === "disconnected";
-    if (masterPayMap == null) {
-      var payWait = viewGen;
-      var payGen = ++masterPayGen;
+    var period = manilaPeriod();
+    var needPay = masterPayMap == null;
+    var needBill = !disconnectedOnly && (!masterBillIds || masterBillPeriod !== period);
+    if (needPay || needBill) {
+      var waitGen = viewGen;
+      var payGen = needPay ? ++masterPayGen : masterPayGen;
+      var billGen = needBill ? ++masterBillGen : masterBillGen;
       shell("<div class=\"cust-head\"><h1>" + (disconnectedOnly ? "Disconnected" : "Masterlist") + "</h1></div><p class=\"muted\">Loading…</p>");
-      allRows(function (from, to) {
+      var jobs = [];
+      jobs.push(needPay ? allRows(function (from, to) {
         return db.from("payment_submissions").select("id, customer_id, status").in("status", MASTER_OPEN_PAY_STATUSES).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      }).then(function (result) {
-        if (payGen !== masterPayGen || payWait !== viewGen) return;
-        masterPayMap = {};
-        if (!result.error) {
-          (result.data || []).forEach(function (row) {
-            if (row.customer_id && !masterPayMap[row.customer_id]) masterPayMap[row.customer_id] = row;
-          });
+      }) : Promise.resolve(null));
+      jobs.push(needBill ? Promise.all([
+        allRows(function (from, to) {
+          return db.from("invoices").select("customer_id").eq("period", period).order("id").range(from, to);
+        }),
+        allRows(function (from, to) {
+          return db.from("billing_history").select("customer_id").eq("period", period).order("customer_id").range(from, to);
+        })
+      ]) : Promise.resolve(null));
+      Promise.all(jobs).then(function (parts) {
+        if (waitGen !== viewGen) return;
+        if (needPay && payGen !== masterPayGen) return;
+        if (needBill && billGen !== masterBillGen) return;
+        if (needPay) {
+          masterPayMap = {};
+          var payResult = parts[0] || {};
+          if (!payResult.error) {
+            (payResult.data || []).forEach(function (row) {
+              if (row.customer_id && !masterPayMap[row.customer_id]) masterPayMap[row.customer_id] = row;
+            });
+          }
         }
-        renderMasterlist(mode);
-      }).catch(function () {
-        if (payGen !== masterPayGen || payWait !== viewGen) return;
-        masterPayMap = {};
-        renderMasterlist(mode);
-      });
-      return;
-    }
-    if (!disconnectedOnly) {
-      var period = manilaPeriod();
-      if (!masterBillIds || masterBillPeriod !== period) {
-        var waitGen = viewGen;
-        var billGen = ++masterBillGen;
-        shell("<div class=\"cust-head\"><h1>Masterlist</h1></div><p class=\"muted\">Loading…</p>");
-        Promise.all([
-          allRows(function (from, to) {
-            return db.from("invoices").select("customer_id").eq("period", period).order("id").range(from, to);
-          }),
-          allRows(function (from, to) {
-            return db.from("billing_history").select("customer_id").eq("period", period).order("customer_id").range(from, to);
-          })
-        ]).then(function (parts) {
-          if (billGen !== masterBillGen || waitGen !== viewGen) return;
-          if (parts[0].error) return flash("This month's bills could not be loaded. " + errText(parts[0].error));
+        if (needBill) {
+          var billParts = parts[1] || [];
+          if (billParts[0] && billParts[0].error) {
+            showLoadError("Masterlist", billParts[0].error, function () {
+              masterBillIds = null;
+              renderMasterlist(mode);
+            });
+            return;
+          }
           var ids = {};
-          (parts[0].data || []).forEach(function (row) {
+          ((billParts[0] && billParts[0].data) || []).forEach(function (row) {
             if (row.customer_id) ids[row.customer_id] = true;
           });
-          if (!parts[1].error) {
-            (parts[1].data || []).forEach(function (row) {
+          if (!(billParts[1] && billParts[1].error)) {
+            ((billParts[1] && billParts[1].data) || []).forEach(function (row) {
               if (row.customer_id) ids[row.customer_id] = true;
             });
           }
           masterBillPeriod = period;
           masterBillIds = ids;
-          renderMasterlist(mode);
-        });
-        return;
-      }
+        }
+        renderMasterlist(mode);
+      }).catch(function (error) {
+        if (waitGen !== viewGen) return;
+        if (needPay) masterPayMap = {};
+        if (needBill) {
+          showLoadError("Masterlist", error, function () {
+            masterBillIds = null;
+            masterPayMap = null;
+            renderMasterlist(mode);
+          });
+          return;
+        }
+        renderMasterlist(mode);
+      });
+      return;
     }
     var qKey = disconnectedOnly ? "discQ" : "masterQ";
     var agentKey = disconnectedOnly ? "discAgent" : "masterAgent";
@@ -1758,6 +1780,9 @@
     groupOrder.forEach(function (status) {
       groups[status].sort(compareMasterRows);
     });
+    var shownKey = disconnectedOnly ? "discShown" : "masterShown";
+    if (!ui[shownKey]) ui[shownKey] = MASTER_PAGE;
+    var rowLimit = ui[shownKey];
     var body = "";
     var seen = 0;
     groupOrder.forEach(function (status) {
@@ -1769,11 +1794,13 @@
         if (!disconnectedOnly) body += "<tr class=\"master-group\"><td colspan=\"14\">" + status + countMark + "</td></tr>";
         return;
       }
+      if (seen >= rowLimit) return;
       body += "<tr class=\"master-group\"><td colspan=\"14\">" + status + countMark + "</td></tr>";
       var groupIndex = 0;
       list.forEach(function (row) {
-        seen += 1;
         groupIndex += 1;
+        if (seen >= rowLimit) return;
+        seen += 1;
         var due = masterDue(row);
         var title = masterName(row);
         var mark = nameMark(row);
@@ -1799,7 +1826,8 @@
           "<td>" + (disconnectedOnly ? statusBadge(masterBucket(row)) : (masterGroupName(row) === "Free" ? "<span class=\"master-badge is-free\">FREE</span>" : (masterGroupName(row) === "Existing" ? "<span class=\"master-badge is-active\">EXISTING</span>" : "<span class=\"master-badge is-new\">NEW</span>"))) + "</td></tr>";
       });
     });
-    var more = "<p class=\"muted\">" + matched.length + " customers.</p>";
+    var more = moreButtons(Math.min(rowLimit, matched.length), matched.length, "master-more", "master-all") +
+      "<p class=\"muted\">" + matched.length + " customers.</p>";
     var selected = null;
     state.customers.forEach(function (row) {
       if (row.id === masterDetailId) selected = row;
@@ -1813,8 +1841,20 @@
       var detailOpen = !!document.getElementById("master-detail");
       if (liveBody && !(detailOpen && !masterDetailId)) {
         liveBody.innerHTML = body || "<tr><td colspan=\"14\">No customers in this view.</td></tr>";
-        var countLine = app.querySelector(".master-sheet + .muted") || app.querySelector(".master-split + .muted");
-        if (countLine) countLine.textContent = matched.length + " customers.";
+        var moreHost = app.querySelector(".master-split + .list-more") || app.querySelector(".master-split + .muted");
+        if (moreHost) moreHost.outerHTML = more;
+        var countLine = app.querySelector(".master-split + .list-more + .muted") || app.querySelector(".master-split + .muted");
+        if (countLine && countLine.classList.contains("muted") && !countLine.classList.contains("list-more")) countLine.textContent = matched.length + " customers.";
+        var moreBtn = document.getElementById("master-more");
+        var allBtn = document.getElementById("master-all");
+        if (moreBtn) moreBtn.onclick = function () {
+          ui[shownKey] = (ui[shownKey] || MASTER_PAGE) + MASTER_PAGE;
+          renderMasterlist(mode, true);
+        };
+        if (allBtn) allBtn.onclick = function () {
+          ui[shownKey] = matched.length;
+          renderMasterlist(mode, true);
+        };
         var actions = app.querySelector(".cust-head + p + .filters + .actions") || app.querySelector(".actions");
         var clearBtn = document.getElementById("master-clear-filters");
         if (masterFiltersOn() && !clearBtn && actions) {
@@ -1827,6 +1867,7 @@
         if (clearBtn) clearBtn.onclick = function () {
           ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" };
           ui[sortKey] = "";
+          ui[shownKey] = MASTER_PAGE;
           renderMasterlist(mode);
         };
         bindMasterRowClicks(app, mode);
@@ -1932,24 +1973,40 @@
     }
     document.getElementById("master-q").addEventListener("input", function (event) {
       ui[qKey] = event.target.value.trim().toLowerCase();
-      renderMasterlist(mode);
-      var box = document.getElementById("master-q");
-      if (box) {
-        try { box.focus({ preventScroll: true }); } catch (err) { box.focus(); }
-        box.selectionStart = box.selectionEnd = box.value.length;
-        var sheet = app.querySelector(".master-sheet");
-        if (sheet) sheet.scrollLeft = prevScrollLeft;
-      }
+      clearTimeout(masterSearchTimer);
+      masterSearchTimer = setTimeout(function () {
+        ui[shownKey] = MASTER_PAGE;
+        renderMasterlist(mode);
+        var box = document.getElementById("master-q");
+        if (box) {
+          try { box.focus({ preventScroll: true }); } catch (err) { box.focus(); }
+          box.selectionStart = box.selectionEnd = box.value.length;
+          var sheet = app.querySelector(".master-sheet");
+          if (sheet) sheet.scrollLeft = prevScrollLeft;
+        }
+      }, 150);
     });
+    var moreButton = document.getElementById("master-more");
+    var allButton = document.getElementById("master-all");
+    if (moreButton) moreButton.onclick = function () {
+      ui[shownKey] = (ui[shownKey] || MASTER_PAGE) + MASTER_PAGE;
+      renderMasterlist(mode, true);
+    };
+    if (allButton) allButton.onclick = function () {
+      ui[shownKey] = matched.length;
+      renderMasterlist(mode, true);
+    };
     app.querySelectorAll("[data-agent]").forEach(function (button) {
       button.onclick = function () {
         ui[agentKey] = button.getAttribute("data-agent") || "";
+        ui[shownKey] = MASTER_PAGE;
         renderMasterlist(mode);
       };
     });
     app.querySelectorAll("[data-master-filter]").forEach(function (select) {
       select.onchange = function () {
         filters[select.getAttribute("data-master-filter")] = select.value || "";
+        ui[shownKey] = MASTER_PAGE;
         renderMasterlist(mode);
       };
       select.onclick = function (event) { event.stopPropagation(); };
@@ -1957,6 +2014,7 @@
     app.querySelectorAll("[data-master-date]").forEach(function (input) {
       input.onchange = function () {
         filters[input.getAttribute("data-master-date")] = input.value || "";
+        ui[shownKey] = MASTER_PAGE;
         renderMasterlist(mode, true);
       };
       input.onclick = function (event) { event.stopPropagation(); };
@@ -1964,12 +2022,14 @@
     var installSortButton = document.getElementById("master-install-sort");
     if (installSortButton) installSortButton.onclick = function () {
       ui[sortKey] = installSort === "desc" ? "asc" : (installSort === "asc" ? "" : "desc");
+      ui[shownKey] = MASTER_PAGE;
       renderMasterlist(mode);
     };
     var clearFilters = document.getElementById("master-clear-filters");
     if (clearFilters) clearFilters.onclick = function () {
       ui[filterKey] = { status: "", payment: "", balance: "", due: "", plan: "", area: "", name: "", installFrom: "", installTo: "", dc: "", group: "" };
       ui[sortKey] = "";
+      ui[shownKey] = MASTER_PAGE;
       renderMasterlist(mode);
     };
     var exportButton = document.getElementById("master-export");
@@ -4066,6 +4126,9 @@
         }
       }
       paint();
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("Install tickets", error, renderTickets);
     });
   }
 
@@ -4113,7 +4176,85 @@
     return next(0);
   }
 
-  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,address,area,stage,due_date_number,monthly_bill,fb_account,messenger,installation_date,current_due_date,total_balance,wallet_credit,pppoe,for_disconnection,referral_account,account_status,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,balance_status,price";
+  var MASTER_PAGE = 150;
+  var LIST_PAGE = 100;
+  var PAY_PAGE = 200;
+  var masterSearchTimer = 0;
+  var dashCache = { at: 0, invoices: null, payments: null };
+  var billingLoad = { period: "", allHistory: false, shown: 100 };
+  var reminderShown = 100;
+
+  function showLoadError(title, error, retry) {
+    var message = error ? errText(error) : "Could not load this page.";
+    shell("<section class=\"panel load-error\"><h1>" + esc(title || "Could not load") + "</h1><p>" + esc(message) + "</p><p><button type=\"button\" class=\"btn\" id=\"load-retry\">Retry</button></p></section>");
+    var button = document.getElementById("load-retry");
+    if (button) button.onclick = function () {
+      if (typeof retry === "function") retry();
+      else render();
+    };
+  }
+
+  function cachedCustomers() {
+    return state.customers || [];
+  }
+
+  function moreButtons(shown, total, moreId, allId) {
+    if (!(total > shown)) return "<p class=\"muted\">" + total + " row" + (total === 1 ? "" : "s") + ".</p>";
+    return "<p class=\"list-more\"><span class=\"muted\">Showing " + shown + " of " + total + ".</span> " +
+      "<button type=\"button\" class=\"btn secondary\" id=\"" + moreId + "\">Show more</button> " +
+      "<button type=\"button\" class=\"btn secondary\" id=\"" + allId + "\">Show all</button></p>";
+  }
+
+  function signProofBatch(rows) {
+    var paths = [];
+    var seen = {};
+    (rows || []).forEach(function (row) {
+      if (row && row.proof_path && !seen[row.proof_path]) {
+        seen[row.proof_path] = true;
+        paths.push(row.proof_path);
+      }
+    });
+    if (!paths.length) return;
+    db.storage.from("payment-proofs").createSignedUrls(paths, 3600).then(function (signed) {
+      var map = {};
+      ((signed && signed.data) || []).forEach(function (item) {
+        if (item && item.path && item.signedUrl) map[item.path] = item.signedUrl;
+      });
+      (rows || []).forEach(function (row) {
+        if (!row || !row.proof_path || !map[row.proof_path]) return;
+        var el = document.getElementById("proof-" + row.id);
+        if (!el) return;
+        el.innerHTML = "<a href=\"" + esc(map[row.proof_path]) + "\" target=\"_blank\" rel=\"noopener\"><img class=\"id-thumb\" alt=\"Payment proof\" src=\"" + esc(map[row.proof_path]) + "\"></a>";
+      });
+    }).catch(function () {});
+  }
+
+  function loadPaymentsForInvoices(ids) {
+    var unique = [];
+    var seen = {};
+    (ids || []).forEach(function (id) {
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      unique.push(id);
+    });
+    if (!unique.length) return Promise.resolve({ data: [], error: null });
+    var chunks = [];
+    for (var i = 0; i < unique.length; i += 100) chunks.push(unique.slice(i, i + 100));
+    return Promise.all(chunks.map(function (chunk) {
+      return allRows(function (from, to) {
+        return db.from("payments").select("invoice_id, amount, status").in("invoice_id", chunk).order("id").range(from, to);
+      });
+    })).then(function (parts) {
+      var data = [];
+      for (var p = 0; p < parts.length; p += 1) {
+        if (parts[p].error) return parts[p];
+        data = data.concat(parts[p].data || []);
+      }
+      return { data: data, error: null };
+    });
+  }
+
+  var CUSTOMER_LIST_COLUMNS = "id,name,first_name,last_name,account_number,mobile,contact_number,address,area,sub_area,stage,due_date_number,monthly_bill,fb_account,messenger,installation_date,current_due_date,total_balance,wallet_credit,pppoe,for_disconnection,referral_account,account_status,intake_validated_at,investor_id,mikrotik_encoded_at,installation_status,balance_status,price,plan,plan_speed,created_at,latitude,longitude";
   var corePromise = null;
   var rosterPromise = null;
   var coreToken = null;
@@ -4639,7 +4780,8 @@
       if (!custom.value) return;
       dashMonth = custom.value;
       flash("Billing summary for " + custom.value + ".", true);
-      paintBilling();
+      dashCache = { at: 0, invoices: null, payments: null };
+      renderDashboard();
     });
     var search = document.getElementById("recent-q");
     if (search) {
@@ -5123,29 +5265,40 @@
     document.body.classList.add("dash-home");
     shell(dashSkeleton());
     wireDashChrome();
-    maybeGenerateBills().then(function () {
-      return Promise.all([
-        allRows(function (from, to) {
-          return db.from("customers").select("id, name, first_name, last_name, account_number, stage, account_status, plan, plan_speed, current_due_date, due_date_number, created_at, for_disconnection, area, sub_area, latitude, longitude").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-        }),
-        allRows(function (from, to) {
-          return db.from("invoices").select("id, customer_id, status, amount, previous_balance, period, due_date, period_label, bill_number, customers(name, account_number, stage)").order("id").range(from, to);
-        }),
-        allRows(function (from, to) {
-          return db.from("payments").select("status, amount, invoice_id, submitted_at, confirmed_at, customers(stage)").order("id").range(from, to);
-        }),
-        db.from("repair_tickets").select("status"),
-        db.from("virtual_logbook").select("status").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
-        db.from("gcash_refs").select("status, duplicate_flag").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
-        db.from("ops_tickets").select("status").eq("ticket_type", "INSTALLATION").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
-        db.from("area_polygons").select("area_name, path").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; })
-      ]);
-    }).then(function (parts) {
+    maybeGenerateBills();
+    var monthNow = manilaPeriod();
+    var monthPrev = shiftPeriod(monthNow, -1);
+    var selectedMonth = dashSelectedPeriod();
+    var chartFrom = addIsoDays(manilaDate(), -Math.max(dashDays, 62));
+    var payFrom = chartFrom;
+    if ((monthPrev + "-01") < payFrom) payFrom = monthPrev + "-01";
+    if ((selectedMonth + "-01") < payFrom) payFrom = selectedMonth + "-01";
+    var invoiceJob = (dashCache.invoices && Date.now() - dashCache.at < 60000)
+      ? Promise.resolve({ data: dashCache.invoices, error: null })
+      : allRows(function (from, to) {
+        return db.from("invoices").select("id, customer_id, status, amount, previous_balance, period, due_date, period_label, bill_number, customers(name, account_number, stage)").or("status.eq.unpaid,status.eq.pending,period.eq." + monthNow + ",period.eq." + monthPrev + ",period.eq." + selectedMonth).order("id").range(from, to);
+      });
+    var paymentJob = (dashCache.payments && Date.now() - dashCache.at < 60000)
+      ? Promise.resolve({ data: dashCache.payments, error: null })
+      : allRows(function (from, to) {
+        return db.from("payments").select("status, amount, invoice_id, submitted_at, confirmed_at, customers(stage)").or("status.eq.pending,confirmed_at.gte." + payFrom + ",submitted_at.gte." + payFrom).order("id").range(from, to);
+      });
+    Promise.all([
+      loadRoster().then(function () { return { data: cachedCustomers(), error: null }; }),
+      invoiceJob,
+      paymentJob,
+      db.from("repair_tickets").select("status"),
+      db.from("virtual_logbook").select("status").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
+      db.from("gcash_refs").select("status, duplicate_flag").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
+      db.from("ops_tickets").select("status").eq("ticket_type", "INSTALLATION").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; }),
+      db.from("area_polygons").select("area_name, path").then(function (r) { return r.error ? { data: [] } : r; }).catch(function () { return { data: [] }; })
+    ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) throw parts[0].error;
       if (parts[1].error) throw parts[1].error;
       if (parts[2].error) throw parts[2].error;
       if (parts[3].error) throw parts[3].error;
+      dashCache = { at: Date.now(), invoices: parts[1].data || [], payments: parts[2].data || [] };
       dashModel = {
         customers: (parts[0].data || []).filter(function (row) { return !isArchived(row); }),
         invoices: parts[1].data || [],
@@ -5381,20 +5534,27 @@
 
   function renderBilling() {
     var gen = viewGen;
-      shell("<section class=\"panel\"><h1>Billing / SOA</h1><p class=\"muted\">Loading bills…</p></section>");
+    if (!billingLoad.period) billingLoad.period = manilaPeriod();
+    if (!billingLoad.shown) billingLoad.shown = LIST_PAGE;
+    var loadPeriod = billingLoad.period;
+    var loadAll = !!billingLoad.allHistory;
+    shell("<section class=\"panel\"><h1>Billing / SOA</h1><p class=\"muted\">Loading bills…</p></section>");
+    function invoiceQuery(select) {
+      return allRows(function (from, to) {
+        var q = db.from("invoices").select(select).order("due_date", { ascending: true }).order("id", { ascending: true });
+        if (!loadAll) q = q.or("period.eq." + loadPeriod + ",status.eq.unpaid,status.eq.pending");
+        return q.range(from, to);
+      });
+    }
     Promise.all([
-      allRows(function (from, to) {
-        return db.from("invoices").select("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, messenger_psid, messenger_last_interaction_at, email, email_address, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }).order("id", { ascending: true }).range(from, to);
-      }),
-      allRows(function (from, to) {
+      invoiceQuery("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, messenger_psid, messenger_last_interaction_at, email, email_address, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)"),
+      loadAll ? allRows(function (from, to) {
         return db.from("payments").select("*, customers(name, account_number, stage), invoices(period, id)").order("submitted_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      }),
+      }) : Promise.resolve({ data: [], error: null, scoped: true }),
       db.from("app_settings").select("key, value").in("key", ["grace_days"])
     ]).then(function (parts) {
       if (parts[0].error && String(parts[0].error.message || "").indexOf("messenger_last_interaction_at") !== -1) {
-        return allRows(function (from, to) {
-          return db.from("invoices").select("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").order("due_date", { ascending: true }).order("id", { ascending: true }).range(from, to);
-        }).then(function (fallback) {
+        return invoiceQuery("*, customers(id, name, account_number, facebook_name, fb_account, messenger_match, stage, plan, plan_speed, address, monthly_bill, price, for_disconnection, balance_status, total_balance)").then(function (fallback) {
           parts[0] = fallback;
           return parts;
         });
@@ -5402,9 +5562,20 @@
       return parts;
     }).then(function (parts) {
       if (gen !== viewGen) return;
-      if (parts[0].error) return flash(errText(parts[0].error));
+      if (parts[0].error) return showLoadError("Billing / SOA", parts[0].error, renderBilling);
       var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
-      var payments = parts[1].error ? [] : (parts[1].data || []).filter(function (row) { return !isArchived(row.customers); });
+      if (!loadAll) {
+        return loadPaymentsForInvoices(invoices.map(function (row) { return row.id; })).then(function (pay) {
+          parts[1] = pay;
+          return parts;
+        });
+      }
+      return parts;
+    }).then(function (parts) {
+      if (gen !== viewGen || !parts || !parts[0]) return;
+      if (parts[0].error) return showLoadError("Billing / SOA", parts[0].error, renderBilling);
+      var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
+      var payments = parts[1].error ? [] : (parts[1].data || []).filter(function (row) { return !row.customers || !isArchived(row.customers); });
       var graceDays = 3;
       ((parts[2].data) || []).forEach(function (row) {
         if (row.key === "grace_days" && Number(row.value) > 0) graceDays = Number(row.value);
@@ -5511,15 +5682,20 @@
           "<button class=\"btn\" type=\"submit\">Add bill</button></form>"
         ) + "</section>" +
         "<div class=\"tabs\" id=\"bill-tabs\">" + tabs + "</div>" +
-        "<div class=\"filters\"><input id=\"bill-q\" placeholder=\"Search name, account, or bill number\">" +
+        "<div class=\"filters\"><input id=\"bill-period-load\" type=\"month\" value=\"" + esc(loadPeriod) + "\" aria-label=\"Billing period\">" +
+        "<button type=\"button\" class=\"btn secondary\" id=\"bill-load-period\">Load period</button>" +
+        (loadAll ? "<span class=\"muted\">Showing all history.</span>" : "<button type=\"button\" class=\"btn secondary\" id=\"bill-load-all\">Load all history</button>") +
+        "<input id=\"bill-q\" placeholder=\"Search name, account, or bill number\">" +
         "<select id=\"bill-status\"><option value=\"\">All statuses</option><option value=\"open\">unpaid or pending</option><option>unpaid</option><option>pending</option><option>paid</option><option>void</option><option>grace</option><option>overdue</option></select>" +
         "<select id=\"bill-month\"><option value=\"\">All months</option>" + ["01","02","03","04","05","06","07","08","09","10","11","12"].map(function (month) { return "<option value=\"" + month + "\">" + month + "</option>"; }).join("") + "</select>" +
         "<select id=\"bill-year\"><option value=\"\">All years</option>" + years.map(function (year) { return "<option>" + esc(year) + "</option>"; }).join("") + "</select></div>" +
+        "<p class=\"muted\">" + (loadAll ? "All billing history is loaded." : "Showing " + (formatPeriodLabel(loadPeriod) || loadPeriod) + " plus unpaid or pending bills. Load all history for older paid bills.") + "</p>" +
         toneLegend([["paid", "Paid"], ["due", "With balance"], ["disconnected", "Disconnected"]]) +
         "<div class=\"table-card fb-table\" id=\"pane-bills\"" + (billingTab === "bills" ? "" : " hidden") + "><table id=\"bill-table\"><thead><tr><th>Customer</th><th>Facebook name</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
-        (invoices.map(billRow).join("") || "<tr><td colspan=\"9\">No bills yet.</td></tr>") + "</tbody></table></div>" +
+        (invoices.slice(0, billingLoad.shown).map(billRow).join("") || "<tr><td colspan=\"9\">No bills yet.</td></tr>") + "</tbody></table>" +
+        moreButtons(Math.min(billingLoad.shown, invoices.length), invoices.length, "bill-more", "bill-all") + "</div>" +
         "<div class=\"table-card fb-table\" id=\"pane-due\"" + (billingTab === "due" ? "" : " hidden") + "><table id=\"bill-due-table\"><thead><tr><th>Customer</th><th>Facebook name</th><th>Period</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>" +
-        (dueRows.map(billRow).join("") || "<tr><td colspan=\"9\">No upcoming due dates.</td></tr>") + "</tbody></table></div>" +
+        (dueRows.slice(0, billingLoad.shown).map(billRow).join("") || "<tr><td colspan=\"9\">No upcoming due dates.</td></tr>") + "</tbody></table></div>" +
         "<section class=\"panel\" id=\"soa-log\"><h2>SOA Messenger log</h2><p class=\"muted\">Loading…</p></section>");
       if (parts[1].error) flash("Payments could not be loaded. Apply supabase/migrations/20261119_finance_billing.sql if reject reasons are missing. " + errText(parts[1].error));
       document.getElementById("bill-customer").onchange = function (event) {
@@ -5560,18 +5736,40 @@
           });
         };
       });
+      function billMatches(row) {
+        var q = document.getElementById("bill-q") ? document.getElementById("bill-q").value.trim().toLowerCase() : "";
+        var status = document.getElementById("bill-status") ? document.getElementById("bill-status").value : "";
+        var month = document.getElementById("bill-month") ? document.getElementById("bill-month").value : "";
+        var year = document.getElementById("bill-year") ? document.getElementById("bill-year").value : "";
+        var statusOk = !status || (status === "open" ? (row.status === "unpaid" || row.status === "pending") : (row.status === status || row._bucket === status));
+        var monthOk = !month || String(row.period || row.due_date || "").slice(5, 7) === month;
+        var yearOk = !year || String(row.period || row.due_date || "").slice(0, 4) === year;
+        return (!q || searchBlob(row).indexOf(q) !== -1) && statusOk && monthOk && yearOk;
+      }
+      function paintBillTables() {
+        var visible = invoices.filter(billMatches);
+        var visibleDue = dueRows.filter(billMatches);
+        var billBody = document.querySelector("#bill-table tbody");
+        var dueBody = document.querySelector("#bill-due-table tbody");
+        if (billBody) billBody.innerHTML = visible.slice(0, billingLoad.shown).map(billRow).join("") || "<tr><td colspan=\"9\">No bills yet.</td></tr>";
+        if (dueBody) dueBody.innerHTML = visibleDue.slice(0, billingLoad.shown).map(billRow).join("") || "<tr><td colspan=\"9\">No upcoming due dates.</td></tr>";
+        var moreHost = document.querySelector("#pane-bills .list-more") || document.querySelector("#pane-bills > .muted");
+        if (moreHost) moreHost.outerHTML = moreButtons(Math.min(billingLoad.shown, visible.length), visible.length, "bill-more", "bill-all");
+        wireBillActions();
+        var moreBtn = document.getElementById("bill-more");
+        var allBtn = document.getElementById("bill-all");
+        if (moreBtn) moreBtn.onclick = function () {
+          billingLoad.shown += LIST_PAGE;
+          paintBillTables();
+        };
+        if (allBtn) allBtn.onclick = function () {
+          billingLoad.shown = visible.length;
+          paintBillTables();
+        };
+      }
       function filterBills() {
-        var q = document.getElementById("bill-q").value.trim().toLowerCase();
-        var status = document.getElementById("bill-status").value;
-        var month = document.getElementById("bill-month").value;
-        var year = document.getElementById("bill-year").value;
-        app.querySelectorAll("#bill-table tbody tr, #bill-due-table tbody tr").forEach(function (row) {
-          if (!row.getAttribute("data-search")) return;
-          var statusOk = !status || (status === "open" ? (row.getAttribute("data-status") === "unpaid" || row.getAttribute("data-status") === "pending") : (row.getAttribute("data-status") === status || row.getAttribute("data-bucket") === status));
-          row.hidden = (q && row.getAttribute("data-search").indexOf(q) === -1) || !statusOk ||
-            (month && row.getAttribute("data-month") !== month) ||
-            (year && row.getAttribute("data-year") !== year);
-        });
+        billingLoad.shown = LIST_PAGE;
+        paintBillTables();
       }
       ["bill-q", "bill-status", "bill-month", "bill-year"].forEach(function (id) {
         var el = document.getElementById(id);
@@ -5591,26 +5789,54 @@
         filterBills();
       }
       focusLanded();
-      app.querySelectorAll("[data-void]").forEach(function (button) {
-        button.onclick = function () {
-          db.from("invoices").update({ status: "void" }).eq("id", button.getAttribute("data-void")).then(function (update) {
-            if (update.error) return flash(errText(update.error));
-            renderBilling();
-          });
-        };
-      });
-      app.querySelectorAll("[data-soa]").forEach(function (button) {
-        button.onclick = function () { downloadSoa(button.getAttribute("data-soa"), button.getAttribute("data-invoice")); };
-      });
-      app.querySelectorAll("[data-send-soa]").forEach(function (button) {
-        button.onclick = function () { sendSoa(button.getAttribute("data-send-soa")); };
-      });
+      function wireBillActions() {
+        app.querySelectorAll("[data-void]").forEach(function (button) {
+          button.onclick = function () {
+            db.from("invoices").update({ status: "void" }).eq("id", button.getAttribute("data-void")).then(function (update) {
+              if (update.error) return flash(errText(update.error));
+              renderBilling();
+            });
+          };
+        });
+        app.querySelectorAll("[data-soa]").forEach(function (button) {
+          button.onclick = function () { downloadSoa(button.getAttribute("data-soa"), button.getAttribute("data-invoice")); };
+        });
+        app.querySelectorAll("[data-send-soa]").forEach(function (button) {
+          button.onclick = function () { sendSoa(button.getAttribute("data-send-soa")); };
+        });
+        bindMessengerCopy(app);
+      }
+      wireBillActions();
+      var loadPeriodBtn = document.getElementById("bill-load-period");
+      if (loadPeriodBtn) loadPeriodBtn.onclick = function () {
+        billingLoad.period = document.getElementById("bill-period-load").value || manilaPeriod();
+        billingLoad.allHistory = false;
+        billingLoad.shown = LIST_PAGE;
+        renderBilling();
+      };
+      var loadAllBtn = document.getElementById("bill-load-all");
+      if (loadAllBtn) loadAllBtn.onclick = function () {
+        billingLoad.allHistory = true;
+        billingLoad.shown = LIST_PAGE;
+        renderBilling();
+      };
+      var billMore = document.getElementById("bill-more");
+      var billAll = document.getElementById("bill-all");
+      if (billMore) billMore.onclick = function () {
+        billingLoad.shown += LIST_PAGE;
+        paintBillTables();
+      };
+      if (billAll) billAll.onclick = function () {
+        billingLoad.shown = invoices.length;
+        paintBillTables();
+      };
       var matchButton = document.getElementById("soa-match");
       if (matchButton) matchButton.onclick = function () { matchSoaMessenger(); };
       loadSoaLog(gen);
-      bindMessengerCopy(app);
-     
-    }).catch(function (error) { flash(errText(error)); });
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("Billing / SOA", error, renderBilling);
+    });
   }
 
   function openBillDocument(customerId, invoiceId, kind) {
@@ -5848,27 +6074,35 @@
   function renderReminders() {
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Reminders</h1><p class=\"muted\">Loading balances…</p></section>");
+    function reminderInvoices(select) {
+      return allRows(function (from, to) {
+        return db.from("invoices").select(select).in("status", ["unpaid", "pending"]).order("due_date", { ascending: true }).order("id", { ascending: true }).range(from, to);
+      });
+    }
     Promise.all([
-      allRows(function (from, to) {
-        return db.from("invoices").select("id, customer_id, period, amount, previous_balance, due_date, status, customers(id, name, account_number, stage, email, email_address, messenger_last_interaction_at)").order("due_date", { ascending: true }).order("id", { ascending: true }).range(from, to);
-      }),
-      allRows(function (from, to) {
-        return db.from("payments").select("invoice_id, amount, status").order("id").range(from, to);
-      }),
+      reminderInvoices("id, customer_id, period, amount, previous_balance, due_date, status, customers(id, name, account_number, stage, email, email_address, messenger_last_interaction_at)"),
+      Promise.resolve({ data: [], error: null }),
       db.from("app_settings").select("key, value").in("key", ["grace_days"])
     ]).then(function (parts) {
       if (parts[0].error && String(parts[0].error.message || "").indexOf("messenger_last_interaction_at") !== -1) {
-        return allRows(function (from, to) {
-          return db.from("invoices").select("id, customer_id, period, amount, previous_balance, due_date, status, customers(id, name, account_number, stage)").order("due_date", { ascending: true }).order("id", { ascending: true }).range(from, to);
-        }).then(function (fallback) {
+        return reminderInvoices("id, customer_id, period, amount, previous_balance, due_date, status, customers(id, name, account_number, stage)").then(function (fallback) {
           parts[0] = fallback;
           return parts;
         });
       }
       return parts;
     }).then(function (parts) {
-      if (gen !== viewGen) return;
-      if (parts[0].error) return flash(errText(parts[0].error));
+      if (gen !== viewGen || !parts || !parts[0]) return;
+      if (parts[0].error) return showLoadError("Reminders", parts[0].error, renderReminders);
+      var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
+      return loadPaymentsForInvoices(invoices.map(function (row) { return row.id; })).then(function (pay) {
+        parts[1] = pay;
+        parts[0] = { data: invoices, error: null };
+        return parts;
+      });
+    }).then(function (parts) {
+      if (gen !== viewGen || !parts || !parts[0]) return;
+      if (parts[0].error) return showLoadError("Reminders", parts[0].error, renderReminders);
       var invoices = (parts[0].data || []).filter(function (row) { return !isArchived(row.customers); });
       var payments = parts[1].error ? [] : (parts[1].data || []);
       var graceDays = 3;
@@ -5901,7 +6135,8 @@
           var person = row.customers || {};
           return ((person.name || "") + " " + (person.account_number || "") + " " + (row.period || "")).toLowerCase().indexOf(needle) !== -1;
         });
-        var body = shown.map(function (row) {
+        var page = shown.slice(0, reminderShown);
+        var body = page.map(function (row) {
           var person = row.customers || {};
           var label = row._bucket === "overdue" ? "Overdue" : "Grace";
           return "<tr><td>" + esc(person.name || "") + "</td><td>" + esc(person.account_number || "") + "</td><td>" + esc(formatPeriodLabel(row.period) || row.period || "") + "</td><td>" + esc(row.due_date || "—") + "</td><td>" + esc(money(row._due)) + "</td><td>" + esc(label) + messengerWindowCell(person, { period: row.period, amount: money(row._due), due: row.due_date }) + "</td></tr>";
@@ -5910,16 +6145,39 @@
         var count = document.getElementById("reminder-count");
         if (count) count.textContent = shown.length + " customer bill" + (shown.length === 1 ? "" : "s") + " with an unpaid balance, overdue or in grace.";
         if (table) table.innerHTML = body || "<tr><td colspan=\"6\">No overdue or grace balances.</td></tr>";
+        var moreHost = document.getElementById("reminder-more-host");
+        if (moreHost) moreHost.innerHTML = moreButtons(Math.min(reminderShown, shown.length), shown.length, "reminder-more", "reminder-all");
+        var moreBtn = document.getElementById("reminder-more");
+        var allBtn = document.getElementById("reminder-all");
+        if (moreBtn) moreBtn.onclick = function () {
+          reminderShown += LIST_PAGE;
+          paint(document.getElementById("reminder-q") ? document.getElementById("reminder-q").value : "");
+          bindMessengerCopy(app);
+        };
+        if (allBtn) allBtn.onclick = function () {
+          reminderShown = shown.length;
+          paint(document.getElementById("reminder-q") ? document.getElementById("reminder-q").value : "");
+          bindMessengerCopy(app);
+        };
       }
+      reminderShown = LIST_PAGE;
       shell("<section class=\"panel\"><h1>Reminders</h1>" +
         "<p>Reminders are not sending yet. This list is who would be reminded: an unpaid balance that is overdue or still in grace.</p>" +
         "<p class=\"muted\" id=\"reminder-count\"></p>" +
         "<div class=\"filters\"><input id=\"reminder-q\" placeholder=\"Search name, account, or period\"></div>" +
         "<p><button type=\"button\" class=\"btn secondary\" disabled>Send reminder (off)</button></p>" +
-        "<div class=\"table-card fb-table\"><table><thead><tr><th>Customer</th><th>Account</th><th>Period</th><th>Due</th><th>Balance</th><th>Status</th></tr></thead><tbody id=\"reminder-rows\"></tbody></table></div></section>");
+        "<div class=\"table-card fb-table\"><table><thead><tr><th>Customer</th><th>Account</th><th>Period</th><th>Due</th><th>Balance</th><th>Status</th></tr></thead><tbody id=\"reminder-rows\"></tbody></table></div>" +
+        "<div id=\"reminder-more-host\"></div></section>");
       paint("");
       bindMessengerCopy(app);
-      document.getElementById("reminder-q").oninput = function () { paint(this.value); bindMessengerCopy(app); };
+      document.getElementById("reminder-q").oninput = function () {
+        reminderShown = LIST_PAGE;
+        paint(this.value);
+        bindMessengerCopy(app);
+      };
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("Reminders", error, renderReminders);
     });
   }
 
@@ -5980,6 +6238,9 @@
       paint("");
       bindMessengerCopy(app);
       document.getElementById("receipt-q").oninput = function () { paint(this.value); bindMessengerCopy(app); };
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("Receipts", error, renderReceipts);
     });
   }
 
@@ -6260,7 +6521,7 @@
       "<button class=\"btn\" type=\"submit\">Apply</button></form><div id=\"exec-cards\"></div>" +
       "<canvas id=\"chart-collect\" height=\"120\"></canvas><canvas id=\"chart-tickets\" height=\"120\"></canvas><canvas id=\"chart-areas\" height=\"120\"></canvas></section>");
     Promise.all([
-      allRows(function (from, to) { return db.from("customers").select("area, stage").order("id").range(from, to); }),
+      loadRoster().then(function () { return { data: cachedCustomers(), error: null }; }),
       db.from("investors").select("id, name").eq("active", true).order("name")
     ]).then(function (parts) {
       if (gen !== viewGen) return;
@@ -6339,7 +6600,7 @@
     Promise.all([
       db.from("invoices").select("status, amount, period, paid_at"),
       db.from("expenses").select("*").order("expense_date", { ascending: false }),
-      allRows(function (from, to) { return db.from("customers").select("id, installation_date, stage").order("id").range(from, to); }),
+      loadRoster().then(function () { return { data: cachedCustomers(), error: null }; }),
       db.from("app_settings").select("key, value").eq("key", "installation_fee").maybeSingle()
     ]).then(function (parts) {
       if (gen !== viewGen) return;
@@ -6727,6 +6988,9 @@
         };
       });
       if (selected) openVerifyDetail(selected, gen);
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("Payment Verification", error, renderPaymentVerification);
     });
   }
 
@@ -6888,7 +7152,7 @@
 
   var PROCESS_PAGE_SIZE = 100;
   var processUi = { page: 0, kind: "all" };
-  var paymentsUi = { tab: "confirmed", q: "", cutoff: "", processKind: "all", processPage: 0 };
+  var paymentsUi = { tab: "confirmed", q: "", cutoff: "", processKind: "all", processPage: 0, loaded: 0, pendingCount: 0, confirmedCount: 0, hasMore: false };
 
   function processSafeQuery(query) {
     return String(query || "").replace(/[%_,()]/g, "").trim();
@@ -7013,16 +7277,45 @@
     return hay.indexOf(query) !== -1;
   }
 
-  function renderPayments() {
+  function paymentCount(status) {
+    return db.from("payments").select("id", { count: "exact", head: true }).eq("status", status).then(function (result) {
+      return result.error ? 0 : (result.count || 0);
+    });
+  }
+
+  function loadPaymentPage(status, from, to) {
+    var q = db.from("payments").select("*, customers(name, account_number, stage), invoices(period)").order("submitted_at", { ascending: false }).order("id", { ascending: false });
+    if (status) q = q.eq("status", status);
+    if (paymentsUi.cutoff) q = q.eq("cutoff", paymentsUi.cutoff);
+    return q.range(from, to);
+  }
+
+  function renderPayments(append) {
     var gen = viewGen;
-    shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">Loading…</p></section>");
-    allRows(function (from, to) {
-      return db.from("payments").select("*, customers(name, account_number, stage), invoices(period)").order("submitted_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-    }).then(function (result) {
-      if (result.error) return flash(errText(result.error));
+    if (!append) {
+      paymentsUi.loaded = 0;
+      shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">Loading…</p></section>");
+    }
+    var status = paymentsUi.tab === "pending" ? "pending" : (paymentsUi.tab === "confirmed" ? "confirmed" : "");
+    var from = append ? (paymentsUi.loaded || 0) : 0;
+    Promise.all([
+      paymentCount("pending"),
+      paymentCount("confirmed"),
+      paymentsUi.tab === "process" ? Promise.resolve({ data: [], error: null }) : loadPaymentPage(status, from, from + PAY_PAGE - 1)
+    ]).then(function (parts) {
       if (gen !== viewGen) return;
-      var rows = (result.data || []).filter(function (row) { return !isArchived(row.customers); });
+      paymentsUi.pendingCount = parts[0];
+      paymentsUi.confirmedCount = parts[1];
+      if (parts[2].error) return showLoadError("Payments", parts[2].error, function () { renderPayments(); });
+      var page = (parts[2].data || []).filter(function (row) { return !isArchived(row.customers); });
+      var rows = append ? (paymentsUi.rows || []).concat(page) : page;
+      paymentsUi.rows = rows;
+      paymentsUi.loaded = rows.length;
+      paymentsUi.hasMore = page.length >= PAY_PAGE;
       paintPayments(rows);
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("Payments", error, function () { renderPayments(); });
     });
   }
 
@@ -7038,9 +7331,11 @@
       }
       var logRows = result.data || [];
       var count = result.count || 0;
+      var pendingCount = paymentsUi.pendingCount || pendingAll.length;
+      var confirmedCount = paymentsUi.confirmedCount || confirmedAll.length;
       shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">Payment Process Log mixes posted payments and promissory notes. Promissory rows stay out of cash totals and pending approval counts.</p>" +
-        "<div class=\"tabs\"><button type=\"button\" id=\"tab-confirmed\">Confirmed <span class=\"pay-tab-badge is-ok\">" + confirmedAll.length + "</span></button>" +
-        "<button type=\"button\" id=\"tab-pending\" class=\"" + (pendingAll.length > 0 ? " pay-tab-alert" : "") + "\">Pending <span class=\"pay-tab-badge" + (pendingAll.length > 0 ? " is-alert" : "") + "\">" + pendingAll.length + "</span></button>" +
+        "<div class=\"tabs\"><button type=\"button\" id=\"tab-confirmed\">Confirmed <span class=\"pay-tab-badge is-ok\">" + confirmedCount + "</span></button>" +
+        "<button type=\"button\" id=\"tab-pending\" class=\"" + (pendingCount > 0 ? " pay-tab-alert" : "") + "\">Pending <span class=\"pay-tab-badge" + (pendingCount > 0 ? " is-alert" : "") + "\">" + pendingCount + "</span></button>" +
         "<button type=\"button\" id=\"tab-process\" class=\"active\">Process Log</button></div>" +
         "<div class=\"chip-row\">" +
         "<button type=\"button\" class=\"chip" + (kind === "all" ? " chip-on" : "") + "\" data-pay-process-kind=\"all\">All</button>" +
@@ -7056,15 +7351,15 @@
         "</section>");
       document.getElementById("tab-confirmed").onclick = function () {
         paymentsUi.tab = "confirmed";
-        paintPayments(rows);
+        renderPayments();
       };
       document.getElementById("tab-pending").onclick = function () {
         paymentsUi.tab = "pending";
-        paintPayments(rows);
+        renderPayments();
       };
       document.getElementById("tab-process").onclick = function () {
         paymentsUi.tab = "process";
-        paintPayments(rows);
+        renderPayments();
       };
       app.querySelectorAll("[data-pay-process-kind]").forEach(function (button) {
         button.onclick = function () {
@@ -7141,9 +7436,11 @@
         "<td>" + (row.proof_path ? "<div id=\"proof-" + row.id + "\" class=\"pay-proof\"></div>" : "—") + "</td>" +
         "<td class=\"pay-actions\">" + (actions || "—") + "</td></tr>";
     }
+    var pendingCount = paymentsUi.pendingCount || pendingAll.length;
+    var confirmedCount = paymentsUi.confirmedCount || confirmedAll.length;
     shell("<section class=\"panel\"><h1>Payments</h1><p class=\"muted\">This queue confirms older portal payments and records cash. Generated payment receipts are on Receipts.</p>" +
-      "<div class=\"tabs\"><button type=\"button\" id=\"tab-confirmed\"" + (paymentsUi.tab === "confirmed" ? " class=\"active\"" : "") + ">Confirmed <span class=\"pay-tab-badge is-ok\">" + confirmedAll.length + "</span></button>" +
-      "<button type=\"button\" id=\"tab-pending\" class=\"" + (paymentsUi.tab === "pending" ? "active" : "") + (pendingAll.length > 0 ? " pay-tab-alert" : "") + "\">Pending <span class=\"pay-tab-badge" + (pendingAll.length > 0 ? " is-alert" : "") + "\">" + pendingAll.length + "</span></button>" +
+      "<div class=\"tabs\"><button type=\"button\" id=\"tab-confirmed\"" + (paymentsUi.tab === "confirmed" ? " class=\"active\"" : "") + ">Confirmed <span class=\"pay-tab-badge is-ok\">" + confirmedCount + "</span></button>" +
+      "<button type=\"button\" id=\"tab-pending\" class=\"" + (paymentsUi.tab === "pending" ? "active" : "") + (pendingCount > 0 ? " pay-tab-alert" : "") + "\">Pending <span class=\"pay-tab-badge" + (pendingCount > 0 ? " is-alert" : "") + "\">" + pendingCount + "</span></button>" +
       "<button type=\"button\" id=\"tab-process\"" + (paymentsUi.tab === "process" ? " class=\"active\"" : "") + ">Process Log</button></div>" +
       "<div class=\"payments-toolbar\">" +
       "<input id=\"payments-search\" type=\"search\" placeholder=\"Search name, account, reference, period, or cut-off\" value=\"" + esc(paymentsUi.q) + "\">" +
@@ -7159,24 +7456,29 @@
       "<div class=\"field\"><label>Reference</label><input id=\"cash-ref\" required value=\"CASH\"></div>" +
       "<button class=\"btn\" type=\"submit\">Record cash payment</button></form>") +
       "<p class=\"payments-summary\">Showing " + visible.length + " payment" + (visible.length === 1 ? "" : "s") + " · " + esc(money(activeTotal)) +
-      (reversedCount ? " · " + reversedCount + " reversed, excluded from the total" : "") + "</p>" +
+      (reversedCount ? " · " + reversedCount + " reversed, excluded from the total" : "") +
+      (paymentsUi.hasMore ? " · newest " + (paymentsUi.loaded || visible.length) + " loaded" : "") + "</p>" +
       "<div class=\"table-card fb-table payments-table\"><table><thead><tr>" +
       "<th>Date</th><th>Customer</th><th>Account</th><th>Bill Period</th><th class=\"pay-amount\">Amount</th><th>Method</th><th>Reference</th><th>Cut-off</th><th>Status</th><th>Proof</th><th>Actions</th>" +
-      "</tr></thead><tbody>" + (visible.map(paymentRow).join("") || "<tr><td colspan=\"11\">No payments in this view.</td></tr>") + "</tbody></table></div></section>");
-    visible.forEach(function (row) { if (row.proof_path) proofThumb(row.proof_path, "proof-" + row.id); });
+      "</tr></thead><tbody>" + (visible.map(paymentRow).join("") || "<tr><td colspan=\"11\">No payments in this view.</td></tr>") + "</tbody></table></div>" +
+      (paymentsUi.hasMore ? "<p class=\"list-more\"><button type=\"button\" class=\"btn secondary\" id=\"payments-more\">Show more</button></p>" : "") +
+      "</section>");
+    signProofBatch(visible);
     document.getElementById("tab-confirmed").onclick = function () {
       paymentsUi.tab = "confirmed";
-      paintPayments(rows);
+      renderPayments();
     };
     document.getElementById("tab-pending").onclick = function () {
       paymentsUi.tab = "pending";
-      paintPayments(rows);
+      renderPayments();
     };
     document.getElementById("tab-process").onclick = function () {
       paymentsUi.tab = "process";
       paymentsUi.processPage = 0;
-      paintPayments(rows);
+      renderPayments();
     };
+    var morePay = document.getElementById("payments-more");
+    if (morePay) morePay.onclick = function () { renderPayments(true); };
     document.getElementById("payments-search").oninput = function (event) {
       paymentsUi.q = event.target.value;
       paymentsUi.processPage = 0;
@@ -7189,7 +7491,7 @@
     };
     document.getElementById("payments-cutoff").onchange = function (event) {
       paymentsUi.cutoff = event.target.value;
-      paintPayments(rows);
+      renderPayments();
     };
     app.querySelectorAll("[data-confirm], [data-reject]").forEach(function (button) {
       button.onclick = function () {
@@ -7705,7 +8007,7 @@
     var gen = viewGen;
     shell("<section class=\"panel\"><h1>Repairs</h1><p class=\"muted\">Loading…</p></section>");
     db.from("repair_tickets").select("*, customers(name, account_number), technicians(name)").order("created_at", { ascending: false }).then(function (result) {
-      if (result.error) return flash(errText(result.error));
+      if (result.error) return showLoadError("Service Monitoring", result.error, renderRepairs);
       if (gen !== viewGen) return;
       var rows = result.data || [];
       var titles = { pending: "Pending", ongoing: "Ongoing", resolved: "Resolved" };
@@ -7760,6 +8062,9 @@
           });
         };
       });
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("Service Monitoring", error, renderRepairs);
     });
   }
 
@@ -8187,9 +8492,6 @@
     });
     var jobs = [
       db.from("gcash_accounts").select("*").order("name"),
-      gcashUi.totals ? Promise.resolve({ data: null, cached: true }) : allRows(function (from, to) {
-        return db.from("gcash_refs").select("gcash_account_id, amount").order("id").range(from, to);
-      }),
       windowQuery
     ];
     if (gcashUi.q) {
@@ -8200,25 +8502,25 @@
     }
     Promise.all(jobs).then(function (parts) {
       if (gen !== viewGen) return;
-      if (parts[0].error) return flash("GCash refs are not ready. Apply supabase/migrations/20261120_phase1_payments.sql. " + errText(parts[0].error));
+      if (parts[0].error) return showLoadError("GCash Ref", parts[0].error, renderGcash);
       var accounts = parts[0].data || [];
-      if (!gcashUi.totals && parts[1] && !parts[1].error) {
-        var totals = { __all: 0 };
-        (parts[1].data || []).forEach(function (row) {
-          var amount = Number(row.amount) || 0;
-          var key = row.gcash_account_id || "";
-          totals[key] = (totals[key] || 0) + amount;
-          totals.__all += amount;
-        });
-        gcashUi.totals = totals;
-      }
       var seen = {};
       var rows = [];
-      (parts[2].error ? [] : (parts[2].data || [])).concat(parts[3] && !parts[3].error ? (parts[3].data || []) : []).forEach(function (row) {
+      (parts[1].error ? [] : (parts[1].data || [])).concat(parts[2] && !parts[2].error ? (parts[2].data || []) : []).forEach(function (row) {
         if (!row || seen[row.id]) return;
         seen[row.id] = true;
         rows.push(row);
       });
+      if (!gcashUi.totals) {
+        var windowTotals = { __all: 0 };
+        rows.forEach(function (row) {
+          var amount = Number(row.amount) || 0;
+          var key = row.gcash_account_id || "";
+          windowTotals[key] = (windowTotals[key] || 0) + amount;
+          windowTotals.__all += amount;
+        });
+        gcashUi.windowTotals = windowTotals;
+      }
       rows.sort(function (a, b) {
         var byDate = String(b.txn_date || "").localeCompare(String(a.txn_date || ""));
         if (byDate) return byDate;
@@ -8242,17 +8544,39 @@
             return blob.indexOf(q) !== -1;
           });
         }
-        paintGcash(accounts, shown, {
-          refsError: parts[2].error ? errText(parts[2].error) : "",
-          totalsError: !gcashUi.totals && parts[1] && parts[1].error ? errText(parts[1].error) : "",
-          bookError: books.error ? errText(books.error) : ""
+        if (!gcashUi.shown) gcashUi.shown = MASTER_PAGE;
+        var pageRows = shown.slice(0, gcashUi.shown);
+        paintGcash(accounts, pageRows, {
+          refsError: parts[1].error ? errText(parts[1].error) : "",
+          totalsError: "",
+          bookError: books.error ? errText(books.error) : "",
+          totalRows: shown.length
         });
+        if (!gcashUi.totals) {
+          allRows(function (from, to) {
+            return db.from("gcash_refs").select("gcash_account_id, amount").order("id").range(from, to);
+          }).then(function (all) {
+            if (gen !== viewGen || all.error) return;
+            var totals = { __all: 0 };
+            (all.data || []).forEach(function (row) {
+              var amount = Number(row.amount) || 0;
+              var key = row.gcash_account_id || "";
+              totals[key] = (totals[key] || 0) + amount;
+              totals.__all += amount;
+            });
+            gcashUi.totals = totals;
+            if (route().name === "gcash") renderGcash();
+          }).catch(function () {});
+        }
       });
-    }).catch(function (error) { flash(errText(error)); });
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("GCash Ref", error, renderGcash);
+    });
   }
 
   function paintGcash(accounts, rows, flags) {
-    var totals = gcashUi.totals || { __all: 0 };
+    var totals = gcashUi.totals || gcashUi.windowTotals || { __all: 0 };
     var options = accounts.map(function (row) {
       return "<option value=\"" + row.id + "\">" + esc(row.name) + "</option>";
     }).join("");
@@ -8342,10 +8666,22 @@
       "<div class=\"table-card fb-table gcash-sheet\"><table><thead><tr>" +
       "<th>Timestamp</th><th>GCash Account</th><th>Date</th><th>Ref number</th><th>Amount</th><th>Status</th><th>Client Name</th><th>Processed By</th><th>GCash Screenshot</th><th>Account</th><th>Duplicate</th><th></th>" +
       "</tr></thead><tbody>" + (body || "<tr><td colspan=\"12\">No refs in this view.</td></tr>") + "</tbody></table></div>" +
-      detail + "</div></div>"
+      detail + "</div></div>" +
+      moreButtons(Math.min(gcashUi.shown || MASTER_PAGE, flags.totalRows || rows.length), flags.totalRows || rows.length, "gcash-more", "gcash-all")
     );
+    var gcashMore = document.getElementById("gcash-more");
+    var gcashAll = document.getElementById("gcash-all");
+    if (gcashMore) gcashMore.onclick = function () {
+      gcashUi.shown = (gcashUi.shown || MASTER_PAGE) + MASTER_PAGE;
+      renderGcash();
+    };
+    if (gcashAll) gcashAll.onclick = function () {
+      gcashUi.shown = flags.totalRows || rows.length;
+      renderGcash();
+    };
     document.getElementById("gcash-q").addEventListener("input", function (event) {
       gcashUi.q = event.target.value.trim().toLowerCase();
+      gcashUi.shown = MASTER_PAGE;
       gcashUi.focusQ = true;
       clearTimeout(gcashUi.timer);
       gcashUi.timer = setTimeout(function () { renderGcash(); }, 300);
@@ -8637,10 +8973,7 @@
     });
     var jobs = [
       windowQuery,
-      allRows(function (from, to) { return db.from("customers").select("id, name, account_number, stage").order("id").range(from, to); }),
-      logUi.totals ? Promise.resolve({ data: null, cached: true }) : allRows(function (from, to) {
-        return db.from("virtual_logbook").select("investor_account, amount").order("id").range(from, to);
-      })
+      loadRoster().then(function () { return { data: cachedCustomers(), error: null }; })
     ];
     if (logUi.q) {
       var needle = logUi.q.replace(/[%_,]/g, "");
@@ -8650,21 +8983,11 @@
     }
     Promise.all(jobs).then(function (parts) {
       if (gen !== viewGen) return;
-      if (parts[0].error) return flash("Logbook is not ready. Apply supabase/migrations/20261120_phase1_payments.sql. " + errText(parts[0].error));
+      if (parts[0].error) return showLoadError("Virtual logbook", parts[0].error, renderLogbook);
       var people = (parts[1].error ? state.customers : (parts[1].data || [])).filter(function (row) { return !isArchived(row); });
-      if (!logUi.totals && parts[2] && !parts[2].error) {
-        var totals = { __all: 0 };
-        (parts[2].data || []).forEach(function (row) {
-          var key = logAccountKey(row);
-          var amount = Number(row.amount) || 0;
-          totals[key] = (totals[key] || 0) + amount;
-          totals.__all += amount;
-        });
-        logUi.totals = totals;
-      }
       var seen = {};
       var rows = [];
-      (parts[0].data || []).concat(parts[3] && !parts[3].error ? (parts[3].data || []) : []).forEach(function (row) {
+      (parts[0].data || []).concat(parts[2] && !parts[2].error ? (parts[2].data || []) : []).forEach(function (row) {
         if (!row || seen[row.id]) return;
         seen[row.id] = true;
         rows.push(row);
@@ -8681,14 +9004,45 @@
         if (byDate) return byDate;
         return String(b.created_at || "").localeCompare(String(a.created_at || ""));
       });
-      paintLogbook(rows, people, {
-        totalsError: !logUi.totals && parts[2] && parts[2].error ? errText(parts[2].error) : ""
+      if (!logUi.totals) {
+        var windowTotals = { __all: 0 };
+        rows.forEach(function (row) {
+          var key = logAccountKey(row);
+          var amount = Number(row.amount) || 0;
+          windowTotals[key] = (windowTotals[key] || 0) + amount;
+          windowTotals.__all += amount;
+        });
+        logUi.windowTotals = windowTotals;
+      }
+      if (!logUi.shown) logUi.shown = MASTER_PAGE;
+      paintLogbook(rows.slice(0, logUi.shown), people, {
+        totalsError: "",
+        totalRows: rows.length
       });
-    }).catch(function (error) { flash(errText(error)); });
+      if (!logUi.totals) {
+        allRows(function (from, to) {
+          return db.from("virtual_logbook").select("investor_account, amount").order("id").range(from, to);
+        }).then(function (all) {
+          if (gen !== viewGen || all.error) return;
+          var totals = { __all: 0 };
+          (all.data || []).forEach(function (row) {
+            var key = logAccountKey(row);
+            var amount = Number(row.amount) || 0;
+            totals[key] = (totals[key] || 0) + amount;
+            totals.__all += amount;
+          });
+          logUi.totals = totals;
+          if (route().name === "logbook") renderLogbook();
+        }).catch(function () {});
+      }
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("Virtual logbook", error, renderLogbook);
+    });
   }
 
   function paintLogbook(rows, people, flags) {
-    var totals = logUi.totals || { __all: 0 };
+    var totals = logUi.totals || logUi.windowTotals || { __all: 0 };
     var names = Object.keys(totals).filter(function (key) { return key !== "__all"; }).sort(function (a, b) {
       if (a === "(empty)") return 1;
       if (b === "(empty)") return -1;
@@ -8774,12 +9128,24 @@
       "<div class=\"table-card fb-table log-sheet\"><table><thead><tr>" +
       "<th></th><th>Collection Date</th><th>Account</th><th>Type</th><th>Name</th><th>FB Account</th><th>Mode</th><th>Amount</th><th>GCash Ref number</th><th>Cut-off</th><th>Remarks</th><th>Picture</th><th>Unique Code</th><th>Status</th><th>Logged By</th><th></th>" +
       "</tr></thead><tbody>" + (body || "<tr><td colspan=\"16\">No entries in this view.</td></tr>") + "</tbody></table></div></div>" +
+      moreButtons(Math.min(logUi.shown || MASTER_PAGE, flags.totalRows || rows.length), flags.totalRows || rows.length, "log-more", "log-all") +
       "<div id=\"log-detail\" class=\"modal log-review form-modal\" hidden><div class=\"modal-card log-review-card form-modal-card\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"log-detail-title\">" +
       "<div class=\"form-modal-head log-review-head\"><div><h2 id=\"log-detail-title\">Review</h2><p class=\"muted\">Check the reference, amount, and date, then save or open the receipt.</p></div><button type=\"button\" class=\"btn secondary form-modal-close log-review-close\" id=\"log-detail-close\" aria-label=\"Close\">×</button></div>" +
       "<div id=\"log-detail-shot\"></div><div id=\"log-detail-body\"></div></div></div>"
     );
+    var logMore = document.getElementById("log-more");
+    var logAll = document.getElementById("log-all");
+    if (logMore) logMore.onclick = function () {
+      logUi.shown = (logUi.shown || MASTER_PAGE) + MASTER_PAGE;
+      renderLogbook();
+    };
+    if (logAll) logAll.onclick = function () {
+      logUi.shown = flags.totalRows || rows.length;
+      renderLogbook();
+    };
     document.getElementById("log-q").addEventListener("input", function (event) {
       logUi.q = event.target.value.trim().toLowerCase();
+      logUi.shown = MASTER_PAGE;
       logUi.focusQ = true;
       clearTimeout(logUi.timer);
       logUi.timer = setTimeout(function () { renderLogbook(); }, 300);
@@ -9116,7 +9482,7 @@
       allRows(function (from, to) {
         return db.from("modem_log").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
       }),
-      allRows(function (from, to) { return db.from("customers").select("id, name, account_number, stage").order("name").order("id").range(from, to); })
+      loadRoster().then(function () { return { data: cachedCustomers(), error: null }; })
     ]).then(function (parts) {
       if (gen !== viewGen) return;
       if (parts[0].error) return flash("Modems are not ready. Apply supabase/migrations/20261121_phase2_ops.sql. " + errText(parts[0].error));
@@ -9281,6 +9647,9 @@
           else renderOps();
         });
       };
+    }).catch(function (error) {
+      if (gen !== viewGen) return;
+      showLoadError("Tickets", error, renderOps);
     });
   }
 
@@ -11225,7 +11594,7 @@ var names = { left: "left", right: "right", nod: "nod" };
         render();
       }).catch(function (error) {
         if (waitGen !== viewGen) return;
-        shell("<section class=\"panel\"><h1>Could not load records</h1><p>" + esc(errText(error)) + "</p></section>");
+        showLoadError(PAGE_TITLES[current.name] || "Dashboard", error, render);
       });
       return;
     }
@@ -11332,42 +11701,66 @@ var names = { left: "left", right: "right", nod: "nod" };
     bootedFor = sessionEmail.toLowerCase();
     if (who) who.replaceChildren();
     allowlisted = false;
-    db.from("admins").select("email").eq("email", sessionEmail.toLowerCase()).maybeSingle().then(function (result) {
+    Promise.all([
+      db.from("admins").select("email").eq("email", sessionEmail.toLowerCase()).maybeSingle(),
+      db.rpc("my_view_perms")
+    ]).then(function (parts) {
+      var result = parts[0] || {};
+      var perms = parts[1] || {};
       if (result.error) {
         setChrome("guest");
         if (pageTitle) pageTitle.textContent = "FiberBro";
         clearPortaledModals();
-        app.innerHTML = "<section class=\"panel\"><h1>Could not open the admin list</h1><p>" + esc(errText(result.error)) + "</p><p class=\"muted\">Run supabase/schema.sql in the Supabase SQL editor, then reload.</p></section>";
+        app.innerHTML = "<section class=\"panel\"><h1>Could not open the admin list</h1><p>" + esc(errText(result.error)) + "</p><p class=\"muted\">Run supabase/schema.sql in the Supabase SQL editor, then reload.</p><p><button type=\"button\" class=\"btn\" id=\"boot-retry\">Retry</button></p></section>";
+        var retry = document.getElementById("boot-retry");
+        if (retry) retry.onclick = function () {
+          bootedFor = "";
+          boot(sessionEmail);
+        };
         return;
       }
       if (!result.data) {
-        db.rpc("my_view_perms").then(function (perms) {
-          var list = (!perms.error && Array.isArray(perms.data)) ? perms.data : [];
-          if (list.length) {
-            viewPerms = list;
-            loadCore();
-            loadRoster();
-            render();
+        var list = (!perms.error && Array.isArray(perms.data)) ? perms.data : [];
+        if (list.length) {
+          viewPerms = list;
+          loadCore();
+          loadRoster();
+          render();
+          return;
+        }
+        db.from("employees").select("id, name").limit(1).then(function (mine) {
+          if (mine.data && mine.data[0]) {
+            selfEmployee = mine.data[0];
+            renderMyPay();
             return;
           }
-          db.from("employees").select("id, name").limit(1).then(function (mine) {
-            if (mine.data && mine.data[0]) {
-              selfEmployee = mine.data[0];
-              renderMyPay();
-              return;
-            }
-            renderDenied();
-          });
+          renderDenied();
+        }).catch(function (error) {
+          setChrome("guest");
+          app.innerHTML = "<section class=\"panel\"><h1>Could not open FiberBro</h1><p>" + esc(errText(error)) + "</p><p><button type=\"button\" class=\"btn\" id=\"boot-retry\">Retry</button></p></section>";
+          var retry = document.getElementById("boot-retry");
+          if (retry) retry.onclick = function () {
+            bootedFor = "";
+            boot(sessionEmail);
+          };
         });
         return;
       }
       allowlisted = true;
-      db.rpc("my_view_perms").then(function (perms) {
-        if (!perms.error && Array.isArray(perms.data)) viewPerms = perms.data;
-        loadCore();
-        loadRoster();
-        render();
-      });
+      if (!perms.error && Array.isArray(perms.data)) viewPerms = perms.data;
+      loadCore();
+      loadRoster();
+      render();
+    }).catch(function (error) {
+      setChrome("guest");
+      if (pageTitle) pageTitle.textContent = "FiberBro";
+      clearPortaledModals();
+      app.innerHTML = "<section class=\"panel\"><h1>Could not open FiberBro</h1><p>" + esc(errText(error)) + "</p><p><button type=\"button\" class=\"btn\" id=\"boot-retry\">Retry</button></p></section>";
+      var retry = document.getElementById("boot-retry");
+      if (retry) retry.onclick = function () {
+        bootedFor = "";
+        boot(sessionEmail);
+      };
     });
   }
 
