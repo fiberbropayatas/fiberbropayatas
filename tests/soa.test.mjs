@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { statementFromRow } from "../functions/api/soa/rules.js";
 
 var require = createRequire(import.meta.url);
 var soa = require("../assets/js/soa.js");
@@ -58,6 +59,89 @@ check("sample invoice date ignores created_at", fallback.invoiceDateIso, "2026-1
 check("sample previous balance stays the stored zero", fallback.previousBalance, 0);
 check("sample current charge", fallback.currentCharges, 1000);
 check("sample total due", fallback.totalDue, 1000);
+
+var paidBill = soa.build(
+  { name: "Ana Cruz", due_date_number: 20 },
+  { id: "paid", period: "2026-11", amount: 1400, previous_balance: 400, status: "paid", bill_number: "SI-119" },
+  [
+    { id: "paid", period: "2026-11", amount: 1400, previous_balance: 400, status: "paid" },
+    { id: "open", customer_id: "c1", period: "2026-12", amount: 1000, previous_balance: 0, status: "unpaid" }
+  ],
+  [{ invoice_id: "paid", amount: 1800, status: "confirmed" }]
+);
+check("paid bill total due is zero", paidBill.totalDue, 0);
+check("paid bill does not print the full amount as due", paidBill.totalDue === 1400, false);
+check("paid bill due is never negative", paidBill.totalDue < 0, false);
+
+var partial = soa.build(
+  { name: "Ana Cruz", due_date_number: 20 },
+  { id: "open", customer_id: "c1", period: "2026-12", amount: 1000, previous_balance: 200, status: "unpaid", bill_number: "SI-120", due_date: "2026-12-20" },
+  [{ id: "open", customer_id: "c1", period: "2026-12", amount: 1000, previous_balance: 200, status: "unpaid" }],
+  [{ invoice_id: "open", amount: 300, status: "confirmed" }]
+);
+check("partial payment subtracts from amount plus previous balance", partial.totalDue, 900);
+check("partial payment is listed on the statement", soa.html(partial).indexOf("Less: Payments") !== -1, true);
+
+var older = soa.dueFor(
+  { id: "old", customer_id: "c1", period: "2026-11", amount: 1000, previous_balance: 250, status: "unpaid" },
+  [],
+  soa.newestOpenId([
+    { id: "old", customer_id: "c1", period: "2026-11", amount: 1000, previous_balance: 250, status: "unpaid" },
+    { id: "new", customer_id: "c1", period: "2026-12", amount: 1000, previous_balance: 250, status: "unpaid" }
+  ], "c1")
+);
+check("older open bill does not double-count previous balance", older, 1000);
+
+check("newest open id is per customer", soa.newestOpenId([
+  { id: "a-old", customer_id: "a", period: "2026-11", status: "unpaid" },
+  { id: "a-new", customer_id: "a", period: "2026-12", status: "unpaid" },
+  { id: "b-new", customer_id: "b", period: "2026-12", status: "pending" },
+  { id: "b-paid", customer_id: "b", period: "2027-01", status: "paid" }
+], "a"), "a-new");
+check("newest open id for the other customer stays on that customer", soa.newestOpenId([
+  { id: "a-new", customer_id: "a", period: "2026-12", status: "unpaid" },
+  { id: "b-new", customer_id: "b", period: "2026-11", status: "pending" }
+], "b"), "b-new");
+
+var paidRow = statementFromRow({
+  name: "Ana Cruz",
+  due_date_number: 20,
+  due_date: "2026-12-20",
+  period: "2026-12",
+  amount: 1400,
+  previous_balance: 400,
+  status: "PAID",
+  bill_number: "20261215001411",
+  paidAmount: 1800
+});
+check("statement paid bill total due is zero", paidRow.totalDue, 0);
+
+var partialRow = statementFromRow({
+  name: "Ana Cruz",
+  due_date_number: 20,
+  due_date: "2026-12-20",
+  period: "2026-12",
+  amount: 1000,
+  previous_balance: 200,
+  status: "unpaid",
+  bill_number: "20261215001411",
+  paidAmount: 300,
+  isNewestOpen: true
+});
+check("statement partial payment uses amount plus previous balance minus paid", partialRow.totalDue, 900);
+
+var olderRow = statementFromRow({
+  name: "Ana Cruz",
+  due_date_number: 20,
+  due_date: "2026-11-20",
+  period: "2026-11",
+  amount: 1000,
+  previous_balance: 250,
+  status: "unpaid",
+  bill_number: "20261115001411",
+  isNewestOpen: false
+});
+check("statement older open bill drops previous balance", olderRow.totalDue, 1000);
 
 var page = soa.html(fallback);
 check("statement heading is STATEMENT OF ACCOUNT", page.indexOf("STATEMENT OF ACCOUNT") !== -1, true);

@@ -20,20 +20,33 @@
     return total;
   }
 
-  function newestOpenId(invoices) {
+  function statusKey(status) {
+    return String(status || "").toLowerCase();
+  }
+
+  function isClosedBill(invoice) {
+    var key = statusKey(invoice && invoice.status);
+    return key === "paid" || key === "void";
+  }
+
+  function newestOpenId(invoices, customerId) {
     var best = null;
+    var want = customerId == null || customerId === "" ? "" : String(customerId);
     (invoices || []).forEach(function (row) {
-      if (!row || (row.status !== "unpaid" && row.status !== "pending")) return;
+      if (!row) return;
+      var key = statusKey(row.status);
+      if (key !== "unpaid" && key !== "pending") return;
+      if (want && String(row.customer_id || "") !== want) return;
       if (!best || String(row.period || "") > String(best.period || "")) best = row;
     });
     return best ? best.id : "";
   }
 
   function dueFor(invoice, payments, newestId) {
-    if (!invoice || invoice.status === "void") return 0;
+    if (!invoice || isClosedBill(invoice)) return 0;
     var amount = Number(invoice.amount) || 0;
     var old = newestId && invoice.id === newestId ? (Number(invoice.previous_balance) || 0) : 0;
-    return amount + old - confirmedPaid(payments, invoice.id);
+    return Math.max(0, amount + old - confirmedPaid(payments, invoice.id));
   }
 
   var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -135,14 +148,15 @@
   }
 
   function build(customer, invoice, invoices, payments) {
-    var newest = newestOpenId(invoices);
+    var newest = newestOpenId(invoices, invoice && invoice.customer_id);
     var prior = priorInvoice(invoices, invoice);
     var previousBill = prior ? (Number(prior.amount) || 0) : (Number(invoice.previous_balance) || 0);
     var previousPaid = prior ? confirmedPaid(payments, prior.id) : 0;
-    var countedOld = newest && invoice.id === newest ? (Number(invoice.previous_balance) || 0) : 0;
+    var closed = isClosedBill(invoice);
+    var countedOld = !closed && newest && invoice.id === newest ? (Number(invoice.previous_balance) || 0) : 0;
     var current = Number(invoice.amount) || 0;
     var paidHere = confirmedPaid(payments, invoice.id);
-    var total = invoice.status === "void" ? 0 : current + countedOld - paidHere;
+    var total = closed ? 0 : Math.max(0, current + countedOld - paidHere);
     var dates = billingDates(invoice, customer) || {};
     var speed = customer.plan_speed || customer.plan || "";
     var plan = speed ? String(speed).replace(/–/g, " - ") + " " + pesos(current) : pesos(current);
@@ -169,6 +183,8 @@
       previousBalance: countedOld,
       currentCharges: current,
       paidOnInvoice: paidHere,
+      status: invoice.status || "",
+      paid: closed && statusKey(invoice.status) === "paid",
       totalDue: total
     };
   }
@@ -235,8 +251,8 @@
       "<tr><td class=\"sub\" colspan=\"2\">CURRENT CHARGES</td></tr>" +
       "<tr><td>TOTAL CURRENT CHARGES</td><td class=\"amt\">" + esc(pesos(model.currentCharges)) + "</td></tr>" +
       "<tr><td>Please pay on or before " + esc(model.dueDate) + "</td><td></td></tr>" +
-      (model.paidOnInvoice ? "<tr><td>Payment received on this invoice</td><td class=\"amt\">(" + esc(pesos(model.paidOnInvoice)) + ")</td></tr>" : "") +
-      "<tr class=\"grand\"><td>TOTAL DUE (OVERDUE + CURRENT)</td><td class=\"amt\">" + esc(pesos(model.totalDue)) + "</td></tr>" +
+      (model.paidOnInvoice ? "<tr><td>Less: Payments</td><td class=\"amt\">(" + esc(pesos(model.paidOnInvoice)) + ")</td></tr>" : "") +
+      "<tr class=\"grand\"><td>TOTAL DUE (OVERDUE + CURRENT)</td><td class=\"amt\">" + esc(pesos(model.totalDue)) + (model.paid ? " Paid" : "") + "</td></tr>" +
       "</tbody></table>" +
       "<div class=\"foot\"><div class=\"qr\"><img src=\"" + esc(qr) + "\" alt=\"InstaPay QR code\"><p>Scan to pay via InstaPay / GCash</p></div>" +
       "<div class=\"remind\"><h2>IMPORTANT REMINDERS</h2><p>Please pay the full balance on or before " + esc(model.dueDate) +
@@ -259,6 +275,7 @@
     confirmedPaid: confirmedPaid,
     newestOpenId: newestOpenId,
     dueFor: dueFor,
+    isClosedBill: isClosedBill,
     billingDates: billingDates,
     build: build,
     html: html,

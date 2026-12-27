@@ -85,6 +85,8 @@ globalThis.fetch = async function (url) {
   calls.push(target);
   if (target.indexOf("/is_admin") !== -1) return jsonResponse(true);
   if (target.indexOf("/soa_invoice_for_send") !== -1) return jsonResponse(sample);
+  if (target.indexOf("/payments?") !== -1) return jsonResponse([]);
+  if (target.indexOf("/invoices?") !== -1) return jsonResponse([{ id: invoiceId, period: sample.period, status: sample.status }]);
   if (target.indexOf("/soa_by_token") !== -1) {
     return jsonResponse({
       customer: {

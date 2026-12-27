@@ -1,5 +1,5 @@
 import { PAGE_ID, billingDates, planSend, soaMessage, statementFromRow } from "./rules.js";
-import { clean, rpc } from "./http.js";
+import { clean, enrichSoaBalance, rpc } from "./http.js";
 import { buildSoaPdf } from "./pdf.js";
 
 var GRAPH = "https://graph.facebook.com/v23.0/";
@@ -91,7 +91,7 @@ async function deliverInvoice(options) {
   });
   var note = "";
   if (plan.status === "dry_run" || plan.callGraph) {
-    var pdf = await buildSoaPdf(statementFromRow(row) || Object.assign({}, row, { dates: dates }));
+    var pdf = await buildSoaPdf(statementFromRow(await enrichSoaBalance(access, row)) || Object.assign({}, row, { dates: dates }));
     if (!pdf) return { status: "no_match" };
     note = "pdf_bytes=" + pdf.bytes.length;
     if (plan.status === "dry_run") {

@@ -2363,8 +2363,12 @@
   function loadMasterBills(row) {
     var box = document.getElementById("master-bills");
     if (!box || !db) return;
-    db.from("invoices").select("id,period,bill_number,amount,previous_balance,due_date,status,created_at").eq("customer_id", row.id).order("period", { ascending: true }).order("created_at", { ascending: true }).then(function (result) {
+    Promise.all([
+      db.from("invoices").select("id,customer_id,period,bill_number,amount,previous_balance,due_date,status,created_at").eq("customer_id", row.id).order("period", { ascending: true }).order("created_at", { ascending: true }),
+      db.from("payments").select("invoice_id, amount, status").eq("customer_id", row.id).eq("status", "confirmed")
+    ]).then(function (parts) {
       if (row.id !== masterDetailId || !document.getElementById("master-bills")) return;
+      var result = parts[0];
       if (result.error) {
         document.getElementById("master-bills").innerHTML = "<h3>Billing History (Generated Bills)</h3><p class=\"muted\">Bills could not be loaded. " + esc(errText(result.error)) + "</p>";
         return;
@@ -2374,7 +2378,7 @@
         if (period) return period;
         return String(a.created_at || "").localeCompare(String(b.created_at || ""));
       });
-      document.getElementById("master-bills").outerHTML = masterBillTable(bills, row.id);
+      document.getElementById("master-bills").outerHTML = masterBillTable(bills, row.id, parts[1].error ? [] : (parts[1].data || []));
       wireMasterBillActions(row);
     });
   }
@@ -3002,18 +3006,28 @@
     return "<span class=\"status-dot is-" + kind + "\"></span> " + esc(status || "");
   }
 
-  function billTotalDue(bill) {
-    if (!bill || bill.status === "void" || bill.status === "paid") return 0;
-    return (Number(bill.amount) || 0) + (Number(bill.previous_balance) || 0);
+  function billStatusKey(bill) {
+    return String(bill && bill.status || "").toLowerCase();
   }
 
-  function masterBillTable(invoices, customerId) {
+  function billTotalDue(bill, invoices, payments) {
+    if (!bill) return 0;
+    if (window.FiberBroSoa) {
+      var newest = FiberBroSoa.newestOpenId(invoices || [bill], bill.customer_id);
+      return FiberBroSoa.dueFor(bill, payments || [], newest);
+    }
+    var key = billStatusKey(bill);
+    if (key === "void" || key === "paid") return 0;
+    return Math.max(0, (Number(bill.amount) || 0) + (Number(bill.previous_balance) || 0));
+  }
+
+  function masterBillTable(invoices, customerId, payments) {
     var rows = invoices || [];
     var body = rows.map(function (bill) {
       var action = bill.id
         ? "<button type=\"button\" class=\"btn secondary\" data-master-soa=\"" + esc(bill.id) + "\" data-customer=\"" + esc(customerId || "") + "\">Open SOA</button>"
         : "";
-      return "<tr><td>" + esc(formatPeriodLabel(bill.period) || "") + "</td><td>" + esc(bill.bill_number || "") + "</td><td>" + esc(pesoBalanceText(bill.amount)) + "</td><td>" + esc(pesoBalanceText(bill.previous_balance || 0)) + "</td><td>" + esc(pesoBalanceText(billTotalDue(bill))) + "</td><td>" + esc(formatShortDate(bill.due_date) || bill.due_date || "") + "</td><td>" + billDot(bill.status) + "</td><td>" + action + "</td></tr>";
+      return "<tr><td>" + esc(formatPeriodLabel(bill.period) || "") + "</td><td>" + esc(bill.bill_number || "") + "</td><td>" + esc(pesoBalanceText(bill.amount)) + "</td><td>" + esc(pesoBalanceText(bill.previous_balance || 0)) + "</td><td>" + esc(pesoBalanceText(billTotalDue(bill, rows, payments))) + "</td><td>" + esc(formatShortDate(bill.due_date) || bill.due_date || "") + "</td><td>" + billDot(bill.status) + "</td><td>" + action + "</td></tr>";
     }).join("");
     return "<section class=\"master-info\" id=\"master-bills\"><h3>Billing History (Generated Bills)</h3>" +
       (body ? "<table class=\"mini\"><thead><tr><th>Period</th><th>Bill number</th><th>Amount</th><th>Old balance</th><th>Total due</th><th>Due date</th><th>Status</th><th></th></tr></thead><tbody>" + body + "</tbody></table>" : "<p class=\"muted\">No bills yet.</p>") +
@@ -5244,9 +5258,9 @@
       soa.appendChild(dashEl("p", "muted", "No SOA is due in the next 10 days."));
       return;
     }
-    var newest = window.FiberBroSoa ? FiberBroSoa.newestOpenId(invoices) : "";
     dueSoon.forEach(function (bill) {
       var person = bill.customers || {};
+      var newest = window.FiberBroSoa ? FiberBroSoa.newestOpenId(invoices, bill.customer_id) : "";
       var dueAmount = window.FiberBroSoa ? FiberBroSoa.dueFor(bill, payments, newest) : Number(bill.amount) || 0;
       var message = "Hi " + (person.name || "customer") + ", here is your SOA for " + (bill.period_label || formatPeriodLabel(bill.period) || "") + ". Bill " + (bill.bill_number || "—") + ". Amount " + money(dueAmount) + ". Due " + (bill.due_date || "—") + ". Please pay by GCash. Thank you, FiberBro.";
       var line = document.createElement("p");
@@ -5604,10 +5618,11 @@
         if (!current || String(row.period || "") > String(current.period || "")) newestOpen[row.customer_id] = row;
       });
       function rowDue(row) {
-        if (row.status === "void") return 0;
+        var key = String(row.status || "").toLowerCase();
+        if (key === "void" || key === "paid") return 0;
         var newest = newestOpen[row.customer_id];
         var old = newest && newest.id === row.id ? (Number(row.previous_balance) || 0) : 0;
-        return (Number(row.amount) || 0) + old - (paidMap[row.id] || 0);
+        return Math.max(0, (Number(row.amount) || 0) + old - (paidMap[row.id] || 0));
       }
       function sumOf(list) {
         return list.reduce(function (sum, row) { return sum + rowDue(row); }, 0);
@@ -6133,9 +6148,11 @@
       });
       var rows = invoices.filter(function (row) {
         if (row._bucket !== "overdue" && row._bucket !== "grace") return false;
+        var key = String(row.status || "").toLowerCase();
+        if (key === "paid" || key === "void") return false;
         var newest = newestOpen[row.customer_id];
         var old = newest && newest.id === row.id ? (Number(row.previous_balance) || 0) : 0;
-        row._due = (Number(row.amount) || 0) + old - (paidMap[row.id] || 0);
+        row._due = Math.max(0, (Number(row.amount) || 0) + old - (paidMap[row.id] || 0));
         return row._due > 0;
       });
       function paint(query) {

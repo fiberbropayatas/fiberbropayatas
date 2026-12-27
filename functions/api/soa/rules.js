@@ -424,11 +424,15 @@ function statementFromRow(row) {
   var dates = billingDates(invoice, customer);
   if (!dates) return null;
   var current = Number(invoice.amount) || 0;
-  var previousBalance = Number(invoice.previous_balance) || 0;
+  var status = String(invoice.status || "").toLowerCase();
+  var closed = status === "paid" || status === "void";
+  var newestFlag = row.isNewestOpen;
+  if (newestFlag == null) newestFlag = row.is_newest_open;
+  var previousBalance = !closed && newestFlag !== false ? (Number(invoice.previous_balance) || 0) : 0;
   var paymentsReceived = Number(row.payments_received) || 0;
-  var paidOnInvoice = Number(row.paid_on_invoice) || 0;
+  var paidOnInvoice = Number(row.paidAmount != null ? row.paidAmount : row.paid_on_invoice) || 0;
   var previousBill = row.previous_bill == null ? previousBalance : Number(row.previous_bill) || 0;
-  var total = invoice.status === "void" ? 0 : current + previousBalance - paidOnInvoice;
+  var total = closed ? 0 : Math.max(0, current + previousBalance - paidOnInvoice);
   var speed = customer.plan_speed || customer.plan || "";
   return {
     kind: "soa",
@@ -447,6 +451,8 @@ function statementFromRow(row) {
     previousBalance: previousBalance,
     currentCharges: current,
     paidOnInvoice: paidOnInvoice,
+    status: invoice.status || "",
+    paid: status === "paid",
     totalDue: total
   };
 }
