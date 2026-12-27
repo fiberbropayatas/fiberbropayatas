@@ -1,5 +1,5 @@
 import { buildSoaPdf, soaPdfResponse } from "../soa/pdf.js";
-import { json, requireAdmin, rpc } from "../soa/http.js";
+import { enrichSoaBalance, json, requireAdmin, rpc } from "../soa/http.js";
 import { statementFromRow } from "../soa/rules.js";
 
 async function invoiceIdFrom(request) {
@@ -19,7 +19,7 @@ export async function onRequest(context) {
   if (!/^[0-9a-f-]{36}$/i.test(invoiceId)) return json({ error: "Bill not found." }, 400);
   var loaded = await rpc(admin.access, "soa_invoice_for_send", { p_invoice: invoiceId });
   if (!loaded.ok || !loaded.body || !loaded.body.id) return json({ error: "Bill not found." }, 404);
-  var model = statementFromRow(loaded.body);
+  var model = statementFromRow(await enrichSoaBalance(admin.access, loaded.body));
   if (!model) return json({ error: "Bill not found." }, 404);
   var built = await buildSoaPdf(model);
   var response = soaPdfResponse(built);

@@ -175,10 +175,10 @@ async function buildSoaPdf(input) {
   rowLine("Please pay on or before " + model.dueDate, "", rowY);
   if (model.paidOnInvoice) {
     rowY += 16;
-    rowLine("Payment received on this invoice", "(" + money(model.paidOnInvoice) + ")", rowY);
+    rowLine("Less: Payments", "(" + money(model.paidOnInvoice) + ")", rowY);
   }
   rowY += 22;
-  rowLine("TOTAL DUE (OVERDUE + CURRENT)", money(model.totalDue), rowY, "bold");
+  rowLine("TOTAL DUE (OVERDUE + CURRENT)", money(model.totalDue) + (model.paid ? " Paid" : ""), rowY, "bold");
 
   var footTop = rowY + 48;
   var qrSize = xOf(128);

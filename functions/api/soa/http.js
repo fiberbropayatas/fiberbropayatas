@@ -38,6 +38,43 @@ async function rpc(auth, name, args) {
   return { ok: response.ok, status: response.status, body: body };
 }
 
+async function restGet(auth, path) {
+  var response = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: "Bearer " + (auth || SUPABASE_ANON_KEY)
+    }
+  });
+  var body = await response.json().catch(function () { return null; });
+  return { ok: response.ok, status: response.status, body: body };
+}
+
+async function enrichSoaBalance(auth, row) {
+  if (!row || !row.id) return row;
+  var next = Object.assign({}, row);
+  try {
+    var pays = await restGet(auth, "payments?invoice_id=eq." + encodeURIComponent(row.id) + "&status=eq.confirmed&select=amount,status,invoice_id,reversed_at");
+    if (pays.ok && Array.isArray(pays.body)) {
+      var paid = 0;
+      pays.body.forEach(function (pay) {
+        if (String(pay.status || "").toLowerCase() !== "confirmed" || pay.reversed_at) return;
+        paid += Number(pay.amount) || 0;
+      });
+      next.paid_on_invoice = paid;
+      next.paidAmount = paid;
+    }
+    if (row.customer_id) {
+      var bills = await restGet(auth, "invoices?customer_id=eq." + encodeURIComponent(row.customer_id) + "&status=in.(unpaid,pending)&select=id,period,status&order=period.desc,id.desc&limit=1");
+      if (bills.ok && Array.isArray(bills.body)) {
+        var newest = !bills.body.length ? false : bills.body[0].id === row.id;
+        next.is_newest_open = newest;
+        next.isNewestOpen = newest;
+      }
+    }
+  } catch (error) {}
+  return next;
+}
+
 async function requireAdmin(request) {
   var header = request.headers.get("Authorization") || "";
   var match = header.match(/^Bearer\s+(\S+)$/i);
@@ -49,4 +86,4 @@ async function requireAdmin(request) {
   return { ok: true, access: match[1] };
 }
 
-export { json, clean, secretsMatch, rpc, requireAdmin, SUPABASE_URL, SUPABASE_ANON_KEY };
+export { json, clean, secretsMatch, rpc, restGet, enrichSoaBalance, requireAdmin, SUPABASE_URL, SUPABASE_ANON_KEY };
