@@ -51,6 +51,33 @@
     statusEl.className = "form-status";
   }
 
+  function portalSupabaseLib(mod) {
+    if (mod && typeof mod.createClient === "function") return mod;
+    if (mod && mod.default && typeof mod.default.createClient === "function") return mod.default;
+    if (window.supabase && typeof window.supabase.createClient === "function") return window.supabase;
+    throw new Error("Supabase library did not expose createClient.");
+  }
+
+  function loadPortalSupabase() {
+    if (window.supabase && typeof window.supabase.createClient === "function") {
+      return Promise.resolve(window.supabase);
+    }
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = "/assets/js/vendor/supabase-2.48.1.min.js";
+      script.async = true;
+      script.onload = function () {
+        try { resolve(portalSupabaseLib(window.supabase)); } catch (error) { reject(error); }
+      };
+      script.onerror = function () { reject(new Error("Local Supabase library failed to load.")); };
+      document.head.appendChild(script);
+    }).catch(function () {
+      return import("https://esm.sh/@supabase/supabase-js@2.48.1").then(portalSupabaseLib);
+    }).catch(function () {
+      return import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm").then(portalSupabaseLib);
+    });
+  }
+
   function getClient() {
     if (clientPromise) return clientPromise;
     var cfg = window.FIBERBRO_SUPABASE;
@@ -58,7 +85,7 @@
       clientPromise = Promise.resolve(null);
       return clientPromise;
     }
-    clientPromise = import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm").then(function (mod) {
+    clientPromise = loadPortalSupabase().then(function (mod) {
       return mod.createClient(cfg.url, cfg.anonKey, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, lock: function (name, acquireTimeout, fn) { return fn(); } }
       });
