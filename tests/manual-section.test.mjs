@@ -25,6 +25,7 @@ check("unsafe key characters are dropped", manual.section("pay ments!", "", fals
 
 var adminJs = readFileSync(new URL("../admin/admin.js", import.meta.url), "utf8");
 var adminCss = readFileSync(new URL("../admin/admin.css", import.meta.url), "utf8");
+var networkMapJs = readFileSync(new URL("../admin/network-map.js", import.meta.url), "utf8");
 var popupForms = [
   "area-form", "com-build", "day-form", "done-form", "dtr-form", "face-form", "gcash-bulk",
   "intake-form", "lp-form", "master-note-form", "mat-form", "move-form", "nap-form", "node-form",
@@ -34,7 +35,13 @@ var popupForms = [
 popupForms.forEach(function (id) {
   var needle = "id=\\\"" + id + "\\\"";
   var at = adminJs.indexOf(needle);
-  var near = at === -1 ? "" : adminJs.slice(Math.max(0, at - 900), at);
+  var source = adminJs;
+  if (at === -1) {
+    source = networkMapJs;
+    at = source.indexOf("id=\"" + id + "\"");
+    if (at === -1) at = source.indexOf("id=\\\"" + id + "\\\"");
+  }
+  var near = at === -1 ? "" : source.slice(Math.max(0, at - 900), at);
   check(id + " opens in a form popup", at !== -1 && (near.indexOf("form-modal") !== -1 || near.indexOf("entryPopup") !== -1));
 });
 var modemAt = adminJs.indexOf("id=\\\"modem-form\\\"");
@@ -110,6 +117,8 @@ check("admin lists paginate large windows without dropping audit paging", adminJ
 check("admin loaders share a Retry error helper", adminJs.indexOf("function showLoadError") !== -1 && adminJs.indexOf("id=\\\"load-retry\\\"") !== -1 && adminJs.indexOf("createSignedUrls") !== -1 && adminJs.indexOf("Load all history") !== -1);
 check("billing totals treat paid bills as zero and newest open per customer", adminJs.indexOf("key === \"void\" || key === \"paid\"") !== -1 && adminJs.indexOf("FiberBroSoa.newestOpenId(invoices, bill.customer_id)") !== -1 && adminJs.indexOf("Math.max(0, (Number(row.amount) || 0) + old - (paidMap[row.id] || 0))") !== -1);
 check("stale allRows stop and all-time totals stay on demand", adminJs.indexOf("aborted: true") !== -1 && adminJs.indexOf("function allRows(make, gen)") !== -1 && adminJs.indexOf("Load all-time totals") !== -1 && adminJs.indexOf("Could not load right now.") !== -1 && adminJs.indexOf("if (route().name === \"gcash\") renderGcash()") === -1 && adminJs.indexOf("if (route().name === \"logbook\") renderLogbook()") === -1);
+var networkMap = readFileSync(new URL("../admin/network-map.js", import.meta.url), "utf8");
+check("network map lazy loads MapLibre and keeps Payatas 3D defaults", adminJs.indexOf("FiberBroNetworkMap.mount") !== -1 && networkMap.indexOf("maplibre-gl@4.7.1") !== -1 && networkMap.indexOf("tiles.openfreemap.org/styles/positron") !== -1 && networkMap.indexOf("Missing Coordinates") !== -1 && networkMap.indexOf("Measure Distance") !== -1 && networkMap.indexOf("121.106, 14.714") !== -1);
 check("free and unbilled accounts show No Bill", adminJs.indexOf("master-pay-pill is-nobill") !== -1 && adminJs.indexOf(">No Bill</span>") !== -1 && adminJs.indexOf("acct === \"free\"") !== -1 && adminJs.indexOf("acct === \"newly installed\"") !== -1 && adminCss.indexOf(".master-pay-pill.is-nobill") !== -1 && adminCss.indexOf("background: #f3f4f6; color: #4b5563; border: 1px solid #d1d5db;") !== -1);
 check("masterlist names turn red when owing and green when clear", adminJs.indexOf("master-name-owing") !== -1 && adminJs.indexOf("master-name-clear") !== -1 && adminJs.indexOf("Number(row.total_balance || 0) > 0") !== -1 && adminCss.indexOf(".master-name-owing { color: #c81e1e; }") !== -1 && adminCss.indexOf(".master-name-clear { color: #15803d; }") !== -1 && adminJs.indexOf("master-balance") !== -1 && adminCss.indexOf(".master-balance {") !== -1);
 check("masterlist header filters include No Payment Yet", adminJs.indexOf("master-filter-row") !== -1 && adminJs.indexOf("master-col-filter") !== -1 && adminJs.indexOf("No Payment Yet") !== -1 && adminJs.indexOf("Clear filters") !== -1 && adminJs.indexOf("data-master-filter") !== -1 && adminCss.indexOf(".master-col-filter") !== -1 && adminCss.indexOf("background: #ffffff;") !== -1);
