@@ -588,6 +588,11 @@ tr:last-child td { border-bottom: 0; }
 .netmap-pills button.is-on, .netmap-actions .btn.is-on, #netmap-fullscreen.is-on { background: #0f766e; color: #fff; border-color: #0f766e; }
 .netmap-counts span { background: #f8fafc; border-radius: 999px; padding: 0.2rem 0.55rem; font-size: 0.78rem; }
 .netmap-overview input, .netmap-overview select, .netmap-drawer input, .netmap-drawer select, .netmap-banner input { width: 100%; margin: 0.15rem 0; background: #fff; color: #0f172a; border: 1px solid #dbe3ee; border-radius: 10px; padding: 0.32rem 0.5rem; }
+.netmap-search-results { max-height: 220px; overflow: auto; margin: 0.2rem 0 0.45rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.netmap-search-hit { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; width: 100%; border: 0; border-bottom: 1px solid #eef2f7; background: #fff; color: #0f172a; text-align: left; padding: 0.45rem 0.6rem; cursor: pointer; }
+.netmap-search-hit:hover, .netmap-search-hit:focus { background: #f8fafc; }
+.netmap-search-hit span, .netmap-search-more { font-size: 0.75rem; color: #475569; }
+.netmap-search-more { margin: 0; padding: 0.4rem 0.6rem; }
 .netmap-overview, .netmap-inspector, .netmap-drawer, .netmap-banner { color: #0f172a; }
 .netmap-layers label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; cursor: pointer; }
 .netmap-layers input[type="checkbox"], .netmap-overview input[type="checkbox"] { width: auto; margin: 0; }
