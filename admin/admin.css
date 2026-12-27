@@ -597,9 +597,16 @@ tr:last-child td { border-bottom: 0; }
 .netmap-miss-row { border-bottom: 1px solid #e2e8f0; padding: 0.55rem 0; }
 .netmap-inspector h2, .netmap-drawer h2 { margin: 0 0 0.4rem; font-size: 1.05rem; }
 .netmap-legend { left: 12px; bottom: 12px; z-index: 5; width: min(240px, calc(100% - 24px)); padding: 0.55rem 0.7rem; }
-.netmap-legend #netmap-legend-toggle { border: 0; background: transparent; padding: 0; font-weight: 700; color: #0f172a; cursor: pointer; }
-.netmap-legend #netmap-legend-body { display: grid; gap: 0.28rem; margin-top: 0.4rem; }
-.netmap-legend.is-collapsed #netmap-legend-body { display: none; }
+.netmap-legend #netmap-legend-body { display: grid; gap: 0.28rem; }
+.netmap-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 0.45rem; }
+.netmap-card-title { font-size: 0.92rem; line-height: 1.2; }
+.netmap-card-tools { display: flex; gap: 6px; flex: 0 0 auto; }
+.netmap-card-btn { width: 2rem; height: 2rem; min-width: 2rem; padding: 0; border: 1px solid #d5dee8; border-radius: 999px; background: #f8fafc; color: #0f172a; cursor: pointer; font-size: 1.15rem; line-height: 1; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
+.netmap-overview.is-minimized, .netmap-inspector.is-minimized, .netmap-legend.is-minimized, .netmap-measure-card.is-minimized, .netmap-drawer.is-minimized { width: auto; max-width: min(280px, calc(100% - 24px)); height: auto; max-height: none; overflow: visible; }
+.netmap-overview.is-minimized .netmap-card-body, .netmap-inspector.is-minimized .netmap-card-body, .netmap-legend.is-minimized .netmap-card-body, .netmap-measure-card.is-minimized .netmap-card-body, .netmap-drawer.is-minimized .netmap-card-body { display: none; }
+.netmap-overview.is-minimized .netmap-card-head, .netmap-inspector.is-minimized .netmap-card-head, .netmap-legend.is-minimized .netmap-card-head, .netmap-measure-card.is-minimized .netmap-card-head, .netmap-drawer.is-minimized .netmap-card-head { margin: 0; }
+.netmap-measure-card { left: 264px; bottom: 12px; z-index: 5; width: min(280px, calc(100% - 24px)); }
+.netmap-drawer.is-minimized { height: auto; }
 .netmap-legend p { display: flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.78rem; color: #0f172a; }
 .netmap-legend i { width: 0.72rem; height: 0.72rem; border-radius: 999px; border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.12); flex: 0 0 auto; }
 .netmap-legend-line { width: 1.4rem; height: 0.22rem; border-radius: 999px; background: linear-gradient(90deg, #1d4ed8 0 33%, #7c3aed 33% 66%, #06b6d4 66% 100%); flex: 0 0 auto; }
