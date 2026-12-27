@@ -1345,6 +1345,8 @@ button.dtr-card.is-off { opacity: 0.78; }
   border-radius: 999px; background: #ff0000; color: #fff; font-size: 0.72rem; font-weight: 800;
   vertical-align: middle;
 }
+.load-error .btn { margin-top: 0.35rem; }
+.list-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.75rem 0 0; }
 .master-row { cursor: pointer; }
 .master-row.is-alt td { background: rgba(255, 255, 255, 0.035); }
 .master-row.is-selected td { background: rgba(227, 27, 35, 0.18); }
