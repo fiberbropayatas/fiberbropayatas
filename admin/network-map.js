@@ -1,8 +1,16 @@
 (function (root) {
   "use strict";
 
-  var MAPLIBRE_JS = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js";
-  var MAPLIBRE_CSS = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css";
+  var MAPLIBRE_JS = [
+    "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js",
+    "https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js",
+    "https://esm.sh/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+  ];
+  var MAPLIBRE_CSS = [
+    "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css",
+    "https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css",
+    "https://esm.sh/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+  ];
   var STYLE_3D = "https://tiles.openfreemap.org/styles/positron";
   var PAYATAS = [121.106, 14.714];
   var PAGE = 40;
@@ -80,29 +88,52 @@
     return null;
   }
 
+  function loadMapLibreAsset(urls, kind) {
+    return new Promise(function (resolve, reject) {
+      var index = 0;
+      function next() {
+        if (index >= urls.length) {
+          reject(new Error("MapLibre " + kind + " failed to load."));
+          return;
+        }
+        var url = urls[index++];
+        if (kind === "css") {
+          var link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = url;
+          link.setAttribute("data-maplibre", "1");
+          link.onload = function () { resolve(url); };
+          link.onerror = function () {
+            if (link.parentNode) link.parentNode.removeChild(link);
+            next();
+          };
+          document.head.appendChild(link);
+          return;
+        }
+        var script = document.createElement("script");
+        script.src = url;
+        script.async = true;
+        script.setAttribute("data-maplibre", "1");
+        script.onload = function () { resolve(url); };
+        script.onerror = function () {
+          if (script.parentNode) script.parentNode.removeChild(script);
+          next();
+        };
+        document.head.appendChild(script);
+      }
+      next();
+    });
+  }
+
   function loadMapLibre() {
     if (root.maplibregl) return Promise.resolve(root.maplibregl);
-    return new Promise(function (resolve, reject) {
-      if (!document.querySelector("link[data-maplibre]")) {
-        var css = document.createElement("link");
-        css.rel = "stylesheet";
-        css.href = MAPLIBRE_CSS;
-        css.setAttribute("data-maplibre", "1");
-        document.head.appendChild(css);
-      }
-      var existing = document.querySelector("script[data-maplibre]");
-      if (existing) {
-        existing.addEventListener("load", function () { resolve(root.maplibregl); });
-        existing.addEventListener("error", reject);
-        return;
-      }
-      var script = document.createElement("script");
-      script.src = MAPLIBRE_JS;
-      script.async = true;
-      script.setAttribute("data-maplibre", "1");
-      script.onload = function () { resolve(root.maplibregl); };
-      script.onerror = function () { reject(new Error("MapLibre failed to load.")); };
-      document.head.appendChild(script);
+    var cssReady = document.querySelector("link[data-maplibre]") ? Promise.resolve() : loadMapLibreAsset(MAPLIBRE_CSS, "css");
+    return cssReady.catch(function () {}).then(function () {
+      if (root.maplibregl) return root.maplibregl;
+      return loadMapLibreAsset(MAPLIBRE_JS, "js").then(function () {
+        if (!root.maplibregl) throw new Error("MapLibre failed to load.");
+        return root.maplibregl;
+      });
     });
   }
 

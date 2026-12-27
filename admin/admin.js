@@ -350,8 +350,44 @@
     return message;
   }
 
+  function supabaseLib(mod) {
+    if (mod && typeof mod.createClient === "function") return mod;
+    if (mod && mod.default && typeof mod.default.createClient === "function") return mod.default;
+    if (window.supabase && typeof window.supabase.createClient === "function") return window.supabase;
+    throw new Error("Supabase library did not expose createClient.");
+  }
+
+  function loadLocalSupabase() {
+    if (window.supabase && typeof window.supabase.createClient === "function") return Promise.resolve(window.supabase);
+    return new Promise(function (resolve, reject) {
+      var existing = document.querySelector("script[data-supabase-vendor]");
+      function done() {
+        try { resolve(supabaseLib(window.supabase)); } catch (error) { reject(error); }
+      }
+      if (existing) {
+        existing.addEventListener("load", done);
+        existing.addEventListener("error", function () { reject(new Error("Local Supabase library failed to load.")); });
+        return;
+      }
+      var script = document.createElement("script");
+      script.src = "/assets/js/vendor/supabase-2.48.1.min.js";
+      script.async = true;
+      script.setAttribute("data-supabase-vendor", "1");
+      script.onload = done;
+      script.onerror = function () { reject(new Error("Local Supabase library failed to load.")); };
+      document.head.appendChild(script);
+    });
+  }
+
   function loadLib() {
-    return import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm");
+    if (window.supabase && typeof window.supabase.createClient === "function") {
+      return Promise.resolve(window.supabase);
+    }
+    return loadLocalSupabase().catch(function () {
+      return import("https://esm.sh/@supabase/supabase-js@2.48.1").then(supabaseLib);
+    }).catch(function () {
+      return import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/+esm").then(supabaseLib);
+    });
   }
 
   function route() {
@@ -7644,7 +7680,7 @@
     if (window.FiberBroNetworkMap) bootMap();
     else {
       var script = document.createElement("script");
-      script.src = "/admin/network-map.js?v=20261228c";
+      script.src = "/admin/network-map.js?v=20261228d";
       script.onload = bootMap;
       script.onerror = function () { showLoadError("Network Map", "The 3D map module did not load.", renderMap); };
       document.head.appendChild(script);
@@ -11560,6 +11596,8 @@ var names = { left: "left", right: "right", nod: "nod" };
     setChrome("guest");
     if (pageTitle) pageTitle.textContent = "FiberBro";
     clearPortaledModals();
-    app.innerHTML = "<section class=\"panel\"><h1>Could not load the admin portal</h1><p>" + esc(errText(error)) + "</p></section>";
+    app.innerHTML = "<section class=\"panel\"><h1>Could not load the admin portal</h1><p>" + esc(errText(error)) + "</p><p><button type=\"button\" class=\"btn\" id=\"boot-retry\">Retry</button></p></section>";
+    var retry = document.getElementById("boot-retry");
+    if (retry) retry.onclick = function () { location.reload(); };
   });
 })();
