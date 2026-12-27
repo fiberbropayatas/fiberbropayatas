@@ -224,7 +224,8 @@
       "<button type=\"button\" id=\"netmap-fullscreen\" aria-pressed=\"false\">Fullscreen</button>" +
       "</div>" +
       "<div class=\"netmap-counts\" id=\"netmap-counts\"></div>" +
-      "<input id=\"netmap-search\" type=\"search\" placeholder=\"Search name, account, LP, or NAP\">" +
+      "<input id=\"netmap-search\" type=\"search\" placeholder=\"Search name, account, area, LP, or NAP\" autocomplete=\"off\">" +
+      "<div id=\"netmap-search-results\" class=\"netmap-search-results\" hidden></div>" +
       "<div class=\"netmap-filters\">" +
       "<select id=\"netmap-area\"><option value=\"\">All areas</option></select>" +
       "<select id=\"netmap-lp\"><option value=\"\">All LPs</option></select>" +
@@ -769,7 +770,7 @@
       if (napId && (!nap || nap.id !== napId)) return false;
       if (status && tone.key !== status) return false;
       if (!q) return true;
-      var blob = [row.name, row.account_number, row.lp, row.nap, lp && lp.code, nap && nap.code].join(" ").toLowerCase();
+      var blob = [row.name, row.account_number, row.area, row.lp, row.nap, lp && lp.code, lp && lp.name, nap && nap.code, nap && nap.name].join(" ").toLowerCase();
       return blob.indexOf(q) !== -1;
     });
   }
@@ -854,6 +855,79 @@
 
   function missingClients() {
     return state.data.customers.filter(function (row) { return !hasCoord(row); });
+  }
+
+  function searchMatches() {
+    var q = (document.getElementById("netmap-search").value || "").trim().toLowerCase();
+    if (!q || !state) return [];
+    return state.data.customers.filter(function (row) {
+      var lp = state.links.lpFor[row.id];
+      var nap = state.links.napFor[row.id];
+      var blob = [row.name, row.account_number, row.area, row.lp, row.nap, lp && lp.code, lp && lp.name, nap && nap.code, nap && nap.name].join(" ").toLowerCase();
+      return blob.indexOf(q) !== -1;
+    });
+  }
+
+  function hideSearchResults() {
+    var box = document.getElementById("netmap-search-results");
+    if (box) box.hidden = true;
+  }
+
+  function paintSearchResults() {
+    var input = document.getElementById("netmap-search");
+    var box = document.getElementById("netmap-search-results");
+    if (!input || !box) return;
+    var q = (input.value || "").trim();
+    if (!q) {
+      box.hidden = true;
+      box.innerHTML = "";
+      return;
+    }
+    var matches = searchMatches();
+    var shown = matches.slice(0, 20);
+    box.hidden = false;
+    box.innerHTML = shown.map(function (row) {
+      var tone = clientTone(row);
+      return "<button type=\"button\" class=\"netmap-search-hit\" data-search-id=\"" + esc(row.id) + "\">" +
+        "<strong>" + esc(row.name || "Unnamed") + "</strong>" +
+        "<span>" + esc(row.account_number || "No account") + " · " + esc(tone.label) +
+        (hasCoord(row) ? "" : " · No GPS") + "</span></button>";
+    }).join("") + (matches.length > 20 ? "<p class=\"netmap-search-more\">" + matches.length + " matches</p>" : "") +
+      (matches.length ? "" : "<p class=\"netmap-search-more\">No matching clients.</p>");
+    box.querySelectorAll("[data-search-id]").forEach(function (button) {
+      button.onclick = function () { chooseSearchClient(button.getAttribute("data-search-id")); };
+    });
+  }
+
+  function chooseSearchClient(id) {
+    var row = state.data.customers.filter(function (item) { return item.id === id; })[0];
+    if (!row) return;
+    hideSearchResults();
+    if (!hasCoord(row)) {
+      beginPlace(row.id);
+      return;
+    }
+    var clientsBox = document.querySelector("[data-layer=\"clients\"]");
+    if (clientsBox && !clientsBox.checked) {
+      clientsBox.checked = true;
+      paintLayers();
+    }
+    if (state.map) {
+      state.map.flyTo({
+        center: [Number(row.longitude), Number(row.latitude)],
+        zoom: Math.max(state.map.getZoom(), 18.5),
+        speed: 1.4,
+        essential: true,
+        pitch: state.map.getPitch(),
+        bearing: state.map.getBearing()
+      });
+    }
+    openInspector("client", row.id);
+  }
+
+  function chooseFirstMappedMatch() {
+    var match = searchMatches().filter(hasCoord)[0];
+    if (match) chooseSearchClient(match.id);
   }
 
   function filteredMissing() {
@@ -1259,8 +1333,30 @@
       });
     }
     ["netmap-search", "netmap-area", "netmap-lp", "netmap-nap", "netmap-status"].forEach(function (id) {
-      document.getElementById(id).addEventListener("input", paintLayers);
+      document.getElementById(id).addEventListener("input", function () {
+        paintLayers();
+        if (id === "netmap-search") paintSearchResults();
+      });
       document.getElementById(id).addEventListener("change", paintLayers);
+    });
+    var searchInput = document.getElementById("netmap-search");
+    searchInput.addEventListener("focus", function () {
+      if ((searchInput.value || "").trim()) paintSearchResults();
+    });
+    searchInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        chooseFirstMappedMatch();
+      } else if (event.key === "Escape") {
+        hideSearchResults();
+      }
+    });
+    document.addEventListener("click", function (event) {
+      var input = document.getElementById("netmap-search");
+      var box = document.getElementById("netmap-search-results");
+      if (!input || !box || box.hidden) return;
+      if (event.target === input || box.contains(event.target)) return;
+      hideSearchResults();
     });
     document.querySelectorAll("[data-layer]").forEach(function (box) {
       box.addEventListener("change", paintLayers);
