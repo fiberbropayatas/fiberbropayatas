@@ -203,11 +203,20 @@
     };
   }
 
+  function cardHead(title, key, closeId) {
+    return "<div class=\"netmap-card-head\"><strong class=\"netmap-card-title\">" + title + "</strong><span class=\"netmap-card-tools\">" +
+      "<button type=\"button\" class=\"netmap-card-btn\" data-minimize=\"" + key + "\" aria-expanded=\"true\" aria-label=\"Minimize\" title=\"Minimize\">−</button>" +
+      (closeId ? "<button type=\"button\" class=\"netmap-card-btn\" id=\"" + closeId + "\" aria-label=\"Close\" title=\"Close\">×</button>" : "") +
+      "</span></div>";
+  }
+
   function shellHtml() {
     return "<section class=\"netmap-shell\">" +
       "<div class=\"netmap-stage\">" +
       "<div id=\"netmap-canvas\" class=\"netmap-canvas\"></div>" +
-      "<div class=\"netmap-hud netmap-overview\">" +
+      "<div class=\"netmap-hud netmap-overview\" id=\"netmap-overview\">" +
+      cardHead("Network Map", "overview") +
+      "<div class=\"netmap-card-body\" id=\"netmap-overview-body\">" +
       "<div class=\"netmap-pills\" id=\"netmap-modes\">" +
       "<button type=\"button\" class=\"is-on\" data-mode=\"3d\">3D Isometric</button>" +
       "<button type=\"button\" data-mode=\"sat\">Satellite</button>" +
@@ -241,16 +250,21 @@
       "<button type=\"button\" class=\"btn secondary\" id=\"netmap-add-nap\">Add NAP</button>" +
       "<button type=\"button\" class=\"btn secondary\" id=\"netmap-draw-area\">Draw area</button>" +
       "</div>" +
-      "<div class=\"netmap-measure\" id=\"netmap-measure-box\" hidden>" +
+      "</div>" +
+      "</div>" +
+      "<aside class=\"netmap-hud netmap-measure-card\" id=\"netmap-measure-box\" hidden>" +
+      cardHead("Measure Distance", "measure") +
+      "<div class=\"netmap-card-body netmap-measure\">" +
       "<p id=\"netmap-measure-total\">Total Cable Length: 0 m</p>" +
       "<button type=\"button\" class=\"btn secondary\" id=\"netmap-undo\">Undo Point</button>" +
       "<button type=\"button\" class=\"btn secondary\" id=\"netmap-clear-measure\">Clear</button>" +
       "</div>" +
-      "</div>" +
+      "</aside>" +
       "<aside class=\"netmap-hud netmap-inspector\" id=\"netmap-inspector\" hidden></aside>" +
       "<div class=\"netmap-banner\" id=\"netmap-banner\" hidden></div>" +
       "<aside class=\"netmap-drawer\" id=\"netmap-drawer\" hidden>" +
-      "<div class=\"netmap-drawer-head\"><h2>Missing Coordinates</h2><button type=\"button\" class=\"btn secondary\" id=\"netmap-drawer-close\">Close</button></div>" +
+      cardHead("Missing Coordinates", "missing", "netmap-drawer-close") +
+      "<div class=\"netmap-card-body\">" +
       "<input id=\"netmap-miss-search\" type=\"search\" placeholder=\"Search missing clients\">" +
       "<div class=\"netmap-filters\">" +
       "<select id=\"netmap-miss-area\"><option value=\"\">All areas</option></select>" +
@@ -260,10 +274,11 @@
       "</div>" +
       "<div id=\"netmap-miss-list\"></div>" +
       "<button type=\"button\" class=\"btn secondary\" id=\"netmap-miss-more\" hidden>Show more</button>" +
+      "</div>" +
       "</aside>" +
       "<aside class=\"netmap-hud netmap-legend\" id=\"netmap-legend\">" +
-      "<button type=\"button\" id=\"netmap-legend-toggle\" aria-expanded=\"true\" aria-controls=\"netmap-legend-body\">Color Legend</button>" +
-      "<div id=\"netmap-legend-body\">" +
+      cardHead("Color Legend", "legend") +
+      "<div class=\"netmap-card-body\" id=\"netmap-legend-body\">" +
       "<p><i style=\"background:#1d4ed8\"></i>Server / OLT</p>" +
       "<p><i style=\"background:#7c3aed\"></i>LP</p>" +
       "<p><i style=\"background:#06b6d4\"></i>NAP Box</p>" +
@@ -398,8 +413,38 @@
     resizeMapSoon();
   }
 
+  function typingTarget(event) {
+    var tag = event && event.target && event.target.tagName ? event.target.tagName.toLowerCase() : "";
+    return tag === "input" || tag === "textarea" || tag === "select";
+  }
+
+  function closeInspector() {
+    var box = document.getElementById("netmap-inspector");
+    if (!box) return;
+    box.hidden = true;
+    box.innerHTML = "";
+    box.classList.remove("is-minimized");
+    if (state) state.selected = null;
+  }
+
+  function setCardMinimized(card, minimized) {
+    if (!card) return;
+    card.classList.toggle("is-minimized", minimized);
+    var button = card.querySelector("[data-minimize]");
+    if (!button) return;
+    button.textContent = minimized ? "+" : "−";
+    button.setAttribute("aria-expanded", minimized ? "false" : "true");
+    button.setAttribute("aria-label", minimized ? "Expand" : "Minimize");
+    button.setAttribute("title", minimized ? "Expand" : "Minimize");
+  }
+
   function onFullscreenKey(event) {
-    if (!event || event.key !== "Escape") return;
+    if (!event || event.key !== "Escape" || typingTarget(event)) return;
+    var inspector = document.getElementById("netmap-inspector");
+    if (inspector && !inspector.hidden) {
+      closeInspector();
+      return;
+    }
     var shell = workspaceEl();
     if (shell && shell.classList.contains("is-map-fullscreen") && nativeFullscreenElement() !== shell) {
       exitCssFullscreen();
@@ -934,9 +979,19 @@
     openInspector(hit.properties.kind, hit.properties.id);
   }
 
-  function openInspector(kind, id) {
+  function showInspector(title, bodyHtml) {
     var box = document.getElementById("netmap-inspector");
+    box.hidden = false;
+    box.classList.remove("is-minimized");
+    box.innerHTML = cardHead(title, "inspector", "netmap-inspector-close") +
+      "<div class=\"netmap-card-body\">" + bodyHtml + "</div>";
+    var close = document.getElementById("netmap-inspector-close");
+    if (close) close.onclick = closeInspector;
+  }
+
+  function openInspector(kind, id) {
     var html = "";
+    if (state) state.selected = { kind: kind, id: id };
     if (kind === "client") {
       var row = state.data.customers.filter(function (item) { return item.id === id; })[0];
       if (!row) return;
@@ -944,15 +999,13 @@
       var lp = state.links.lpFor[row.id];
       var server = nearest(state.data.nodes.filter(hasCoord), row);
       var tone = clientTone(row);
-      html = "<h2>" + esc(row.name || "Client") + "</h2>" +
-        "<p>" + esc(row.account_number || "No account") + " · " + esc(tone.label) + "</p>" +
+      html = "<p>" + esc(row.account_number || "No account") + " · " + esc(tone.label) + "</p>" +
         "<p>NAP: " + esc(nap ? (nap.code || nap.name) : "Not linked") + " · " + formatDistance(nap ? haversine(row, nap) : null) + "</p>" +
         "<p>LP: " + esc(lp ? (lp.code || lp.name) : "Not linked") + " · " + formatDistance(lp ? haversine(row, lp) : null) + "</p>" +
         "<p>Nearest Server: " + esc(server ? (server.row.name || "Server") : "None") + " · " + formatDistance(server && server.meters) + "</p>" +
         "<button type=\"button\" class=\"btn\" id=\"netmap-open-master\">Open in Masterlist</button> " +
         "<button type=\"button\" class=\"btn secondary\" id=\"netmap-move-pin\">Edit / Move Pin</button>";
-      box.hidden = false;
-      box.innerHTML = html;
+      showInspector(esc(row.name || "Client"), html);
       document.getElementById("netmap-open-master").onclick = function () { state.host.openMasterlist(row.id); };
       document.getElementById("netmap-move-pin").onclick = function () { beginPlace(row.id); };
       return;
@@ -969,8 +1022,7 @@
       var avg = drops.length ? drops.reduce(function (sum, item) { return sum + item; }, 0) / drops.length : null;
       var max = drops.length ? Math.max.apply(null, drops) : null;
       var parent = kind === "nap" ? (node.lp_id && state.links.lpById[node.lp_id]) : (nearest(state.data.nodes.filter(hasCoord), node) || {}).row;
-      html = "<h2>" + esc((kind === "nap" ? "NAP " : "LP ") + (node.code || node.name || "")) + "</h2>" +
-        "<p>" + esc(node.name || "") + "</p>" +
+      html = "<p>" + esc(node.name || "") + "</p>" +
         "<p>Connected clients: " + clients.length + "</p>" +
         (kind === "nap" ? "<p>Ports: " + (state.used[node.id] || 0) + " / " + (node.port_capacity || "—") + "</p>" : "") +
         "<p>Distance to " + (kind === "nap" ? "LP" : "Server") + ": " + formatDistance(parent ? haversine(node, parent) : null) + "</p>" +
@@ -978,18 +1030,16 @@
         "<p>Max drop: " + formatDistance(max) + "</p>" +
         "<button type=\"button\" class=\"btn secondary\" id=\"netmap-edit-node\">Edit / Move Pin</button> " +
         "<button type=\"button\" class=\"btn secondary\" id=\"netmap-del-node\">Delete</button>";
-      box.hidden = false;
-      box.innerHTML = html;
+      showInspector(esc((kind === "nap" ? "NAP " : "LP ") + (node.code || node.name || "")), html);
       document.getElementById("netmap-edit-node").onclick = function () { beginAssetPlace(kind, node); };
       document.getElementById("netmap-del-node").onclick = function () { deleteAsset(kind, node.id); };
       return;
     }
     var server = state.data.nodes.filter(function (item) { return item.id === id; })[0];
     if (!server) return;
-    box.hidden = false;
-    box.innerHTML = "<h2>" + esc(server.name || "Server") + "</h2><p>" + esc(server.node_type || "OLT") + "</p>" +
+    showInspector(esc(server.name || "Server"), "<p>" + esc(server.node_type || "OLT") + "</p>" +
       "<button type=\"button\" class=\"btn secondary\" id=\"netmap-edit-node\">Edit / Move Pin</button> " +
-      "<button type=\"button\" class=\"btn secondary\" id=\"netmap-del-node\">Delete</button>";
+      "<button type=\"button\" class=\"btn secondary\" id=\"netmap-del-node\">Delete</button>");
     document.getElementById("netmap-edit-node").onclick = function () { beginAssetPlace("server", server); };
     document.getElementById("netmap-del-node").onclick = function () { deleteAsset("server", server.id); };
   }
@@ -1184,7 +1234,7 @@
     var table = kind === "server" ? "network_nodes" : (kind === "lp" ? "distribution_points" : "nap_boxes");
     state.host.db.from(table).delete().eq("id", id).then(function (del) {
       if (del.error) return state.host.flash(state.host.errText(del.error));
-      document.getElementById("netmap-inspector").hidden = true;
+      closeInspector();
       loadData();
     });
   }
@@ -1197,14 +1247,16 @@
     });
     var fullscreenButton = document.getElementById("netmap-fullscreen");
     if (fullscreenButton) fullscreenButton.onclick = toggleFullscreen;
-    var legendToggle = document.getElementById("netmap-legend-toggle");
-    if (legendToggle) {
-      legendToggle.onclick = function () {
-        var legend = document.getElementById("netmap-legend");
-        var open = legend.classList.toggle("is-collapsed") === false;
-        legendToggle.setAttribute("aria-expanded", open ? "true" : "false");
-        legendToggle.textContent = open ? "Color Legend" : "Show Legend";
-      };
+    var stage = document.querySelector(".netmap-stage");
+    if (stage) {
+      stage.addEventListener("click", function (event) {
+        var button = event.target.closest("[data-minimize]");
+        if (!button) return;
+        event.preventDefault();
+        event.stopPropagation();
+        var card = button.closest(".netmap-hud, .netmap-drawer");
+        setCardMinimized(card, !card.classList.contains("is-minimized"));
+      });
     }
     ["netmap-search", "netmap-area", "netmap-lp", "netmap-nap", "netmap-status"].forEach(function (id) {
       document.getElementById(id).addEventListener("input", paintLayers);
@@ -1215,7 +1267,9 @@
     });
     document.getElementById("netmap-measure").onclick = function () {
       state.measureOn = !state.measureOn;
-      document.getElementById("netmap-measure-box").hidden = !state.measureOn;
+      var measureCard = document.getElementById("netmap-measure-box");
+      measureCard.hidden = !state.measureOn;
+      if (state.measureOn) setCardMinimized(measureCard, false);
       this.classList.toggle("is-on", state.measureOn);
     };
     document.getElementById("netmap-undo").onclick = function () {
@@ -1227,7 +1281,9 @@
       paintMeasure();
     };
     document.getElementById("netmap-missing").onclick = function () {
-      document.getElementById("netmap-drawer").hidden = false;
+      var drawer = document.getElementById("netmap-drawer");
+      drawer.hidden = false;
+      setCardMinimized(drawer, false);
       paintMissing();
     };
     document.getElementById("netmap-drawer-close").onclick = function () {
