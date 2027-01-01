@@ -2753,6 +2753,13 @@ body.admin-app .master-balance.is-clear { color: #1f2937; }
   min-width: 10rem;
   max-width: 16rem;
 }
+.master-info table.mini td:last-child {
+  white-space: normal;
+  min-width: 14rem;
+}
+.master-info table.mini td:last-child .btn {
+  margin: 0.1rem 0.15rem 0.1rem 0;
+}
 .master-info tr.is-promissory td,
 .payments-table tr.is-promissory td {
   background: #fff7ed;

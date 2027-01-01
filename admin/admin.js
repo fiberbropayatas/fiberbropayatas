@@ -2426,8 +2426,18 @@
       allRows(function (from, to) {
         return db.from("customer_payment_timeline").select("customer_id,entry_kind,entry_id,event_at,event_date,amount,method,reference_no,payment_status,reversed_at,promised_date,promissory_level,promissory_status,notes,invoice_id,bill_period,processed_by,source").eq("customer_id", row.id).order("event_at", { ascending: true }).order("entry_id", { ascending: true }).range(from, to);
       }, viewGen),
-      db.from("receipt_docs").select("id,receipt_no,amount,voided,created_at,payment_id,invoice_id,reference_no,kind").eq("customer_id", row.id).eq("kind", "receipt").order("created_at", { ascending: true })
+      db.from("receipt_docs").select("id,receipt_no,amount,voided,created_at,payment_id,invoice_id,reference_no,kind").eq("customer_id", row.id).eq("kind", "receipt").order("created_at", { ascending: true }),
+      db.from("customers").select("id, name, messenger_psid").eq("id", row.id).maybeSingle()
     ]).then(function (parts) {
+      var receiptNos = (parts[1].error ? [] : (parts[1].data || [])).map(function (doc) { return doc.receipt_no; }).filter(Boolean);
+      var sendsQuery = receiptNos.length
+        ? db.from("soa_sends").select("bill_number, status, sent_at").eq("status", "receipt_sent").in("bill_number", receiptNos).order("sent_at", { ascending: false })
+        : Promise.resolve({ data: [], error: null });
+      return sendsQuery.then(function (sends) {
+        parts.push(sends);
+        return parts;
+      });
+    }).then(function (parts) {
       if (row.id !== masterDetailId || !document.getElementById("master-pays")) return;
       if (parts[0].error && parts[1].error) {
         document.getElementById("master-pays").innerHTML = "<h3>Payment &amp; Promissory History</h3><p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[0].error)) + "</p>";
@@ -2436,7 +2446,7 @@
       var note = "";
       if (parts[0].error) note += "<p class=\"muted\">Payments could not be loaded. " + esc(errText(parts[0].error)) + "</p>";
       if (parts[1].error) note += "<p class=\"muted\">Receipts could not be loaded. " + esc(errText(parts[1].error)) + "</p>";
-      document.getElementById("master-pays").outerHTML = note + masterPayTable(parts[0].error ? [] : (parts[0].data || []), parts[1].error ? [] : (parts[1].data || []));
+      document.getElementById("master-pays").outerHTML = note + masterPayTable(parts[0].error ? [] : (parts[0].data || []), parts[1].error ? [] : (parts[1].data || []), parts[2] && parts[2].data, parts[3] && !parts[3].error ? (parts[3].data || []) : []);
       wireMasterReceiptActions();
     });
   }
@@ -3076,7 +3086,12 @@
     return "<span class=\"promissory-status is-" + esc(key || "unknown") + "\">" + esc(label) + "</span>";
   }
 
-  function masterPayTable(entries, receipts) {
+  function masterPayTable(entries, receipts, customer, sends) {
+    var sentByReceipt = {};
+    (sends || []).forEach(function (send) {
+      if (!send || send.status !== "receipt_sent" || !send.bill_number) return;
+      if (!sentByReceipt[send.bill_number]) sentByReceipt[send.bill_number] = send.sent_at;
+    });
     var byPayment = {};
     var byInvoice = {};
     (receipts || []).forEach(function (doc) {
@@ -3104,7 +3119,9 @@
         notes: entry.notes || "",
         receiptNo: doc ? doc.receipt_no : "",
         receiptId: doc && !doc.voided ? doc.id : "",
-        voided: !!(doc && doc.voided)
+        voided: !!(doc && doc.voided),
+        psid: customer && customer.messenger_psid ? customer.messenger_psid : "",
+        sentAt: doc && doc.receipt_no ? (sentByReceipt[doc.receipt_no] || "") : ""
       };
     });
     (receipts || []).forEach(function (doc) {
@@ -3138,11 +3155,17 @@
       var methodRef = promissory ? "Promissory Note" : [item.method, item.ref].filter(Boolean).join(" / ");
       var receipt = item.receiptNo ? (item.receiptNo + (item.voided ? " · VOID" : "")) : "—";
       var actions = "";
-      if (item.receiptId) {
+      var confirmedPay = !promissory && item.kind === "payment" && item.status === "confirmed" && !item.reversed && item.id;
+      if (item.receiptId && !confirmedPay) {
         actions += "<button type=\"button\" class=\"btn secondary\" data-master-receipt=\"" + esc(item.receiptId) + "\">Open</button> <button type=\"button\" class=\"btn secondary\" data-master-receipt-dl=\"" + esc(item.receiptId) + "\">Download</button>";
       }
-      if (!promissory && item.kind === "payment" && item.status === "confirmed" && !item.reversed && item.id) {
-        actions += (actions ? " " : "") + "<button type=\"button\" class=\"btn secondary\" data-master-reverse=\"" + esc(item.id) + "\">Reverse Payment</button>";
+      if (confirmedPay) {
+        actions += "<button type=\"button\" class=\"btn secondary\" data-master-pay-receipt=\"" + esc(item.id) + "\">Receipt</button>";
+        actions += " <button type=\"button\" class=\"btn secondary\" data-master-pay-receipt-dl=\"" + esc(item.id) + "\">Download</button>";
+        var canSend = !!(item.psid);
+        actions += " <button type=\"button\" class=\"btn secondary\" data-master-pay-send=\"" + esc(item.id) + "\" data-receipt-no=\"" + esc(item.receiptNo || "") + "\"" + (canSend ? "" : " disabled title=\"No linked Messenger\"") + ">Send</button>";
+        if (item.sentAt) actions += " <span class=\"muted\">Sent " + esc(formatShortDate(item.sentAt) || item.sentAt) + "</span>";
+        actions += " <button type=\"button\" class=\"btn secondary\" data-master-reverse=\"" + esc(item.id) + "\">Reverse Payment</button>";
       }
       var typeCell = promissory ? "<span class=\"promissory-badge\">Promissory Note</span>" : esc(item.kind === "receipt" ? "Receipt" : "Payment");
       var statusCell = promissory
@@ -3188,6 +3211,24 @@
       button.onclick = function (event) {
         event.stopPropagation();
         openSavedReceipt(button.getAttribute("data-master-receipt-dl"), true);
+      };
+    });
+    root.querySelectorAll("[data-master-pay-receipt]").forEach(function (button) {
+      button.onclick = function (event) {
+        event.stopPropagation();
+        openPaymentReceipt(button.getAttribute("data-master-pay-receipt"), false);
+      };
+    });
+    root.querySelectorAll("[data-master-pay-receipt-dl]").forEach(function (button) {
+      button.onclick = function (event) {
+        event.stopPropagation();
+        openPaymentReceipt(button.getAttribute("data-master-pay-receipt-dl"), true);
+      };
+    });
+    root.querySelectorAll("[data-master-pay-send]").forEach(function (button) {
+      button.onclick = function (event) {
+        event.stopPropagation();
+        sendPaymentReceipt(button);
       };
     });
     root.querySelectorAll("[data-master-reverse]").forEach(function (button) {
@@ -8080,6 +8121,65 @@
     win.document.open();
     win.document.write(page);
     win.document.close();
+  }
+
+  function openPaymentReceipt(paymentId, download) {
+    if (!paymentId || !db) return flash("Could not open the receipt.");
+    db.rpc("ensure_payment_receipt", { p_payment: paymentId }).then(function (saved) {
+      if (saved.error) return flash(errText(saved.error));
+      var receiptId = saved.data && saved.data.id;
+      if (!receiptId) return flash("No payment receipt was found.");
+      openSavedReceipt(receiptId, download);
+    }).catch(function (error) { flash(errText(error)); });
+  }
+
+  function sendPaymentReceipt(button) {
+    var paymentId = button.getAttribute("data-master-pay-send");
+    var name = "";
+    (state.customers || []).forEach(function (item) {
+      if (item.id === masterDetailId) name = item.name || "";
+    });
+    button.disabled = true;
+    db.rpc("ensure_payment_receipt", { p_payment: paymentId }).then(function (saved) {
+      if (saved.error) throw saved.error;
+      var receiptNo = (saved.data && saved.data.receipt_no) || button.getAttribute("data-receipt-no") || "this receipt";
+      if (!window.confirm("Send receipt " + receiptNo + " to " + (name || "this customer") + " on Messenger?")) {
+        button.disabled = false;
+        return null;
+      }
+      return db.auth.getSession();
+    }).then(function (session) {
+      if (!session) return null;
+      var token = session.data && session.data.session && session.data.session.access_token;
+      if (!token) throw new Error("Sign in required.");
+      return fetch("/api/receipt-send", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify({ paymentId: paymentId })
+      });
+    }).then(function (response) {
+      if (!response) return { body: { status: "cancelled" } };
+      return response.json().then(function (body) { return { ok: response.ok, body: body || {} }; });
+    }).then(function (result) {
+      var status = result.body.status || "";
+      if (status === "cancelled") return;
+      if (status === "sent") {
+        flash("Receipt sent.", true);
+        var current = null;
+        (state.customers || []).forEach(function (item) {
+          if (item.id === masterDetailId) current = item;
+        });
+        if (current) loadMasterPays(current);
+        return;
+      }
+      button.disabled = false;
+      if (status === "outside_24h_window") return flash("Customer hasn't messaged the Page in the last 24 hours, so Messenger won't allow sending yet.");
+      if (status === "no_match") return flash("No linked Messenger");
+      flash("Could not send the receipt.");
+    }).catch(function (error) {
+      button.disabled = false;
+      flash(errText(error));
+    });
   }
 
   function openSavedReceipt(receiptId, download) {
