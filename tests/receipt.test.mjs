@@ -61,6 +61,8 @@ check("the proof panel is present", page.indexOf("Proof of Payment") !== -1 && p
 check("the receipt does not show an internal -I marker", page.indexOf("-I") === -1 && text.indexOf("-I") === -1, true);
 check("the receipt does not show a GCash account name", page.indexOf("GCash account") === -1 && page.indexOf("gcash_name") === -1, true);
 check("svg proof is rejected", receipt.safeProof("data:image/svg+xml;base64,PHN2Zy8+"), "");
+var proofMigration = readFileSync(new URL("../supabase/migrations/20270101a_receipt_proof_path.sql", import.meta.url), "utf8");
+check("receipt lookup returns the payment proof path", proofMigration.indexOf("'proof_path', v_proof") !== -1 && proofMigration.indexOf("proof-file:") !== -1, true);
 check("a missing screenshot uses the fallback", receipt.html(receipt.buildModel({
   receiptNo: "FB-RCPT-000006",
   date: "2026-12-15",
