@@ -138,6 +138,7 @@ check("billing row no longer opens the bill receipt", adminJs.indexOf("data-rcpt
 check("generated receipts have their own page", adminJs.indexOf("function renderReceipts") !== -1 && adminJs.indexOf("Send receipt (off)") !== -1 && adminJs.indexOf("disabled>Send receipt (off)") !== -1);
 check("receipts load every payment receipt", adminJs.indexOf(".eq(\"kind\", \"receipt\")") !== -1 && adminJs.indexOf(".limit(100)") === -1 && adminJs.indexOf("id=\\\"receipt-q\\\"") !== -1);
 check("receipts without a logbook row can still open", adminJs.indexOf("function openSavedReceipt") !== -1 && adminJs.indexOf("data-receipt-open=\\\"\" + esc(row.id)") !== -1);
+check("receipts prefer the private payment proof before the logbook screenshot", adminJs.indexOf("function resolveReceiptProof") !== -1 && adminJs.indexOf("payment-proofs") !== -1 && adminJs.indexOf("createSignedUrl(safe, 600)") !== -1 && adminJs.indexOf("function paintProcessProofs") !== -1 && adminJs.indexOf("openPhoto(src, \"Payment proof\")") !== -1);
 check("reminders do not send", adminJs.indexOf("Reminders are not sending yet") !== -1 && adminJs.indexOf("Send reminder (off)") !== -1);
 check("outside 24h email fallback stays available", adminJs.indexOf(">Email SOA</a>") !== -1 && adminJs.indexOf("Copy connect link") !== -1 && adminJs.indexOf("disabled>Send receipt (off)") !== -1);
 check("reminders list overdue and grace balances", adminJs.indexOf("row._bucket !== \"overdue\" && row._bucket !== \"grace\"") !== -1);

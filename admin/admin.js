@@ -4274,8 +4274,19 @@
         paths.push(row.proof_path);
       }
     });
+    (rows || []).forEach(function (row) {
+      if (!row || String(row.proof_path || "").indexOf("proof-file:") !== 0) return;
+      proofFileDataUrl(row.proof_path).then(function (src) {
+        var el = document.getElementById("proof-" + row.id);
+        if (!el || !src) return;
+        el.innerHTML = "<button type=\"button\" class=\"pay-proof-open\" data-photo-open=\"" + esc(src) + "\" data-photo-label=\"Payment proof\"><img class=\"id-thumb\" alt=\"Payment proof\" src=\"" + esc(src) + "\"></button>";
+        var open = el.querySelector("[data-photo-open]");
+        if (open) open.onclick = function () { openPhoto(src, "Payment proof"); };
+      });
+    });
+    paths = paths.filter(function (path) { return String(path).indexOf("proof-file:") !== 0; });
     if (!paths.length) return;
-    db.storage.from("payment-proofs").createSignedUrls(paths, 3600).then(function (signed) {
+    db.storage.from("payment-proofs").createSignedUrls(paths, 600).then(function (signed) {
       var map = {};
       ((signed && signed.data) || []).forEach(function (item) {
         if (item && item.path && item.signedUrl) map[item.path] = item.signedUrl;
@@ -4284,7 +4295,9 @@
         if (!row || !row.proof_path || !map[row.proof_path]) return;
         var el = document.getElementById("proof-" + row.id);
         if (!el) return;
-        el.innerHTML = "<a href=\"" + esc(map[row.proof_path]) + "\" target=\"_blank\" rel=\"noopener\"><img class=\"id-thumb\" alt=\"Payment proof\" src=\"" + esc(map[row.proof_path]) + "\"></a>";
+        el.innerHTML = "<button type=\"button\" class=\"pay-proof-open\" data-photo-open=\"" + esc(map[row.proof_path]) + "\" data-photo-label=\"Payment proof\"><img class=\"id-thumb\" alt=\"Payment proof\" src=\"" + esc(map[row.proof_path]) + "\"></button>";
+        var open = el.querySelector("[data-photo-open]");
+        if (open) open.onclick = function () { openPhoto(open.getAttribute("data-photo-open"), "Payment proof"); };
       });
     }).catch(function () {});
   }
@@ -6848,7 +6861,9 @@
     db.storage.from("payment-proofs").createSignedUrl(path, 3600).then(function (signed) {
       var el = document.getElementById(target);
       if (!el || !signed.data || !signed.data.signedUrl) return;
-      el.innerHTML = "<a href=\"" + esc(signed.data.signedUrl) + "\" target=\"_blank\" rel=\"noopener\"><img class=\"id-thumb\" alt=\"Payment proof\" src=\"" + esc(signed.data.signedUrl) + "\"></a>";
+      el.innerHTML = "<button type=\"button\" class=\"pay-proof-open\" data-photo-open=\"" + esc(signed.data.signedUrl) + "\" data-photo-label=\"Payment proof\"><img class=\"id-thumb\" alt=\"Payment proof\" src=\"" + esc(signed.data.signedUrl) + "\"></button>";
+      var open = el.querySelector("[data-photo-open]");
+      if (open) open.onclick = function () { openPhoto(open.getAttribute("data-photo-open"), "Payment proof"); };
     });
   }
 
@@ -7087,6 +7102,7 @@
         processPagerHtml(processUi.page, count) +
         processLogTableHtml(rows) +
         "</section>");
+      paintProcessProofs(rows);
       app.querySelectorAll("[data-verify-filter]").forEach(function (button) {
         button.onclick = function () {
           verifyFilter = button.getAttribute("data-verify-filter");
@@ -7314,11 +7330,25 @@
         "<td>" + esc(promissory ? (formatShortDate(row.promised_date) || "—") : "—") + "</td>" +
         "<td>" + esc(promissory ? (row.promissory_level || "—") : "—") + "</td>" +
         "<td>" + status + "</td>" +
-        "<td>" + esc(row.processed_by || "—") + "</td></tr>";
+        "<td>" + esc(row.processed_by || "—") + "</td>" +
+        "<td>" + (!promissory && row.entry_id ? "<div id=\"proof-" + esc(row.entry_id) + "\" class=\"pay-proof\"></div>" : "—") + "</td></tr>";
     }).join("");
     return "<div class=\"table-card fb-table payments-table process-table\"><table><thead><tr>" +
-      "<th>Date</th><th>Customer</th><th>Account</th><th>Bill Period</th><th>Type / Method</th><th class=\"pay-amount\">Amount</th><th>Reference</th><th>Promised Date</th><th>Level</th><th>Status</th><th>Processed By</th>" +
-      "</tr></thead><tbody>" + (body || "<tr><td colspan=\"11\">No payment or promissory rows in this view.</td></tr>") + "</tbody></table></div>";
+      "<th>Date</th><th>Customer</th><th>Account</th><th>Bill Period</th><th>Type / Method</th><th class=\"pay-amount\">Amount</th><th>Reference</th><th>Promised Date</th><th>Level</th><th>Status</th><th>Processed By</th><th>Proof</th>" +
+      "</tr></thead><tbody>" + (body || "<tr><td colspan=\"12\">No payment or promissory rows in this view.</td></tr>") + "</tbody></table></div>";
+  }
+
+  function paintProcessProofs(rows) {
+    var ids = [];
+    (rows || []).forEach(function (row) {
+      if (row && row.entry_kind === "payment" && row.entry_id && ids.indexOf(row.entry_id) === -1) ids.push(row.entry_id);
+    });
+    if (!ids.length || !db) return;
+    db.from("payments").select("id, proof_path").in("id", ids).then(function (result) {
+      var byId = {};
+      (result.data || []).forEach(function (pay) { byId[pay.id] = pay.proof_path || ""; });
+      signProofBatch(ids.map(function (id) { return { id: id, proof_path: byId[id] || "" }; }));
+    }).catch(function () {});
   }
 
   function processPagerHtml(page, count) {
@@ -7412,6 +7442,7 @@
         processPagerHtml(paymentsUi.processPage, count) +
         processLogTableHtml(logRows) +
         "</section>");
+      paintProcessProofs(logRows);
       document.getElementById("tab-confirmed").onclick = function () {
         paymentsUi.tab = "confirmed";
         renderPayments();
@@ -7976,8 +8007,54 @@
       "\nAmount: " + money(row.amount) + "\nBalance: " + balance + "\nThank you, FiberBro!";
   }
 
-  function showReceiptPage(saved, book, person, invoice, payments, download) {
-    var proof = book && window.FiberBroLogImage ? FiberBroLogImage.src(book.content_type, book.image_base64) : "";
+  function logbookProofSrc(book) {
+    return book && window.FiberBroLogImage ? FiberBroLogImage.src(book.content_type, book.image_base64) : "";
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise(function (resolve) {
+      if (!blob) return resolve("");
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || "")); };
+      reader.onerror = function () { resolve(""); };
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function storageProofDataUrl(path) {
+    var safe = window.FiberBroLogImage ? FiberBroLogImage.proofPath(path) : "";
+    if (!safe || !db) return Promise.resolve("");
+    return db.storage.from("payment-proofs").createSignedUrl(safe, 600).then(function (signed) {
+      var url = signed && signed.data && signed.data.signedUrl;
+      if (!url) return "";
+      return fetch(url).then(function (res) {
+        if (!res.ok) return "";
+        return res.blob();
+      }).then(blobToDataUrl);
+    }).catch(function () { return ""; });
+  }
+
+  function proofFileDataUrl(path) {
+    var match = String(path || "").match(/^proof-file:([0-9a-f-]{36})$/i);
+    if (!match || !db) return Promise.resolve("");
+    return db.from("payment_proof_files").select("content_type, image_base64").eq("id", match[1]).maybeSingle().then(function (proof) {
+      if (!proof.data || !proof.data.image_base64 || !window.FiberBroLogImage) return "";
+      return FiberBroLogImage.src(proof.data.content_type, proof.data.image_base64);
+    }).catch(function () { return ""; });
+  }
+
+  function resolveReceiptProof(paymentId, book) {
+    var fallback = logbookProofSrc(book);
+    if (!paymentId || !db) return Promise.resolve(fallback);
+    return db.from("payments").select("proof_path").eq("id", paymentId).maybeSingle().then(function (pay) {
+      var path = pay && pay.data && pay.data.proof_path;
+      if (!path) return fallback;
+      var job = String(path).indexOf("proof-file:") === 0 ? proofFileDataUrl(path) : storageProofDataUrl(path);
+      return job.then(function (src) { return src || fallback; });
+    }).catch(function () { return fallback; });
+  }
+
+  function showReceiptPage(saved, book, person, invoice, payments, download, proof) {
     var model = FiberBroReceipt.buildModel({
       receiptNo: saved.receipt_no,
       date: (book && book.collection_date) || String(saved.created_at || "").slice(0, 10),
@@ -7989,7 +8066,7 @@
       referenceNo: saved.reference_no,
       invoice: invoice,
       payments: payments,
-      proofSrc: proof,
+      proofSrc: proof || "",
       logoUrl: location.origin + "/assets/img/fiberbro-logo.png"
     });
     var page = FiberBroReceipt.html(model);
@@ -8007,13 +8084,13 @@
 
   function openSavedReceipt(receiptId, download) {
     if (!window.FiberBroReceipt) return flash("Could not open the receipt.");
-    db.from("receipt_docs").select("id, receipt_no, customer_id, invoice_id, amount, reference_no, logbook_id, created_at, voided, kind").eq("id", receiptId).maybeSingle().then(function (doc) {
+    db.from("receipt_docs").select("id, receipt_no, customer_id, invoice_id, payment_id, amount, reference_no, logbook_id, created_at, voided, kind").eq("id", receiptId).maybeSingle().then(function (doc) {
       if (doc.error) return flash("Receipts are not ready. Apply supabase/migrations/20261217b_auto_receipt_docs.sql.");
       var saved = doc.data;
       if (!saved || saved.kind !== "receipt") return flash("No payment receipt was found.");
       if (saved.voided) return flash("This receipt is void.");
       var bookJob = saved.logbook_id
-        ? db.from("virtual_logbook").select("id, content_type, image_base64, collection_date").eq("id", saved.logbook_id).maybeSingle()
+        ? db.from("virtual_logbook").select("id, payment_id, content_type, image_base64, collection_date").eq("id", saved.logbook_id).maybeSingle()
         : Promise.resolve({ data: null });
       return Promise.all([
         bookJob,
@@ -8021,53 +8098,33 @@
         saved.invoice_id ? db.from("invoices").select("id, period, amount, status").eq("id", saved.invoice_id).maybeSingle() : Promise.resolve({ data: null }),
         saved.invoice_id ? db.from("payments").select("invoice_id, amount, status").eq("invoice_id", saved.invoice_id) : Promise.resolve({ data: [] })
       ]).then(function (parts) {
-        showReceiptPage(saved, (parts[0] && parts[0].data) || null, (parts[1] && parts[1].data) || {}, parts[2] && parts[2].data, (parts[3] && parts[3].data) || [], download);
+        var book = (parts[0] && parts[0].data) || null;
+        var paymentId = saved.payment_id || (book && book.payment_id) || "";
+        return resolveReceiptProof(paymentId, book).then(function (proof) {
+          showReceiptPage(saved, book, (parts[1] && parts[1].data) || {}, parts[2] && parts[2].data, (parts[3] && parts[3].data) || [], download, proof);
+        });
       });
     }).catch(function (error) { flash(errText(error)); });
   }
 
   function openAutoReceipt(logbookId, download) {
     if (!window.FiberBroReceipt) return flash("Could not open the receipt.");
-    db.from("receipt_docs").select("id, receipt_no, customer_id, invoice_id, amount, reference_no, logbook_id, voided").eq("logbook_id", logbookId).eq("voided", false).limit(1).then(function (doc) {
+    db.from("receipt_docs").select("id, receipt_no, customer_id, invoice_id, payment_id, amount, reference_no, logbook_id, created_at, voided, kind").eq("logbook_id", logbookId).eq("voided", false).limit(1).then(function (doc) {
       if (doc.error) return flash("Receipts are not ready. Apply supabase/migrations/20261217b_auto_receipt_docs.sql.");
       var saved = (doc.data || [])[0];
       if (!saved) return flash("No receipt has been generated for this payment.");
+      saved.kind = "receipt";
       return Promise.all([
-        db.from("virtual_logbook").select("id, content_type, image_base64, collection_date").eq("id", logbookId).maybeSingle(),
+        db.from("virtual_logbook").select("id, payment_id, content_type, image_base64, collection_date").eq("id", logbookId).maybeSingle(),
         saved.customer_id ? db.from("customers").select("name, account_number, plan, plan_speed").eq("id", saved.customer_id).maybeSingle() : Promise.resolve({ data: null }),
         saved.invoice_id ? db.from("invoices").select("id, period, amount, status").eq("id", saved.invoice_id).maybeSingle() : Promise.resolve({ data: null }),
         saved.invoice_id ? db.from("payments").select("invoice_id, amount, status").eq("invoice_id", saved.invoice_id) : Promise.resolve({ data: [] })
       ]).then(function (parts) {
         var book = (parts[0] && parts[0].data) || {};
-        var person = (parts[1] && parts[1].data) || {};
-        var invoice = parts[2] && parts[2].data;
-        var payments = (parts[3] && parts[3].data) || [];
-        var proof = window.FiberBroLogImage ? FiberBroLogImage.src(book.content_type, book.image_base64) : "";
-        var model = FiberBroReceipt.buildModel({
-          receiptNo: saved.receipt_no,
-          date: book.collection_date,
-          customerName: person.name || "",
-          accountNumber: person.account_number || "",
-          plan: person.plan_speed || person.plan || "",
-          billPeriod: invoice && invoice.period,
-          amountPaid: saved.amount,
-          referenceNo: saved.reference_no,
-          invoice: invoice,
-          payments: payments,
-          proofSrc: proof,
-          logoUrl: location.origin + "/assets/img/fiberbro-logo.png"
+        var paymentId = saved.payment_id || book.payment_id || "";
+        return resolveReceiptProof(paymentId, book).then(function (proof) {
+          showReceiptPage(saved, book, (parts[1] && parts[1].data) || {}, parts[2] && parts[2].data, (parts[3] && parts[3].data) || [], download, proof);
         });
-        var page = FiberBroReceipt.html(model);
-        if (download) {
-          var blob = new Blob([page], { type: "text/html" });
-          savePdfBlob(blob, (saved.receipt_no || "receipt") + ".html");
-          return;
-        }
-        var win = window.open("", "_blank");
-        if (!win) return flash("Allow pop-ups to open the receipt.");
-        win.document.open();
-        win.document.write(page);
-        win.document.close();
       });
     }).catch(function (error) { flash(errText(error)); });
   }

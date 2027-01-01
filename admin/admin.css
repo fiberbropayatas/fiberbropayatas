@@ -2625,6 +2625,7 @@ body.admin-app .master-archive .btn.secondary { color: #1f2937; }
 .payments-table .pay-amount { text-align: right; font-variant-numeric: tabular-nums; }
 .payments-table .pay-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .payments-table .pay-proof .id-thumb { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; }
+.pay-proof-open { border: 0; padding: 0; background: transparent; cursor: zoom-in; }
 .payments-table .pay-actions { white-space: nowrap; }
 @media (max-width: 720px) {
   .payments-table table, .payments-table thead, .payments-table tbody, .payments-table tr, .payments-table th, .payments-table td { display: revert; }
