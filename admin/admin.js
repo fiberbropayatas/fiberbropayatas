@@ -7862,6 +7862,7 @@
             return "<div class=\"field\"><label for=\"price-" + esc(row.item) + "\">" + esc(row.item) + "</label><input id=\"price-" + esc(row.item) + "\" data-item=\"" + esc(row.item) + "\" type=\"number\" min=\"0\" step=\"0.01\" value=\"" + esc(row.unit_cost == null ? "" : row.unit_cost) + "\"></div>";
           }).join("") +
           "<button class=\"btn\" type=\"submit\">Save prices</button></form>")) +
+        "<div id=\"settings-proof-backfill\"></div>" +
         "</section>");
       document.getElementById("settings-form").onsubmit = function (event) {
         event.preventDefault();
@@ -7897,6 +7898,11 @@
           flash("Prices saved.", true);
         });
       };
+      var proofHost = document.getElementById("settings-proof-backfill");
+      if (proofHost && window.FiberBroProofBackfill) {
+        proofHost.outerHTML = FiberBroProofBackfill.sectionHtml();
+        FiberBroProofBackfill.mount({ db: db, flash: flash });
+      }
     });
   }
 
