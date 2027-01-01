@@ -2794,3 +2794,7 @@ body.admin-app .master-balance.is-clear { color: #1f2937; }
 .process-pager span { color: #1f2937; font-weight: 650; }
 .process-table table { min-width: 1280px; }
 body.admin-app .master-info > div.master-promissory-actions { display: block; }
+#proof-backfill { margin-top: 1.2rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
+#proof-backfill-progress { width: 100%; height: 0.7rem; }
+.proof-backfill-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.proof-backfill-fails { margin: 0.4rem 0 0; padding-left: 1.1rem; color: #4b5563; font-size: 0.85rem; }
